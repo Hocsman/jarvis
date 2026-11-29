@@ -123,16 +123,35 @@ class TestHerNameIsAWord:
     @pytest.mark.parametrize("heard, name, query", [
         ("贾维斯现在几点", "贾维斯", "现在几点"),
         ("ジャービス今何時", "ジャービス", "今何時"),
+        ("자비스야 몇 시야", "자비스", "야 몇 시야"),
         ("จาร์วิสตอนนี้กี่โมง", "จาร์วิส", "ตอนนี้กี่โมง"),
+        ("ຈາວິສຈັກໂມງແລ້ວ", "ຈາວິສ", "ຈັກໂມງແລ້ວ"),
+        ("ចាវីសម៉ោងប៉ុន្មានហើយ", "ចាវីស", "ម៉ោងប៉ុន្មានហើយ"),
+        ("ဂျာဗစ်ဘယ်နှစ်နာရီလဲ", "ဂျာဗစ်", "ဘယ်နှစ်နာရီလဲ"),
         ("jarvis现在几点", "jarvis", "现在几点"),
-    ], ids=["chinese", "japanese", "thai", "her-latin-name-in-chinese"])
+    ], ids=["chinese", "japanese", "korean-with-a-particle", "thai", "lao", "khmer", "myanmar",
+            "her-latin-name-in-chinese"])
     def test_in_a_script_written_without_spaces_her_name_is_found_among_the_words(
             self, heard, name, query):
-        """Chinese, Japanese and Thai write a sentence without spaces between
-        its words, so nothing in the text says where a word ends: her name
-        is found among the words around it, as it always was."""
+        """Chinese, Japanese and the scripts of South-East Asia write a
+        sentence without spaces between its words, and a Korean particle
+        joins the name before it, so nothing in the text says where a word
+        ends: her name is found among the words around it."""
         assert is_wake_word_detected(heard, name, []) is True
         assert extract_query_after_wake(heard, name, []) == query
+
+    def test_a_digit_joined_to_her_name_makes_a_longer_word(self):
+        assert is_wake_word_detected("la série jarvis2000 est sortie", "jarvis", []) is False
+        assert (extract_query_after_wake("jarvis, la série jarvis2000 est sortie", "jarvis", [])
+                == "la série jarvis2000 est sortie")
+
+    @pytest.mark.parametrize("names", [["hey jarvis"], ["jar is", "jar"]],
+                             ids=["wake-word-inside-an-alias", "alias-inside-an-alias"])
+    def test_a_name_inside_another_name_is_taken_out_with_it(self, names):
+        heard = f"{names[0]}, quelle heure est-il ?"
+
+        assert is_wake_word_detected(heard, "jarvis", names) is True
+        assert extract_query_after_wake(heard, "jarvis", names) == "quelle heure est-il ?"
 
     @pytest.mark.parametrize("heard", [
         "{name}, quelle heure est-il ?",
