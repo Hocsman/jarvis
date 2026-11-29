@@ -3,6 +3,7 @@ Tests for wake word detection and query extraction.
 """
 
 import re
+import sys
 import unicodedata
 
 import pytest
@@ -271,6 +272,65 @@ class TestHerNameIsAWord:
         a token; stripped of its punctuation it is nothing, and nothing is no
         close spelling of a name configured empty."""
         assert is_wake_word_detected(heard, wake_word, aliases) is False
+
+
+@pytest.mark.unit
+class TestMarksLeftWhereHerNameStood:
+    """Commas, full stops, question and exclamation marks, semicolons and
+    colons left at the start of what remains once her name is taken out are
+    dropped, in every script and at every width. The marks that open what
+    follows stay with it."""
+
+    @pytest.mark.parametrize("heard, name, query", [
+        ("贾维斯，请问现在几点", "贾维斯", "请问现在几点"),
+        ("贾维斯、请问现在几点", "贾维斯", "请问现在几点"),
+        ("贾维斯。现在几点？", "贾维斯", "现在几点？"),
+        ("贾维斯！现在几点", "贾维斯", "现在几点"),
+        ("贾维斯？现在几点", "贾维斯", "现在几点"),
+        ("贾维斯；现在几点", "贾维斯", "现在几点"),
+        ("贾维斯：现在几点", "贾维斯", "现在几点"),
+        ("jarvis。what time is it?", "jarvis", "what time is it?"),
+        ("jarvis ! quelle heure est-il ?", "jarvis", "quelle heure est-il ?"),
+        ("ジャービス、今何時ですか", "ジャービス", "今何時ですか"),
+        ("जार्विस। अभी कितने बजे हैं?", "जार्विस", "अभी कितने बजे हैं?"),
+        ("جارفيس، كم الساعة؟", "جارفيس", "كم الساعة؟"),
+    ], ids=["fullwidth-comma", "ideographic-comma", "ideographic-full-stop", "fullwidth-exclamation-mark",
+            "fullwidth-question-mark", "fullwidth-semicolon", "fullwidth-colon",
+            "ideographic-full-stop-after-a-latin-name", "a-space-before-the-mark",
+            "japanese-ideographic-comma", "devanagari-danda",
+            "arabic-comma"])
+    def test_a_mark_of_any_script_or_width_left_at_the_start_is_dropped(self, heard, name, query):
+        assert extract_query_after_wake(heard, name, []) == query
+
+    @pytest.mark.parametrize("heard, query", [
+        ("jarvis, ¿qué hora es?", "¿qué hora es?"),
+        ("jarvis ¡qué frío hace!", "¡qué frío hace!"),
+        ("jarvis «quelle heure est-il ?»", "«quelle heure est-il ?»"),
+        ('jarvis, "hello" se dit comment ?', '"hello" se dit comment ?'),
+        ("jarvis「早上好」用英语怎么说", "「早上好」用英语怎么说"),
+    ], ids=["inverted-question-mark", "inverted-exclamation-mark", "guillemets", "quotation-mark",
+            "corner-bracket"])
+    def test_a_mark_that_opens_what_follows_stays(self, heard, query):
+        """Spanish opens a question with "¿" and an exclamation with "¡", and
+        quotation marks and brackets open what they hold: none of them
+        belonged to her name."""
+        assert extract_query_after_wake(heard, "jarvis", []) == query
+
+    def test_the_marks_dropped_are_those_unicode_counts_as_ending_text(self):
+        """Whatever the script, the marks dropped are the ones Unicode counts
+        as ending a stretch of text (its Terminal_Punctuation property), and
+        every other punctuation mark stays."""
+        regex = pytest.importorskip("regex")
+        ends_text = regex.compile(r"\p{Terminal_Punctuation}")
+        wrong = []
+        for code in range(sys.maxunicode + 1):
+            mark = chr(code)
+            if not unicodedata.category(mark).startswith("P"):
+                continue
+            expected = "query" if ends_text.match(mark) else f"{mark}query"
+            if extract_query_after_wake(f"jarvis{mark}query", "jarvis", []) != expected:
+                wrong.append(f"U+{code:04X} {unicodedata.name(mark, '?')}")
+        assert wrong == []
 
 
 @pytest.mark.unit
