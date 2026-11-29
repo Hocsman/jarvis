@@ -36,6 +36,17 @@ def her_reply_as_shown(text: str) -> str:
     return text[:HER_REPLY_SHOWN_CHARS] + ("..." if len(text) > HER_REPLY_SHOWN_CHARS else "")
 
 
+def _in_quotes(text: str) -> str:
+    """*text* in quotes as the judge's prompt shows words heard or said, on
+    one line: each run of spaces and line breaks is one space, and it is
+    written as a JSON string is written (a quote inside as `\\"`, a
+    backslash as `\\\\`), every letter of any script as it is. Left as
+    heard, a line break would open a line of the transcript nobody said and
+    a quote would close the words early, and what follows either could read
+    as a mark such as "(CURRENT - JUDGE THIS)"."""
+    return json.dumps(" ".join(text.split()), ensure_ascii=False)
+
+
 def _is_low_power_mode_enabled(cfg: Any) -> bool:
     """Return True only when Settings.low_power_mode is explicitly enabled."""
     if cfg is None:
@@ -405,7 +416,7 @@ Examples:
 
             marker_str = f" ({', '.join(markers)})" if markers else ""
             display_text = self._normalize_aliases(seg.text)
-            lines.append(f'[{ts}]{marker_str} "{display_text}"')
+            lines.append(f'[{ts}]{marker_str} {_in_quotes(display_text)}')
 
         if not segments:
             lines.append("(no speech)")
@@ -427,7 +438,7 @@ Examples:
         if last_tts_text:
             from datetime import datetime
             tts_ts_str = datetime.fromtimestamp(last_tts_finish_time).strftime('%H:%M:%S') if last_tts_finish_time > 0 else "unknown"
-            lines.append(f'Last TTS output: "{her_reply_as_shown(last_tts_text)}"')
+            lines.append(f'Last TTS output: {_in_quotes(her_reply_as_shown(last_tts_text))}')
             lines.append(f"TTS finished at: {tts_ts_str}")
         else:
             lines.append("Last TTS: None")

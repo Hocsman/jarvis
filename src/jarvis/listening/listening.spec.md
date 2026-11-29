@@ -674,6 +674,8 @@ TTS finished at: 12:28:02
 Current state: wake_word_mode
 ```
 
+**What was heard is shown on its own line.** Each segment is one line of the transcript: its time, its marks in brackets, then its words in quotes. The words are shown on that line however they were heard: each run of spaces and line breaks is one space, and they are written as a JSON string is written (a quote inside as `\"`, a backslash as `\\`), every letter and mark of any script as it is. The Last TTS line shows her reply the same way. So nothing heard, his words or hers, opens a line of the transcript, closes its quote early, or reads as a mark such as "(during TTS)" or "(CURRENT - JUDGE THIS)".
+
 ### Output Format
 
 ```json
