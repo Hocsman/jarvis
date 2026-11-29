@@ -161,41 +161,54 @@ def _keeps_words_apart(text: str, start: int, end: int) -> bool:
     return 0 < start and end < len(text) and _in_a_word(text[start - 1]) and _in_a_word(text[end])
 
 
-# The punctuation Unicode counts as ending a stretch of text, its
-# Terminal_Punctuation property (PropList.txt, Unicode 17.0): the commas, full
-# stops, question and exclamation marks, semicolons and colons of every script
-# and width ("，", "、", "。", "।", "،"). The marks that open what follows ("¿",
-# "¡", quotation marks, brackets) are not among them. Python's unicodedata
-# carries no such property, so its ranges are written out here, and
-# tests/test_wake_detection.py checks them against the regex module's copy.
-_ENDS_TEXT = (
-    "!,.:;?\u037e\u0387\u0589\u05c3\u060c\u061b\u061d-\u061f\u06d4"
-    "\u0700-\u070a\u070c\u07f8\u07f9\u0830-\u0835\u0837-\u083e\u085e"
-    "\u0964\u0965\u0e5a\u0e5b\u0f08\u0f0d-\u0f12\u104a\u104b"
-    "\u1361-\u1368\u166e\u16eb-\u16ed\u1735\u1736\u17d4-\u17d6\u17da"
-    "\u1802-\u1805\u1808\u1809\u1944\u1945\u1aa8-\u1aab\u1b4e\u1b4f"
-    "\u1b5a\u1b5b\u1b5d-\u1b5f\u1b7d-\u1b7f\u1c3b-\u1c3f\u1c7e\u1c7f"
-    "\u2024\u203c\u203d\u2047-\u2049\u2cf9-\u2cfb\u2e2e\u2e3c\u2e41"
-    "\u2e4c\u2e4e\u2e4f\u2e53\u2e54\u3001\u3002\ua4fe\ua4ff"
-    "\ua60d-\ua60f\ua6f3-\ua6f7\ua876\ua877\ua8ce\ua8cf\ua92f"
-    "\ua9c7-\ua9c9\uaa5d-\uaa5f\uaadf\uaaf0\uaaf1\uabeb\ufe12"
-    "\ufe15\ufe16\ufe50-\ufe52\ufe54-\ufe57\uff01\uff0c\uff0e"
-    "\uff1a\uff1b\uff1f\uff61\uff64\U0001039f\U000103d0\U00010857"
-    "\U0001091f\U00010a56\U00010a57\U00010af0-\U00010af5"
-    "\U00010b3a-\U00010b3f\U00010b99-\U00010b9c\U00010f55-\U00010f59"
-    "\U00010f86-\U00010f89\U00011047-\U0001104d\U000110be-\U000110c1"
-    "\U00011141-\U00011143\U000111c5\U000111c6\U000111cd"
-    "\U000111de\U000111df\U00011238-\U0001123c\U000112a9"
-    "\U000113d4\U000113d5\U0001144b-\U0001144d\U0001145a\U0001145b"
-    "\U000115c2-\U000115c5\U000115c9-\U000115d7\U00011641\U00011642"
-    "\U0001173c-\U0001173e\U00011944\U00011946\U00011a42\U00011a43"
-    "\U00011a9b\U00011a9c\U00011aa1\U00011aa2\U00011c41-\U00011c43"
-    "\U00011c71\U00011ef7\U00011ef8\U00011f43\U00011f44"
-    "\U00012470-\U00012474\U00016a6e\U00016a6f\U00016af5"
-    "\U00016b37-\U00016b39\U00016b44\U00016d6e\U00016d6f"
-    "\U00016e97\U00016e98\U0001bc9f\U0001da87-\U0001da8a"
+# The marks Unicode counts as ending a stretch of text, its
+# Terminal_Punctuation property (PropList.txt, Unicode 17.0), as runs of code
+# points (first, last). They are the commas, full stops, question and
+# exclamation marks, semicolons and colons of every script and width ("，",
+# "、", "。", "।", "،"), with a few word and section dividers, mostly of
+# historic scripts (the Ethiopic wordspace "፡"). It leaves out the Armenian
+# "՝", the vertical forms of the comma, colon and semicolon, a few historic
+# commas and stops, and every mark that opens what follows ("¿", "¡",
+# quotation marks, brackets). Python's unicodedata
+# carries no such property, so the runs are written out here. To follow a
+# newer Unicode, they are the runs of code points c for which the regex
+# module's regex.match(r"\p{Terminal_Punctuation}", chr(c)) holds; where that
+# module is installed, tests/test_wake_detection.py checks every code point
+# against it.
+_MARKS_THAT_END_TEXT = (
+    (0x0021, 0x0021), (0x002C, 0x002C), (0x002E, 0x002E), (0x003A, 0x003B),
+    (0x003F, 0x003F), (0x037E, 0x037E), (0x0387, 0x0387), (0x0589, 0x0589),
+    (0x05C3, 0x05C3), (0x060C, 0x060C), (0x061B, 0x061B), (0x061D, 0x061F),
+    (0x06D4, 0x06D4), (0x0700, 0x070A), (0x070C, 0x070C), (0x07F8, 0x07F9),
+    (0x0830, 0x0835), (0x0837, 0x083E), (0x085E, 0x085E), (0x0964, 0x0965),
+    (0x0E5A, 0x0E5B), (0x0F08, 0x0F08), (0x0F0D, 0x0F12), (0x104A, 0x104B),
+    (0x1361, 0x1368), (0x166E, 0x166E), (0x16EB, 0x16ED), (0x1735, 0x1736),
+    (0x17D4, 0x17D6), (0x17DA, 0x17DA), (0x1802, 0x1805), (0x1808, 0x1809),
+    (0x1944, 0x1945), (0x1AA8, 0x1AAB), (0x1B4E, 0x1B4F), (0x1B5A, 0x1B5B),
+    (0x1B5D, 0x1B5F), (0x1B7D, 0x1B7F), (0x1C3B, 0x1C3F), (0x1C7E, 0x1C7F),
+    (0x2024, 0x2024), (0x203C, 0x203D), (0x2047, 0x2049), (0x2CF9, 0x2CFB),
+    (0x2E2E, 0x2E2E), (0x2E3C, 0x2E3C), (0x2E41, 0x2E41), (0x2E4C, 0x2E4C),
+    (0x2E4E, 0x2E4F), (0x2E53, 0x2E54), (0x3001, 0x3002), (0xA4FE, 0xA4FF),
+    (0xA60D, 0xA60F), (0xA6F3, 0xA6F7), (0xA876, 0xA877), (0xA8CE, 0xA8CF),
+    (0xA92F, 0xA92F), (0xA9C7, 0xA9C9), (0xAA5D, 0xAA5F), (0xAADF, 0xAADF),
+    (0xAAF0, 0xAAF1), (0xABEB, 0xABEB), (0xFE12, 0xFE12), (0xFE15, 0xFE16),
+    (0xFE50, 0xFE52), (0xFE54, 0xFE57), (0xFF01, 0xFF01), (0xFF0C, 0xFF0C),
+    (0xFF0E, 0xFF0E), (0xFF1A, 0xFF1B), (0xFF1F, 0xFF1F), (0xFF61, 0xFF61),
+    (0xFF64, 0xFF64), (0x1039F, 0x1039F), (0x103D0, 0x103D0), (0x10857, 0x10857),
+    (0x1091F, 0x1091F), (0x10A56, 0x10A57), (0x10AF0, 0x10AF5), (0x10B3A, 0x10B3F),
+    (0x10B99, 0x10B9C), (0x10F55, 0x10F59), (0x10F86, 0x10F89), (0x11047, 0x1104D),
+    (0x110BE, 0x110C1), (0x11141, 0x11143), (0x111C5, 0x111C6), (0x111CD, 0x111CD),
+    (0x111DE, 0x111DF), (0x11238, 0x1123C), (0x112A9, 0x112A9), (0x113D4, 0x113D5),
+    (0x1144B, 0x1144D), (0x1145A, 0x1145B), (0x115C2, 0x115C5), (0x115C9, 0x115D7),
+    (0x11641, 0x11642), (0x1173C, 0x1173E), (0x11944, 0x11944), (0x11946, 0x11946),
+    (0x11A42, 0x11A43), (0x11A9B, 0x11A9C), (0x11AA1, 0x11AA2), (0x11C41, 0x11C43),
+    (0x11C71, 0x11C71), (0x11EF7, 0x11EF8), (0x11F43, 0x11F44), (0x12470, 0x12474),
+    (0x16A6E, 0x16A6F), (0x16AF5, 0x16AF5), (0x16B37, 0x16B39), (0x16B44, 0x16B44),
+    (0x16D6E, 0x16D6F), (0x16E97, 0x16E98), (0x1BC9F, 0x1BC9F), (0x1DA87, 0x1DA8A),
 )
-_MARKS_AND_SPACING_AT_THE_START = re.compile("^[\\s" + _ENDS_TEXT + "]+")
+_SPACING_AND_ENDING_MARKS_AT_THE_START = re.compile(
+    r"^[\s" + "".join(f"{re.escape(chr(first))}-{re.escape(chr(last))}"
+                      for first, last in _MARKS_THAT_END_TEXT) + "]+")
 
 
 def extract_query_after_wake(text_lower: str, wake_word: str, aliases: List[str]) -> str:
@@ -207,9 +220,9 @@ def extract_query_after_wake(text_lower: str, wake_word: str, aliases: List[str]
     each; every other word is kept as it was heard, one holding a name
     inside it included. Where the names taken out leave the words on
     either side apart (`_keeps_words_apart`), one space stands between
-    them; where not, as in text without spaces, they join. The marks that
-    end a stretch of text (`_ENDS_TEXT`), left at the start once the names
-    are gone, are dropped with the spacing among them.
+    them; where not, as in text without spaces, they join. The spacing and
+    the marks that end a stretch of text (`_MARKS_THAT_END_TEXT`) at the
+    start of what remains are dropped.
 
     Args:
         text_lower: Lowercase text containing wake word
@@ -241,9 +254,10 @@ def extract_query_after_wake(text_lower: str, wake_word: str, aliases: List[str]
             pieces.append(text_lower[start:end])
     fragment = "".join(pieces)
 
-    # The marks that ended her name ("贾维斯，…", "jarvis. …") have nothing
-    # left to end; a mark that opens what follows ("¿", "«") stays with it.
-    fragment = _MARKS_AND_SPACING_AT_THE_START.sub("", fragment).strip()
+    # A mark that ends text has nothing to end at the start of what remains
+    # ("贾维斯，…", "jarvis. …"); a mark that opens what follows ("¿", "«")
+    # stays with it.
+    fragment = _SPACING_AND_ENDING_MARKS_AT_THE_START.sub("", fragment).strip()
 
     return fragment
 

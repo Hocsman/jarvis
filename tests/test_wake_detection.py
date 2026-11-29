@@ -319,17 +319,21 @@ class TestMarksLeftWhereHerNameStood:
     def test_the_marks_dropped_are_those_unicode_counts_as_ending_text(self):
         """Whatever the script, the marks dropped are the ones Unicode counts
         as ending a stretch of text (its Terminal_Punctuation property), and
-        every other punctuation mark stays."""
+        every other character stays: a letter, a digit, a symbol, an
+        ellipsis, a closing mark. Every character the regex module's Unicode
+        assigns is weighed, those Python's own database does not know yet
+        included."""
         regex = pytest.importorskip("regex")
         ends_text = regex.compile(r"\p{Terminal_Punctuation}")
+        no_character = regex.compile(r"[\p{Cn}\p{Cs}\p{Co}]")
         wrong = []
         for code in range(sys.maxunicode + 1):
-            mark = chr(code)
-            if not unicodedata.category(mark).startswith("P"):
+            ch = chr(code)
+            if ch.isspace() or no_character.match(ch):
                 continue
-            expected = "query" if ends_text.match(mark) else f"{mark}query"
-            if extract_query_after_wake(f"jarvis{mark}query", "jarvis", []) != expected:
-                wrong.append(f"U+{code:04X} {unicodedata.name(mark, '?')}")
+            expected = "query" if ends_text.match(ch) else f"{ch}query"
+            if extract_query_after_wake(f"jarvis {ch}query", "jarvis", []) != expected:
+                wrong.append(f"U+{code:04X} {unicodedata.name(ch, '?')}")
         assert wrong == []
 
 
