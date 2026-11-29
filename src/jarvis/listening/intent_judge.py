@@ -18,6 +18,7 @@ from ..debug import debug_log
 from ..llm import get_auxiliary_backend
 from ..llm.ollama import at_least_server_keep_alive
 from .transcript_buffer import TranscriptSegment
+from .wake_detection import aliases_as_her_name
 
 
 DEFAULT_OLLAMA_KEEP_ALIVE = "30m"
@@ -341,22 +342,16 @@ Examples:
         return self.SYSTEM_PROMPT_TEMPLATE.format(name=self.config.assistant_name)
 
     def _normalize_aliases(self, text: str) -> str:
-        """Replace wake-word aliases with the primary assistant name.
+        """Show each wake-word alias in *text* as the primary assistant name.
 
         Aliases are Whisper mishearings of the wake word (e.g. "Jervis",
         "Jaivis"). Without normalisation the small judge model sees "Jervis"
         in the transcript, doesn't know it refers to {name}, and may decide
-        the user is addressing a different person.
+        the user is addressing a different person. An alias is shown as her
+        name exactly where `names_her` finds it (`aliases_as_her_name`), so
+        the judge reads her name wherever the listener counts it as his call.
         """
-        if not text or not self.config.aliases:
-            return text
-        # Longest-first avoids a shorter alias matching inside a longer one.
-        for alias in sorted(self.config.aliases, key=len, reverse=True):
-            if not alias:
-                continue
-            pattern = r"\b" + re.escape(alias) + r"\b"
-            text = re.sub(pattern, self.config.assistant_name, text, flags=re.IGNORECASE)
-        return text
+        return aliases_as_her_name(text, self.config.aliases, self.config.assistant_name)
 
     def _build_user_prompt(
         self,
