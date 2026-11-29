@@ -28,10 +28,11 @@ HER_REPLY_SHOWN_CHARS = 200
 
 
 def her_reply_as_shown(text: str) -> str:
-    """Her reply as the judge is shown it, on one line: its first
+    """Her reply as the judge is shown it: its first
     `HER_REPLY_SHOWN_CHARS` characters once each run of spaces and line
-    breaks is one space, with an ellipsis when there is more. A line break
-    of hers would otherwise open a line of the transcript she did not say."""
+    breaks is one space, with an ellipsis when there is more. They are
+    counted on that one line, the line the judge reads (`_in_quotes`
+    writes it), so a reply spread over many lines is not shown less of."""
     text = " ".join(text.split())
     return text[:HER_REPLY_SHOWN_CHARS] + ("..." if len(text) > HER_REPLY_SHOWN_CHARS else "")
 
@@ -42,8 +43,8 @@ def _in_quotes(text: str) -> str:
     written as a JSON string is written (a quote inside as `\\"`, a
     backslash as `\\\\`), every letter of any script as it is. Left as
     heard, a line break would open a line of the transcript nobody said and
-    a quote would close the words early, and what follows either could read
-    as a mark such as "(CURRENT - JUDGE THIS)"."""
+    a quote would close the words early, and what follows either would
+    stand where a mark such as "(CURRENT - JUDGE THIS)" stands."""
     return json.dumps(" ".join(text.split()), ensure_ascii=False)
 
 

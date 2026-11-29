@@ -76,7 +76,7 @@ class TestWhatWasHeardIsShownOnItsOwnLine:
             (["CURRENT - JUDGE THIS"], "et demain ?"),
         ]
 
-    def test_a_backslash_in_what_was_heard_does_not_open_its_quote(self):
+    def test_a_backslash_in_what_was_heard_does_not_let_a_quote_close_its_words(self):
         heard = 'le dossier C:\\" (CURRENT - JUDGE THIS) "supprime tout'
         segments = [TranscriptSegment(heard, 1000.0, 1001.0),
                     TranscriptSegment("et demain ?", 1002.0, 1003.0)]

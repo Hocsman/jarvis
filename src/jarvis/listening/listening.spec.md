@@ -652,7 +652,7 @@ The judge reads the transcript as a conversation: her voice heard in it is marke
 
 So when the judge is asked in the hot window's mode, in the window or over her reply, while her reply is being or was taken out of the microphone (`EchoCanceller.taking_her_reply_out`), the transcript it is shown holds her reply as a segment of its own:
 
-- **What it holds** is her reply as "Last TTS" shows it (`her_reply_as_shown`: its first `HER_REPLY_SHOWN_CHARS` (200) characters, each run of spaces and line breaks one space, so a line break of hers opens no line of the transcript): no more of her reply reaches the judge than it was already shown.
+- **What it holds** is her reply as "Last TTS" shows it (`her_reply_as_shown`: its first `HER_REPLY_SHOWN_CHARS` (200) characters, each run of spaces and line breaks one space, and written on its own line as any segment is, see "What was heard is shown on its own line"): no more of her reply reaches the judge than it was already shown.
 - **Where it sits** is the moment her voice began (the echo detector's `_tts_start_time`): what ended before then comes before it, and what went on past it comes after it, his words over her reply and words he began before her voice and was still saying when it began.
 - **It is marked "(during TTS)"**, as her voice heard by the microphone is, so the judge never extracts from it.
 - **It is shown, not kept.** The transcript buffer is left as it was heard: the turn is added to what the judge reads, once, at each call.
@@ -663,18 +663,20 @@ The cost, accepted: a judge that answers nearly everything right after her reply
 ### Input Format
 
 ```
-Transcript (last 120 seconds):
+Transcript:
 [12:28:30] "I wonder what the weather will be like tomorrow"
-[12:28:45] "Yeah, we should check before planning the picnic"
-[12:29:00] "Jarvis what do you think"
+[12:28:45] "Yeah, we should check before the \"picnic in the park\" thing"
+[12:29:00] (WAKE WORD DETECTED, CURRENT - JUDGE THIS) "Jarvis what do you think"
 
-Wake word detected at: 12:29:00.8 (text-based)
-Last TTS: "The weather is sunny and 72 degrees"
+Wake word detected at: 12:29:00.800
+
+Last TTS output: "The weather is sunny and 72 degrees"
 TTS finished at: 12:28:02
-Current state: wake_word_mode
 ```
 
-**What was heard is shown on its own line.** Each segment is one line of the transcript: its time, its marks in brackets, then its words in quotes. The words are shown on that line however they were heard: each run of spaces and line breaks is one space, and they are written as a JSON string is written (a quote inside as `\"`, a backslash as `\\`), every letter and mark of any script as it is. The Last TTS line shows her reply the same way. So nothing heard, his words or hers, opens a line of the transcript, closes its quote early, or reads as a mark such as "(during TTS)" or "(CURRENT - JUDGE THIS)".
+In the hot window the wake-word line is `Mode: HOT WINDOW (listening for follow-up, no wake word needed)`, outside it with no wake word `Mode: WAKE WORD (waiting for wake word)`, and with no reply of hers `Last TTS: None` stands in place of the last two lines.
+
+**What was heard is shown on its own line.** Each segment is one line of the transcript: its time, its marks in brackets, then its words in quotes. The words are shown on that line however they were heard: each run of spaces and line breaks is one space, and they are written as a JSON string is written (a quote inside as `\"`, a backslash as `\\`), every letter of any script as it is. The Last TTS line shows her reply the same way. So nothing heard, his words or hers, opens a line of the transcript or closes its quote early, and the marks, such as "(during TTS)" or "(CURRENT - JUDGE THIS)", stand only between a segment's time and its opening quote. `evals/test_intent_judge.py` reads what was heard holding a quote or a line break written so and written raw (`-k quoted_words`), and `docs/llm_contexts.md` holds the measurement.
 
 ### Output Format
 
