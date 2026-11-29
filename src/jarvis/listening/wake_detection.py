@@ -9,9 +9,9 @@ import unicodedata
 from ..debug import debug_log
 
 
-# Scripts written without spaces between their words, besides the wide
-# forms of East Asian text: Thai, Lao, Myanmar, Khmer and the Tai scripts,
-# whose word ends Unicode's line breaking leaves to a dictionary.
+# Scripts written without spaces between their words, besides the wide and
+# halfwidth forms of East Asian text: Thai, Lao, Myanmar, Khmer and the Tai
+# scripts, whose word ends Unicode's line breaking leaves to a dictionary.
 _SOUTH_EAST_ASIAN_BLOCKS = (
     (0x0E00, 0x0EFF),   # Thai, Lao
     (0x1000, 0x109F),   # Myanmar
@@ -26,8 +26,9 @@ def _written_without_spaces(ch: str) -> bool:
     """Whether *ch* belongs to text that does not mark where its words end:
     Chinese characters, kana, Hangul (whose particles join the name before
     them) and the other wide and halfwidth forms of East Asian text, and the
-    scripts of South-East Asia. A letter or digit in its fullwidth form
-    ("２", "ｂ") is not: it is the one it stands for, written wider."""
+    scripts of South-East Asia. The fullwidth forms ("２", "ｂ", "！") are not:
+    each stands for a character of a script that writes its words apart,
+    and a fullwidth letter or digit joins a word as that character does."""
     if unicodedata.east_asian_width(ch) in ("W", "H"):
         return True
     code = ord(ch)
@@ -149,6 +150,17 @@ def names_her(text_lower: str, wake_word: str, aliases: List[str]) -> bool:
     return bool(text_lower and _her_names_in(text_lower, wake_word, aliases)[0])
 
 
+def _keeps_words_apart(text: str, start: int, end: int) -> bool:
+    """Whether the words on either side of text[start:end], a stretch of
+    names and spacing taken out, stay apart once it is gone: spacing stood
+    between it and them, or both are words of a script that writes its
+    words apart ("iphone贾维斯15"), which would run into one. The spacing
+    between two names is neither."""
+    if text[start].isspace() or text[end - 1].isspace():
+        return True
+    return 0 < start and end < len(text) and _in_a_word(text[start - 1]) and _in_a_word(text[end])
+
+
 def extract_query_after_wake(text_lower: str, wake_word: str, aliases: List[str]) -> str:
     """
     Extract the query portion after removing wake word.
@@ -156,9 +168,9 @@ def extract_query_after_wake(text_lower: str, wake_word: str, aliases: List[str]
     Removes the words where the wake word or an alias stands as whole
     words, as `is_wake_word_detected` finds them, with the spacing around
     each; every other word is kept as it was heard, one holding a name
-    inside it included. Where spacing stood beside a name, one space keeps
-    the words on either side apart; where the name was written straight
-    against them, as in text without spaces, they join.
+    inside it included. Where the names taken out leave the words on
+    either side apart (`_keeps_words_apart`), one space stands between
+    them; where not, as in text without spaces, they join.
 
     Args:
         text_lower: Lowercase text containing wake word
@@ -176,17 +188,18 @@ def extract_query_after_wake(text_lower: str, wake_word: str, aliases: List[str]
     for start, end in spans:
         in_a_name[start:end] = [True] * (end - start)
 
-    # Each stretch of names and the spacing around them goes, overlapping
-    # names included ("jarvis" in "hey jarvis please"): one space is left
-    # where spacing stood beside a name, nothing where none did.
+    # Each stretch of names and the spacing around them goes as one,
+    # overlapping names included ("jarvis" inside the alias "hey jarvis
+    # please").
     pieces: List[str] = []
-    for in_a_gap, run in itertools.groupby(
+    for names_or_spacing, run in itertools.groupby(
             range(len(text_lower)), key=lambda i: in_a_name[i] or text_lower[i].isspace()):
-        run = list(run)
-        if in_a_gap and any(in_a_name[i] for i in run):
-            pieces.append(" " if not all(in_a_name[i] for i in run) else "")
+        indices = list(run)
+        start, end = indices[0], indices[-1] + 1
+        if names_or_spacing and any(in_a_name[i] for i in indices):
+            pieces.append(" " if _keeps_words_apart(text_lower, start, end) else "")
         else:
-            pieces.append(text_lower[run[0]:run[-1] + 1])
+            pieces.append(text_lower[start:end])
     fragment = "".join(pieces)
 
     # Clean up punctuation that might be left after wake word removal
