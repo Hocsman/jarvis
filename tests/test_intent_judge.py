@@ -15,8 +15,8 @@ from jarvis.listening.intent_judge import (
     IntentJudgment,
     create_intent_judge,
 )
+from jarvis.listening.listener import VoiceListener
 from jarvis.listening.transcript_buffer import TranscriptSegment
-from jarvis.listening.wake_detection import names_her
 
 
 def _her_last_words_shown(reply: str) -> str:
@@ -608,22 +608,22 @@ class TestResponseParserRobustness:
         assert result.query == "what is the weather like"
 
 
-_WAKE_WORD = "jarvis"
+def _settings(aliases: list, wake_word: str = "jarvis") -> SimpleNamespace:
+    """The settings of a wake word and its *aliases*."""
+    return SimpleNamespace(wake_word=wake_word, wake_aliases=aliases)
 
 
-def _judge_named(aliases: list) -> IntentJudge:
-    """The judge the listener builds for the wake word and *aliases*."""
-    return create_intent_judge(SimpleNamespace(wake_word=_WAKE_WORD, wake_aliases=aliases))
+def _names_her(heard: str, settings: SimpleNamespace) -> bool:
+    """Whether the listener, on *settings*, takes *heard* for an utterance
+    that names her."""
+    listener = VoiceListener.__new__(VoiceListener)
+    listener.cfg = settings
+    return listener._names_her(heard.strip().lower())
 
 
-def _names_her(heard: str, aliases: list) -> bool:
-    """Whether the listener takes *heard* for an utterance that names her."""
-    return names_her(heard.lower(), _WAKE_WORD, list(set(aliases) | {_WAKE_WORD}))
-
-
-def _shown_to_the_judge(heard: str, aliases: list) -> str:
-    """What the judge's prompt shows of the segment *heard*."""
-    prompt = _judge_named(aliases)._build_user_prompt(
+def _shown_to_the_judge(heard: str, settings: SimpleNamespace) -> str:
+    """What the judge built on *settings* shows of the segment *heard*."""
+    prompt = create_intent_judge(settings)._build_user_prompt(
         [TranscriptSegment(heard, 1000.0, 1001.0)], wake_timestamp=None,
         last_tts_text="", last_tts_finish_time=0.0, in_hot_window=True,
         current_text=heard)
@@ -635,10 +635,12 @@ class TestTheJudgeIsShownTheNamesThatNameHer:
     """The judge is shown an alias as her name exactly where the listener
     finds that the utterance names her (`names_her`): a sure aside is not
     set aside when it does, so the judge must have read her name there too,
-    and nowhere else."""
+    and nowhere else. An empty wake word is the exception: it leaves no
+    name to show an alias as."""
 
     @pytest.mark.parametrize("heard, aliases, shown", [
         ("Jervis, quelle heure est-il ?", ["jervis"], "Jarvis, quelle heure est-il ?"),
+        ("Jervis, quelle heure est-il, jervis ?", ["jervis"], "Jarvis, quelle heure est-il, Jarvis ?"),
         ("JERVIS quelle heure est-il ?", ["jervis"], "Jarvis quelle heure est-il ?"),
         ("Jervis_bot, quelle heure est-il ?", ["jervis"], "Jarvis_bot, quelle heure est-il ?"),
         ("请问jervis现在几点", ["jervis"], "请问Jarvis现在几点"),
@@ -650,16 +652,26 @@ class TestTheJudgeIsShownTheNamesThatNameHer:
         ("请问贾维斯贾维斯现在几点", ["贾维斯"], "请问Jarvis现在几点"),
         ("iphone贾维斯15", ["贾维斯"], "iphone Jarvis 15"),
         ("jarvis, quelle heure est-il ?", ["jervis"], "jarvis, quelle heure est-il ?"),
-    ], ids=["alias", "alias-in-capitals", "alias-before-an-underscore", "latin-alias-in-chinese",
-            "alias-of-two-words-two-spaces-apart", "alias-starting-an-alias", "alias-within-an-alias",
-            "alias-after-a-letter-that-lowercases-longer", "chinese-alias-twice-in-a-row",
-            "chinese-alias-between-latin-words", "wake-word-as-heard"])
+        ("jarvis, quelle heure est-il ?", ["jarvis", "jervis"], "Jarvis, quelle heure est-il ?"),
+    ], ids=["alias", "alias-twice-apart", "alias-in-capitals", "alias-before-an-underscore",
+            "latin-alias-in-chinese", "alias-of-two-words-two-spaces-apart", "alias-starting-an-alias",
+            "alias-within-an-alias", "alias-after-a-letter-that-lowercases-longer",
+            "chinese-alias-twice-in-a-row", "chinese-alias-between-latin-words", "wake-word-as-heard",
+            "wake-word-listed-among-the-aliases"])
     def test_an_utterance_that_names_her_shows_the_judge_her_name(self, heard, aliases, shown):
-        """Each stretch of her names is shown as her name once, the rest as
-        heard; where her name would run on into the word beside it, a space
-        keeps them two words, as they were heard."""
-        assert _names_her(heard, aliases) is True
-        assert _shown_to_the_judge(heard, aliases) == shown
+        """Each stretch of her aliases is shown as her name once, every word
+        that is no alias as heard; where her name would run on into the word
+        beside it, a space keeps them two words, as they were heard."""
+        assert _names_her(heard, _settings(aliases)) is True
+        assert _shown_to_the_judge(heard, _settings(aliases)) == shown
+
+    def test_her_name_in_a_script_without_spaces_takes_no_space_between_latin_words(self):
+        """A name written without spaces runs on into no Latin word, so it
+        stands between two as the alias it is shown for did."""
+        settings = _settings(["家维斯"], wake_word="贾维斯")
+
+        assert _names_her("iphone家维斯15", settings) is True
+        assert _shown_to_the_judge("iphone家维斯15", settings) == "iphone贾维斯15"
 
     @pytest.mark.parametrize("heard, aliases", [
         ("Est-elle charismatique ?", ["charis"]),
@@ -672,17 +684,16 @@ class TestTheJudgeIsShownTheNamesThatNameHer:
             "alias-after-a-combining-mark", "alias-of-two-words-starting-a-longer-one",
             "close-spelling"])
     def test_an_utterance_that_does_not_name_her_is_shown_as_heard(self, heard, aliases):
-        assert _names_her(heard, aliases) is False
-        assert _shown_to_the_judge(heard, aliases) == heard
+        assert _names_her(heard, _settings(aliases)) is False
+        assert _shown_to_the_judge(heard, _settings(aliases)) == heard
 
     def test_with_an_empty_wake_word_an_alias_is_shown_as_heard(self):
-        """An empty wake word leaves no name to show an alias as."""
-        judge = create_intent_judge(SimpleNamespace(wake_word="", wake_aliases=["贾维斯"]))
-        prompt = judge._build_user_prompt(
-            [TranscriptSegment("iphone贾维斯15", 1000.0, 1001.0)], wake_timestamp=None,
-            last_tts_text="", last_tts_finish_time=0.0, in_hot_window=True)
+        """An empty wake word leaves no name to show an alias as, though the
+        alias still names her."""
+        settings = _settings(["贾维斯"], wake_word="")
 
-        assert '"iphone贾维斯15"' in prompt
+        assert _names_her("iphone贾维斯15", settings) is True
+        assert _shown_to_the_judge("iphone贾维斯15", settings) == "iphone贾维斯15"
 
     @pytest.mark.parametrize("query, shown", [
         ("Jervis_bot, quelle heure est-il ?", "Jarvis_bot, quelle heure est-il ?"),
@@ -693,7 +704,7 @@ class TestTheJudgeIsShownTheNamesThatNameHer:
         response = json.dumps({"directed": True, "query": query, "stop": False,
                                "confidence": "high", "reasoning": "ok"})
 
-        assert _judge_named(["jervis"])._parse_response(response).query == shown
+        assert create_intent_judge(_settings(["jervis"]))._parse_response(response).query == shown
 
 
 class TestCreateIntentJudge:

@@ -350,6 +350,7 @@ Examples:
         the user is addressing a different person. An alias is shown as her
         name exactly where `names_her` finds it (`aliases_as_her_name`), so
         the judge reads her name wherever the listener counts it as his call.
+        An empty wake word leaves no name to show, and *text* stays as heard.
         """
         return aliases_as_her_name(text, self.config.aliases, self.config.assistant_name)
 

@@ -146,14 +146,16 @@ def is_wake_word_detected(text_lower: str, wake_word: str, aliases: List[str], f
 def names_her(text_lower: str, wake_word: str, aliases: List[str]) -> bool:
     """Whether *text_lower* holds the wake word or an alias as whole words,
     spelled as configured: her name said, not a word close to it. The names
-    the intent judge is shown as hers are these (`aliases_as_her_name`)."""
+    the intent judge is shown as hers are these (`aliases_as_her_name`),
+    unless the wake word is empty and leaves no name to show them as."""
     return bool(text_lower and _her_names_in(text_lower, wake_word, aliases)[0])
 
 
 def aliases_as_her_name(text: str, aliases: List[str], name: str) -> str:
     """*text* with each alias written *name* where `names_her` finds it in
-    *text* lowercased: as whole words, spelled as configured. The wake word
-    and every other word stay as heard. Aliases that overlap or touch are
+    *text* lowercased: as whole words, spelled as configured. Every word
+    that is no alias stays as heard, the wake word too unless it is listed
+    among *aliases*. Aliases that overlap or touch are
     one stretch, written *name* once. Where *name* would run on into the
     word beside it, as the alias did not ("iphone贾维斯15" with the alias
     "贾维斯"), a space keeps them two words. With no name to write (an
@@ -164,7 +166,7 @@ def aliases_as_her_name(text: str, aliases: List[str], name: str) -> str:
     # of the lowercased text is traced back to the one it came from.
     origin = [i for i, ch in enumerate(text) for _ in ch.lower()]
     # An empty wake word names nothing: only the aliases are found.
-    spans, _ = _her_names_in(text.lower(), "", aliases)
+    spans, _ = _her_names_in(text.lower(), wake_word="", aliases=aliases)
     stretches: List[List[int]] = []
     for start, end in sorted(spans):
         start, end = origin[start], origin[end - 1] + 1
