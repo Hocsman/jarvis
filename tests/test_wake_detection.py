@@ -19,6 +19,11 @@ def _words(text: str) -> list:
     return re.findall(r"\w+", text)
 
 
+# A close spelling must match the name letter for letter, so only the
+# whole-word rule decides whether a name stands as a word of its own.
+_NO_CLOSE_SPELLINGS = 1.0
+
+
 @pytest.mark.unit
 class TestWakeWordDetection:
     """Tests for is_wake_word_detected."""
@@ -105,6 +110,17 @@ class TestHerNameIsAWord:
     def test_a_name_of_two_words_is_not_found_when_its_last_word_starts_a_longer_one(self):
         assert is_wake_word_detected("le jar isolé crie.", "jarvis", ["jar is"]) is False
 
+    @pytest.mark.parametrize("heard, aliases", [
+        ("hey jarvis, quelle heure est-il ?", ["hey jarvis"]),
+        ("hey jarvis please, quelle heure est-il ?", ["hey jarvis please"]),
+        ("jar is, quelle heure est-il ?", ["jar is", "jar"]),
+    ], ids=["wake-word-ending-an-alias", "wake-word-within-an-alias", "alias-starting-an-alias"])
+    def test_a_name_inside_another_name_is_taken_out_with_it(self, heard, aliases):
+        """Where one name holds another, the longer one is taken out whole:
+        no word of it is left in the query, wherever the shorter name sits."""
+        assert is_wake_word_detected(heard, "jarvis", aliases) is True
+        assert extract_query_after_wake(heard, "jarvis", aliases) == "quelle heure est-il ?"
+
     @pytest.mark.parametrize("form", ["NFC", "NFD"])
     def test_a_letter_of_any_alphabet_makes_the_word_longer(self, form):
         """"Mañana" holds "ana" after an "ñ", a letter, whether it is written
@@ -114,14 +130,27 @@ class TestHerNameIsAWord:
         assert is_wake_word_detected(question, "ana", []) is False
         assert extract_query_after_wake(f"ana, {question}", "ana", []) == question
 
+    @pytest.mark.parametrize("sentence", ["la série jarvis2000 est sortie",
+                                          "la série 2000jarvis est sortie"],
+                             ids=["digit-after-her-name", "digit-before-her-name"])
+    def test_a_digit_joined_to_her_name_makes_a_longer_word(self, sentence):
+        assert is_wake_word_detected(sentence, "jarvis", [], fuzzy_ratio=_NO_CLOSE_SPELLINGS) is False
+        assert extract_query_after_wake(f"jarvis, {sentence}", "jarvis", []) == sentence
+
     def test_her_name_in_another_alphabet_is_found_and_taken_out(self):
         heard = "джарвис, который час?"
 
         assert is_wake_word_detected(heard, "джарвис", []) is True
         assert extract_query_after_wake(heard, "джарвис", []) == "который час?"
 
+    def test_a_letter_of_another_alphabet_makes_the_word_longer(self):
+        assert is_wake_word_detected("джарвисов нет", "джарвис", [],
+                                     fuzzy_ratio=_NO_CLOSE_SPELLINGS) is False
+        assert extract_query_after_wake("джарвис, джарвисов нет", "джарвис", []) == "джарвисов нет"
+
     @pytest.mark.parametrize("heard, name, query", [
         ("贾维斯现在几点", "贾维斯", "现在几点"),
+        ("现在几点贾维斯", "贾维斯", "现在几点"),
         ("ジャービス今何時", "ジャービス", "今何時"),
         ("자비스야 몇 시야", "자비스", "야 몇 시야"),
         ("จาร์วิสตอนนี้กี่โมง", "จาร์วิส", "ตอนนี้กี่โมง"),
@@ -129,29 +158,18 @@ class TestHerNameIsAWord:
         ("ចាវីសម៉ោងប៉ុន្មានហើយ", "ចាវីស", "ម៉ោងប៉ុន្មានហើយ"),
         ("ဂျာဗစ်ဘယ်နှစ်နာရီလဲ", "ဂျာဗစ်", "ဘယ်နှစ်နာရီလဲ"),
         ("jarvis现在几点", "jarvis", "现在几点"),
-    ], ids=["chinese", "japanese", "korean-with-a-particle", "thai", "lao", "khmer", "myanmar",
-            "her-latin-name-in-chinese"])
-    def test_in_a_script_written_without_spaces_her_name_is_found_among_the_words(
+        ("现在几点jarvis", "jarvis", "现在几点"),
+    ], ids=["chinese", "chinese-name-last", "japanese", "korean-with-a-particle", "thai", "lao",
+            "khmer", "myanmar", "her-latin-name-in-chinese", "her-latin-name-last-in-chinese"])
+    def test_in_text_that_does_not_mark_where_its_words_end_her_name_is_found_among_the_words(
             self, heard, name, query):
         """Chinese, Japanese and the scripts of South-East Asia write a
         sentence without spaces between its words, and a Korean particle
         joins the name before it, so nothing in the text says where a word
-        ends: her name is found among the words around it."""
-        assert is_wake_word_detected(heard, name, []) is True
+        ends: her name is found among the words around it, before them or
+        after them."""
+        assert is_wake_word_detected(heard, name, [], fuzzy_ratio=_NO_CLOSE_SPELLINGS) is True
         assert extract_query_after_wake(heard, name, []) == query
-
-    def test_a_digit_joined_to_her_name_makes_a_longer_word(self):
-        assert is_wake_word_detected("la série jarvis2000 est sortie", "jarvis", []) is False
-        assert (extract_query_after_wake("jarvis, la série jarvis2000 est sortie", "jarvis", [])
-                == "la série jarvis2000 est sortie")
-
-    @pytest.mark.parametrize("names", [["hey jarvis"], ["jar is", "jar"]],
-                             ids=["wake-word-inside-an-alias", "alias-inside-an-alias"])
-    def test_a_name_inside_another_name_is_taken_out_with_it(self, names):
-        heard = f"{names[0]}, quelle heure est-il ?"
-
-        assert is_wake_word_detected(heard, "jarvis", names) is True
-        assert extract_query_after_wake(heard, "jarvis", names) == "quelle heure est-il ?"
 
     @pytest.mark.parametrize("heard", [
         "{name}, quelle heure est-il ?",
