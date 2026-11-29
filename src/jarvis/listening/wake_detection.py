@@ -2,15 +2,16 @@
 
 from typing import Iterator, List, Optional, Tuple
 import difflib
+import itertools
 import re
 import unicodedata
 
 from ..debug import debug_log
 
 
-# Scripts written without spaces between their words, besides the wide
-# forms of East Asian text: Thai, Lao, Myanmar, Khmer and the Tai scripts,
-# whose word ends Unicode's line breaking leaves to a dictionary.
+# Scripts written without spaces between their words, besides the wide and
+# halfwidth forms of East Asian text: Thai, Lao, Myanmar, Khmer and the Tai
+# scripts, whose word ends Unicode's line breaking leaves to a dictionary.
 _SOUTH_EAST_ASIAN_BLOCKS = (
     (0x0E00, 0x0EFF),   # Thai, Lao
     (0x1000, 0x109F),   # Myanmar
@@ -24,9 +25,11 @@ _SOUTH_EAST_ASIAN_BLOCKS = (
 def _written_without_spaces(ch: str) -> bool:
     """Whether *ch* belongs to text that does not mark where its words end:
     Chinese characters, kana, Hangul (whose particles join the name before
-    them) and the other wide forms of East Asian text, and the scripts of
-    South-East Asia."""
-    if unicodedata.east_asian_width(ch) in ("W", "F", "H"):
+    them) and the other wide and halfwidth forms of East Asian text, and the
+    scripts of South-East Asia. The fullwidth forms ("２", "ｂ", "！") are not:
+    each stands for a character of a script that writes its words apart,
+    and a fullwidth letter or digit joins a word as that character does."""
+    if unicodedata.east_asian_width(ch) in ("W", "H"):
         return True
     code = ord(ch)
     return any(low <= code <= high for low, high in _SOUTH_EAST_ASIAN_BLOCKS)
@@ -36,7 +39,7 @@ def _in_a_word(ch: str) -> bool:
     """Whether *ch* is part of a word in a script that writes its words
     apart: a letter, a digit, or a combining mark, which belongs to the
     letter before it."""
-    if not (ch.isalnum() or ch == "_" or unicodedata.category(ch).startswith("M")):
+    if not (ch.isalnum() or unicodedata.category(ch).startswith("M")):
         return False
     return not _written_without_spaces(ch)
 
@@ -147,6 +150,17 @@ def names_her(text_lower: str, wake_word: str, aliases: List[str]) -> bool:
     return bool(text_lower and _her_names_in(text_lower, wake_word, aliases)[0])
 
 
+def _keeps_words_apart(text: str, start: int, end: int) -> bool:
+    """Whether the words on either side of text[start:end], a stretch of
+    names and spacing taken out, stay apart once it is gone: spacing stood
+    between it and them, or both are words of a script that writes its
+    words apart ("iphone贾维斯15"), which would run into one. The spacing
+    between two names is neither."""
+    if text[start].isspace() or text[end - 1].isspace():
+        return True
+    return 0 < start and end < len(text) and _in_a_word(text[start - 1]) and _in_a_word(text[end])
+
+
 def extract_query_after_wake(text_lower: str, wake_word: str, aliases: List[str]) -> str:
     """
     Extract the query portion after removing wake word.
@@ -154,7 +168,9 @@ def extract_query_after_wake(text_lower: str, wake_word: str, aliases: List[str]
     Removes the words where the wake word or an alias stands as whole
     words, as `is_wake_word_detected` finds them, with the spacing around
     each; every other word is kept as it was heard, one holding a name
-    inside it included.
+    inside it included. Where the names taken out leave the words on
+    either side apart (`_keeps_words_apart`), one space stands between
+    them; where not, as in text without spaces, they join.
 
     Args:
         text_lower: Lowercase text containing wake word
@@ -168,20 +184,23 @@ def extract_query_after_wake(text_lower: str, wake_word: str, aliases: List[str]
         return ""
 
     spans, _ = _her_names_in(text_lower, wake_word, aliases)
+    in_a_name = [False] * len(text_lower)
+    for start, end in spans:
+        in_a_name[start:end] = [True] * (end - start)
+
+    # Each stretch of names and the spacing around them goes as one,
+    # overlapping names included ("jarvis" inside the alias "hey jarvis
+    # please").
     pieces: List[str] = []
-    kept_from = 0
-    for start, end in sorted(spans):
-        if end <= kept_from:
-            continue    # inside a name already taken out ("jar" in "jar is")
-        start = max(start, kept_from)
-        while start > kept_from and text_lower[start - 1].isspace():
-            start -= 1
-        while end < len(text_lower) and text_lower[end].isspace():
-            end += 1
-        pieces.append(text_lower[kept_from:start])
-        kept_from = end
-    pieces.append(text_lower[kept_from:])
-    fragment = " ".join(piece for piece in pieces if piece)
+    for names_or_spacing, run in itertools.groupby(
+            range(len(text_lower)), key=lambda i: in_a_name[i] or text_lower[i].isspace()):
+        indices = list(run)
+        start, end = indices[0], indices[-1] + 1
+        if names_or_spacing and any(in_a_name[i] for i in indices):
+            pieces.append(" " if _keeps_words_apart(text_lower, start, end) else "")
+        else:
+            pieces.append(text_lower[start:end])
+    fragment = "".join(pieces)
 
     # Clean up punctuation that might be left after wake word removal
     fragment = re.sub(r"^[\s,.!?;:]+", "", fragment).strip()

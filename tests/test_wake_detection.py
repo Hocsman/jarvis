@@ -137,6 +137,19 @@ class TestHerNameIsAWord:
         assert is_wake_word_detected(sentence, "jarvis", [], fuzzy_ratio=_NO_CLOSE_SPELLINGS) is False
         assert extract_query_after_wake(f"jarvis, {sentence}", "jarvis", []) == sentence
 
+    @pytest.mark.parametrize("sentence", ["la série jarvis２０００ est sortie",
+                                          "la série ２０００jarvis est sortie",
+                                          "la série jarvisｘ est sortie"],
+                             ids=["fullwidth-digit-after-her-name", "fullwidth-digit-before-her-name",
+                                  "fullwidth-letter-after-her-name"])
+    def test_a_letter_or_digit_in_its_fullwidth_form_makes_a_longer_word(self, sentence):
+        """Whisper can write letters and digits in their fullwidth form, as
+        Chinese and Japanese text does: "２" is the digit "2" and "ｘ" the
+        letter "x" all the same, so her name joined to either is a longer
+        word."""
+        assert is_wake_word_detected(sentence, "jarvis", [], fuzzy_ratio=_NO_CLOSE_SPELLINGS) is False
+        assert extract_query_after_wake(f"jarvis, {sentence}", "jarvis", []) == sentence
+
     def test_her_name_in_another_alphabet_is_found_and_taken_out(self):
         heard = "джарвис, который час?"
 
@@ -159,17 +172,52 @@ class TestHerNameIsAWord:
         ("ဂျာဗစ်ဘယ်နှစ်နာရီလဲ", "ဂျာဗစ်", "ဘယ်နှစ်နာရီလဲ"),
         ("jarvis现在几点", "jarvis", "现在几点"),
         ("现在几点jarvis", "jarvis", "现在几点"),
+        ("请问贾维斯现在几点", "贾维斯", "请问现在几点"),
+        ("请问jarvis现在几点", "jarvis", "请问现在几点"),
+        ("请问贾维斯 贾维斯现在几点", "贾维斯", "请问现在几点"),
+        ("iphone贾维斯怎么样", "贾维斯", "iphone怎么样"),
+        ("怎么样贾维斯iphone", "贾维斯", "怎么样iphone"),
+        ("jarvisｲﾏﾅﾝｼﾞ", "jarvis", "ｲﾏﾅﾝｼﾞ"),
     ], ids=["chinese", "chinese-name-last", "japanese", "korean-with-a-particle", "thai", "lao",
-            "khmer", "myanmar", "her-latin-name-in-chinese", "her-latin-name-last-in-chinese"])
+            "khmer", "myanmar", "her-latin-name-in-chinese", "her-latin-name-last-in-chinese",
+            "chinese-name-in-the-middle", "her-latin-name-in-the-middle-of-chinese", "chinese-name-twice",
+            "chinese-name-after-a-latin-word", "chinese-name-before-a-latin-word",
+            "her-latin-name-in-halfwidth-kana"])
     def test_in_text_that_does_not_mark_where_its_words_end_her_name_is_found_among_the_words(
             self, heard, name, query):
         """Chinese, Japanese and the scripts of South-East Asia write a
         sentence without spaces between its words, and a Korean particle
         joins the name before it, so nothing in the text says where a word
-        ends: her name is found among the words around it, before them or
-        after them."""
+        ends: her name is found among the words around it, before them,
+        after them or between them, and taking it out joins the words on
+        either side as they were heard, with no space between them."""
         assert is_wake_word_detected(heard, name, [], fuzzy_ratio=_NO_CLOSE_SPELLINGS) is True
         assert extract_query_after_wake(heard, name, []) == query
+
+    @pytest.mark.parametrize("heard, query", [
+        ("quelle heure jarvis est-il ?", "quelle heure est-il ?"),
+        ("quelle heure jarvis jervis est-il ?", "quelle heure est-il ?"),
+        ("请问 jarvis 现在几点", "请问 现在几点"),
+        ("请问 jarvis现在几点", "请问 现在几点"),
+        ("请问jarvis 现在几点", "请问 现在几点"),
+    ], ids=["between-two-words", "two-names-in-a-row", "spaced-in-chinese", "spaced-before-only",
+            "spaced-after-only"])
+    def test_where_spacing_stood_beside_her_name_one_space_keeps_the_words_apart(self, heard, query):
+        """The words on either side of her name were apart as heard, and
+        stay apart by one space once it is taken out with its spacing."""
+        assert extract_query_after_wake(heard, "jarvis", ["jervis"]) == query
+
+    @pytest.mark.parametrize("heard, query", [
+        ("iphone贾维斯15", "iphone 15"),
+        ("3贾维斯5", "3 5"),
+        ("３贾维斯５", "３ ５"),
+    ], ids=["latin-word-and-digits", "digits", "fullwidth-digits"])
+    def test_her_name_between_two_words_of_a_script_with_spaces_leaves_them_apart(self, heard, query):
+        """Her name in a script without spaces can stand between two words
+        of a script that writes its words apart. They were two words as
+        heard, and taking her name out does not run them into one."""
+        assert is_wake_word_detected(heard, "贾维斯", [], fuzzy_ratio=_NO_CLOSE_SPELLINGS) is True
+        assert extract_query_after_wake(heard, "贾维斯", []) == query
 
     @pytest.mark.parametrize("heard", [
         "{name}, quelle heure est-il ?",
@@ -186,6 +234,24 @@ class TestHerNameIsAWord:
         assert is_wake_word_detected(heard, "jarvis", ["jervis"]) is True
         assert _words(extract_query_after_wake(heard, "jarvis", ["jervis"])) == _words(
             "quelle heure est-il")
+
+    @pytest.mark.parametrize("mark", ["-", "_"], ids=["hyphen", "underscore"])
+    def test_a_connecting_mark_beside_her_name_joins_no_word_to_it(self, mark):
+        """The underscore is punctuation, as the hyphen is: the word it
+        joins to her name does not make her name a longer word."""
+        heard = f"jarvis{mark}bot, quelle heure est-il ?"
+
+        assert is_wake_word_detected(heard, "jarvis", [], fuzzy_ratio=_NO_CLOSE_SPELLINGS) is True
+        assert extract_query_after_wake(heard, "jarvis", []) == f"{mark}bot, quelle heure est-il ?"
+
+    @pytest.mark.parametrize("digit", ["3", "３"], ids=["digit", "fullwidth-digit"])
+    def test_her_latin_name_against_a_digit_in_chinese_is_a_longer_word(self, digit):
+        """A digit runs on from her Latin name in Chinese text as anywhere
+        else, at either width, so "jarvis3点叫我" does not name her."""
+        heard = f"jarvis{digit}点叫我"
+
+        assert is_wake_word_detected(heard, "jarvis", [], fuzzy_ratio=_NO_CLOSE_SPELLINGS) is False
+        assert extract_query_after_wake(heard, "jarvis", []) == heard
 
     def test_an_empty_name_is_no_name(self):
         """A name configured empty is found nowhere, rather than everywhere."""
