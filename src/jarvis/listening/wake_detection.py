@@ -2,6 +2,7 @@
 
 from typing import Iterator, List, Optional, Tuple
 import difflib
+import itertools
 import re
 import unicodedata
 
@@ -24,9 +25,10 @@ _SOUTH_EAST_ASIAN_BLOCKS = (
 def _written_without_spaces(ch: str) -> bool:
     """Whether *ch* belongs to text that does not mark where its words end:
     Chinese characters, kana, Hangul (whose particles join the name before
-    them) and the other wide forms of East Asian text, and the scripts of
-    South-East Asia."""
-    if unicodedata.east_asian_width(ch) in ("W", "F", "H"):
+    them) and the other wide and halfwidth forms of East Asian text, and the
+    scripts of South-East Asia. A letter or digit in its fullwidth form
+    ("２", "ｂ") is not: it is the one it stands for, written wider."""
+    if unicodedata.east_asian_width(ch) in ("W", "H"):
         return True
     code = ord(ch)
     return any(low <= code <= high for low, high in _SOUTH_EAST_ASIAN_BLOCKS)
@@ -36,7 +38,7 @@ def _in_a_word(ch: str) -> bool:
     """Whether *ch* is part of a word in a script that writes its words
     apart: a letter, a digit, or a combining mark, which belongs to the
     letter before it."""
-    if not (ch.isalnum() or ch == "_" or unicodedata.category(ch).startswith("M")):
+    if not (ch.isalnum() or unicodedata.category(ch).startswith("M")):
         return False
     return not _written_without_spaces(ch)
 
@@ -154,7 +156,9 @@ def extract_query_after_wake(text_lower: str, wake_word: str, aliases: List[str]
     Removes the words where the wake word or an alias stands as whole
     words, as `is_wake_word_detected` finds them, with the spacing around
     each; every other word is kept as it was heard, one holding a name
-    inside it included.
+    inside it included. Where spacing stood beside a name, one space keeps
+    the words on either side apart; where the name was written straight
+    against them, as in text without spaces, they join.
 
     Args:
         text_lower: Lowercase text containing wake word
@@ -168,20 +172,22 @@ def extract_query_after_wake(text_lower: str, wake_word: str, aliases: List[str]
         return ""
 
     spans, _ = _her_names_in(text_lower, wake_word, aliases)
+    in_a_name = [False] * len(text_lower)
+    for start, end in spans:
+        in_a_name[start:end] = [True] * (end - start)
+
+    # Each stretch of names and the spacing around them goes, overlapping
+    # names included ("jarvis" in "hey jarvis please"): one space is left
+    # where spacing stood beside a name, nothing where none did.
     pieces: List[str] = []
-    kept_from = 0
-    for start, end in sorted(spans):
-        if end <= kept_from:
-            continue    # inside a name already taken out ("jar" in "jar is")
-        start = max(start, kept_from)
-        while start > kept_from and text_lower[start - 1].isspace():
-            start -= 1
-        while end < len(text_lower) and text_lower[end].isspace():
-            end += 1
-        pieces.append(text_lower[kept_from:start])
-        kept_from = end
-    pieces.append(text_lower[kept_from:])
-    fragment = " ".join(piece for piece in pieces if piece)
+    for in_a_gap, run in itertools.groupby(
+            range(len(text_lower)), key=lambda i: in_a_name[i] or text_lower[i].isspace()):
+        run = list(run)
+        if in_a_gap and any(in_a_name[i] for i in run):
+            pieces.append(" " if not all(in_a_name[i] for i in run) else "")
+        else:
+            pieces.append(text_lower[run[0]:run[-1] + 1])
+    fragment = "".join(pieces)
 
     # Clean up punctuation that might be left after wake word removal
     fragment = re.sub(r"^[\s,.!?;:]+", "", fragment).strip()
