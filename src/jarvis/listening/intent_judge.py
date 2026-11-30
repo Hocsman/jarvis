@@ -394,8 +394,10 @@ Examples:
         current_text_lower = current_text.lower().strip() if current_text else ""
 
         for seg in segments:
-            # Skip processed segments entirely - they already had queries extracted
-            # The dialogue memory has context from those processed turns
+            # A processed segment was already handled (taken into his question, left
+            # out as noise, or read as a stop while his question was collected), so
+            # it is left out, unless its words are those of the segment judged. His
+            # questions and her answers reach the reply through the dialogue memory.
             is_current_segment = current_text_lower and seg.text.lower().strip() == current_text_lower
             if seg.processed and not is_current_segment:
                 continue

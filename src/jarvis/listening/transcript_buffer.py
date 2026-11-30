@@ -2,7 +2,7 @@
 
 This module provides a timestamped buffer of transcribed speech segments,
 aligned with short-term memory concepts. The buffer retains transcripts
-for a configurable duration (default 5 minutes) and supports querying
+for a configurable duration (default 2 minutes) and supports querying
 by time ranges.
 """
 
@@ -25,7 +25,8 @@ class TranscriptSegment:
     energy: float = 0.0                # Audio energy level
     is_during_tts: bool = False        # Could be her own voice coming back (listening.spec.md, "Echo handling"),
                                        # or is her reply shown to the judge as a turn ("Her Reply Is a Turn of the Transcript")
-    processed: bool = False            # Whether a query was already extracted from this segment
+    processed: bool = False            # Taken into his question, left out as noise, or read as a stop while
+                                       # his question was collected (listening.spec.md, "Rolling Transcript Buffer")
 
     def __post_init__(self):
         """Normalize text on creation."""
@@ -235,11 +236,13 @@ class TranscriptBuffer:
         return True
 
     def mark_segment_processed(self, text: str) -> bool:
-        """Mark a segment as processed after query extraction.
+        """Mark a segment as processed once the listener has handled it.
 
-        Used to prevent the intent judge from re-extracting queries from
-        segments that have already been processed. This is critical for
-        distinguishing new queries from old ones in the rolling buffer.
+        The listener marks a segment it took into his question, left out as
+        noise, or read as a stop while his question was collected. The intent
+        judge then leaves it out of the transcript it is shown, unless its
+        words are those of the segment judged, so the judge never reads it
+        again as context it could restate as a new query.
 
         Args:
             text: Text content of the segment to mark (case-insensitive match)
