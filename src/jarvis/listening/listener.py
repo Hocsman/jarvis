@@ -918,6 +918,14 @@ class VoiceListener(threading.Thread):
         # Thinking tune player
         self._tune_player: Optional = None
 
+    @property
+    def last_words_heard_at(self) -> float:
+        """When the last words were heard ended, collected or not, whoever
+        said them (0.0 before any). The daemon waits for a quiet room before
+        it stops for new code (`desktop_app.spec.md`, "Restarting for New
+        Code")."""
+        return self._hearing[1]
+
     def stop(self) -> None:
         """Stop the voice listener. No turn handed over is answered after
         this: the reply thread finishes the engine call in hand, if any,

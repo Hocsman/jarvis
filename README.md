@@ -818,6 +818,8 @@ bash scripts/run_linux.sh
 
 Running from source enables Chatterbox TTS (AI voice with emotion/cloning), Kyutai TTS (the most natural voice, NVIDIA GPU) and the talking face that goes with it. Piper TTS works in both bundled and source modes.
 
+Run from source, the desktop app picks up new code by itself: when a commit lands in the checkout (a pull, a merge, a branch switch), it restarts Jarvis once it has had nothing to do for a minute and nothing has been heard, so a fix you pull is live without a manual restart. Changes to the desktop app itself still need the app relaunched; the notification says when. Switch it off with **⚙️ Settings → ✨ Features → Restart on New Code** (`restart_on_new_code`).
+
 </details>
 
 <details>

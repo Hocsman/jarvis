@@ -393,7 +393,13 @@ class TestDashboardChatInSubprocessMode:
         process.stdin = stdin
         process.stdout = _Eof()
         process.poll.return_value = None
-        monkeypatch.setattr(app_mod.subprocess, "Popen", lambda *args, **kwargs: process)
+        real_popen = app_mod.subprocess.Popen
+        monkeypatch.setattr(
+            app_mod.subprocess, "Popen",
+            lambda args, *rest, **kwargs: (
+                process if "jarvis.main" in args else real_popen(args, *rest, **kwargs)
+            ),
+        )
         tray.is_bundled = False
 
         tray.show_dashboard()

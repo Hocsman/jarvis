@@ -121,6 +121,46 @@ CHAT_CANCEL_IPC_PREFIX = "__CHAT_CANCEL__"
 # daemon answers on the __CHAT__ bus with `rewound` or `rewind_nack`.
 CHAT_REWIND_IPC_PREFIX = "__CHAT_REWIND__:"
 SHUTDOWN_SKIP_DIARY_COMMAND = "SHUTDOWN_SKIP_DIARY"
+# desktop -> daemon, a bare line: new code is in the checkout, stop once
+# nothing is in hand so the desktop app can start her again on it.
+STOP_WHEN_IDLE_COMMAND = "STOP_WHEN_IDLE"
+# How long nothing must have been in hand before she stops for new code.
+IDLE_STOP_QUIET_SECONDS = 60.0
+# daemon -> desktop, on the console: she is stopping for new code, so the
+# desktop app starts her again once her process has ended.
+STOPPING_FOR_NEW_CODE = "🔄 Nothing in hand: stopping to restart on the new code"
+
+
+class _StopWhenIdle:
+    """A stop for new code, asked for and waiting for its moment.
+
+    The moment is ``IDLE_STOP_QUIET_SECONDS`` with nothing in hand and
+    nothing heard. Anything in hand starts the count again.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._asked = False
+        self._quiet_since: Optional[float] = None
+
+    def ask(self) -> None:
+        with self._lock:
+            self._asked = True
+
+    def due(self, now: float, *, in_hand: bool, last_heard: float) -> bool:
+        with self._lock:
+            if not self._asked:
+                return False
+            if in_hand:
+                self._quiet_since = None
+                return False
+            if self._quiet_since is None:
+                self._quiet_since = now
+            quiet_from = max(self._quiet_since, last_heard)
+            return now - quiet_from >= IDLE_STOP_QUIET_SECONDS
+
+
+_STOP_WHEN_IDLE = _StopWhenIdle()
 
 
 def request_stop(skip_diary_update: bool = False) -> None:
@@ -566,6 +606,64 @@ def handle_chat_cancel_stdin_line(line: str) -> bool:
     if line.strip() != CHAT_CANCEL_IPC_PREFIX:
         return False
     cancel_active_chat_query()
+    return True
+
+
+def handle_stop_when_idle_stdin_line(line: str) -> bool:
+    """Parse a stdin line as the desktop app's request to stop for new code.
+
+    Returns True when the line was that request; the stop itself waits for
+    a moment with nothing in hand (``stop_if_idle``).
+    """
+    if line.strip() != STOP_WHEN_IDLE_COMMAND:
+        return False
+    _STOP_WHEN_IDLE.ask()
+    debug_log("🔄 asked to stop for new code once nothing is in hand", "jarvis")
+    return True
+
+
+def _nothing_in_hand() -> bool:
+    """Whether a stop now would lose nothing: no question being collected
+    or answered, nothing said or dictated, no query, no Claude Code job, no
+    routine in flight, and no question of hers waiting for his answer.
+
+    A check that cannot be read counts as something in hand.
+    """
+    try:
+        if get_jarvis_state().state != JarvisState.IDLE:
+            return False
+        if _chat_query_lock.locked():
+            return False
+        from .projets.delegation import DELEGATIONS
+
+        if DELEGATIONS.running() is not None:
+            return False
+        runner = _global_routine_runner
+        if runner is not None and runner.busy():
+            return False
+        memory = _global_dialogue_memory
+        pending = memory.peek_pending() if memory is not None else None
+        if pending is not None and not pending.has_expired():
+            return False
+        return True
+    except Exception as e:
+        debug_log(f"could not tell whether anything is in hand: {e}", "jarvis")
+        return False
+
+
+def stop_if_idle(now: float) -> bool:
+    """Stop for new code if the desktop app asked and the moment has come.
+
+    Called once a second by the main loop. Returns True when it asked the
+    daemon to stop, the usual way and with the diary.
+    """
+    listener = _global_listener
+    last_heard = float(getattr(listener, "last_words_heard_at", 0.0) or 0.0)
+    if not _STOP_WHEN_IDLE.due(now, in_hand=not _nothing_in_hand(), last_heard=last_heard):
+        return False
+    _say(STOPPING_FOR_NEW_CODE)
+    debug_log("🔄 stopping for new code: nothing in hand", "jarvis")
+    request_stop()
     return True
 
 
@@ -1422,11 +1520,12 @@ def main() -> None:
     """Main daemon entry point."""
     global _global_dialogue_memory, _global_stop_requested, _global_dictation_engine, _global_listener
     global _warm_profile_core_listener
-    global _global_skip_shutdown_diary_update
+    global _global_skip_shutdown_diary_update, _STOP_WHEN_IDLE
 
     # Reset stop flag at start (in case of restart)
     _global_stop_requested = False
     _global_skip_shutdown_diary_update = False
+    _STOP_WHEN_IDLE = _StopWhenIdle()
 
     # Re-arm the persistent MCP runtime: the previous run's teardown
     # latched it, and bundled desktop mode re-runs this function
@@ -1774,6 +1873,9 @@ def main() -> None:
                     debug_log("SHUTDOWN command received, requesting stop", "jarvis")
                     request_stop()
                     break
+                # New code in the checkout: stop once nothing is in hand.
+                if handle_stop_when_idle_stdin_line(stripped):
+                    continue
                 # Chat query-in, cancel and rewind (subprocess mode).
                 if handle_chat_cancel_stdin_line(stripped):
                     continue
@@ -1809,6 +1911,9 @@ def main() -> None:
         while not _global_stop_requested:
             time.sleep(1.0)
             now = time.time()
+
+            if stop_if_idle(now):
+                break
 
             # Periodically check if diary should be updated
             if now - last_diary_check >= diary_check_interval:

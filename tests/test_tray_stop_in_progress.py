@@ -182,12 +182,16 @@ class _SavedSettings:
 
 @pytest.fixture
 def launched(monkeypatch):
-    """Every daemon subprocess the tray launches."""
+    """Every daemon subprocess the tray launches. Anything else it runs,
+    such as git reading the checkout's commit, runs for real."""
     import desktop_app.app as app_mod
 
     processes = []
+    real_popen = app_mod.subprocess.Popen
 
-    def popen(*_args, **_kwargs):
+    def popen(args, *rest, **kwargs):
+        if "jarvis.main" not in args:
+            return real_popen(args, *rest, **kwargs)
         process = _DaemonProcess()
         processes.append(process)
         return process
