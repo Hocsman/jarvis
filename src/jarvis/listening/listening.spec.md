@@ -566,7 +566,6 @@ class TranscriptBuffer:
 - `add(text, start_time, end_time, energy, is_during_tts)`: Add segment
 - `get_since(timestamp)`: Get all segments since a timestamp
 - `get_around(timestamp, before_sec, after_sec)`: Get segments in time window
-- `format_for_llm(segments)`: Format for intent judge input
 - `prune()`: Remove segments older than max_duration
 
 ## Intent Judge

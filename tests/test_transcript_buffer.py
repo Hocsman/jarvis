@@ -226,41 +226,6 @@ class TestTranscriptBuffer:
         buf.clear()
         assert len(buf) == 0
 
-    def test_format_for_llm_basic(self):
-        """Can format segments for LLM."""
-        buf = TranscriptBuffer()
-        now = _now()
-        buf.add("hello world", now - 2, now - 1)
-        buf.add("how are you", now - 1, now)
-
-        formatted = buf.format_for_llm()
-        assert '"hello world"' in formatted
-        assert '"how are you"' in formatted
-
-    def test_format_for_llm_with_tts_marker(self):
-        """Format includes TTS markers."""
-        buf = TranscriptBuffer()
-        now = _now()
-        buf.add("echo text", now - 1, now, is_during_tts=True)
-
-        formatted = buf.format_for_llm()
-        assert "during TTS" in formatted
-
-    def test_format_for_llm_with_wake_timestamp(self):
-        """Format marks wake word segment."""
-        buf = TranscriptBuffer()
-        now = _now()
-        buf.add("jarvis what time", now - 2, now)
-
-        formatted = buf.format_for_llm(wake_timestamp=now - 1)
-        assert "WAKE WORD" in formatted
-
-    def test_format_for_llm_empty(self):
-        """Format handles empty buffer."""
-        buf = TranscriptBuffer()
-        formatted = buf.format_for_llm()
-        assert "no recent speech" in formatted
-
     def test_bool_empty(self):
         """Empty buffer is falsy."""
         buf = TranscriptBuffer()
@@ -548,7 +513,6 @@ class TestThreadSafety:
                 try:
                     _ = buf.get_all()
                     _ = len(buf)
-                    _ = buf.format_for_llm()
                 except Exception as e:
                     errors.append(e)
 
