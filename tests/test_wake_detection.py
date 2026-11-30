@@ -3,6 +3,7 @@ Tests for wake word detection and query extraction.
 """
 
 import re
+import sys
 import unicodedata
 
 import pytest
@@ -11,6 +12,7 @@ from jarvis.listening.wake_detection import (
     is_wake_word_detected,
     extract_query_after_wake,
     is_stop_command,
+    names_her,
 )
 
 
@@ -274,6 +276,69 @@ class TestHerNameIsAWord:
 
 
 @pytest.mark.unit
+class TestMarksLeftWhereHerNameStood:
+    """Commas, full stops, question and exclamation marks, semicolons and
+    colons left at the start of what remains once her name is taken out are
+    dropped, in every script and at every width. The marks that open what
+    follows stay with it."""
+
+    @pytest.mark.parametrize("heard, name, query", [
+        ("贾维斯，请问现在几点", "贾维斯", "请问现在几点"),
+        ("贾维斯、请问现在几点", "贾维斯", "请问现在几点"),
+        ("贾维斯。现在几点？", "贾维斯", "现在几点？"),
+        ("贾维斯！现在几点", "贾维斯", "现在几点"),
+        ("贾维斯？现在几点", "贾维斯", "现在几点"),
+        ("贾维斯；现在几点", "贾维斯", "现在几点"),
+        ("贾维斯：现在几点", "贾维斯", "现在几点"),
+        ("jarvis。what time is it?", "jarvis", "what time is it?"),
+        ("jarvis ! quelle heure est-il ?", "jarvis", "quelle heure est-il ?"),
+        ("ジャービス、今何時ですか", "ジャービス", "今何時ですか"),
+        ("जार्विस। अभी कितने बजे हैं?", "जार्विस", "अभी कितने बजे हैं?"),
+        ("جارفيس، كم الساعة؟", "جارفيس", "كم الساعة؟"),
+    ], ids=["fullwidth-comma", "ideographic-comma", "ideographic-full-stop", "fullwidth-exclamation-mark",
+            "fullwidth-question-mark", "fullwidth-semicolon", "fullwidth-colon",
+            "ideographic-full-stop-after-a-latin-name", "a-space-before-the-mark",
+            "japanese-ideographic-comma", "devanagari-danda",
+            "arabic-comma"])
+    def test_a_mark_of_any_script_or_width_left_at_the_start_is_dropped(self, heard, name, query):
+        assert extract_query_after_wake(heard, name, []) == query
+
+    @pytest.mark.parametrize("heard, query", [
+        ("jarvis, ¿qué hora es?", "¿qué hora es?"),
+        ("jarvis ¡qué frío hace!", "¡qué frío hace!"),
+        ("jarvis «quelle heure est-il ?»", "«quelle heure est-il ?»"),
+        ('jarvis, "hello" se dit comment ?', '"hello" se dit comment ?'),
+        ("jarvis「早上好」用英语怎么说", "「早上好」用英语怎么说"),
+    ], ids=["inverted-question-mark", "inverted-exclamation-mark", "guillemets", "quotation-mark",
+            "corner-bracket"])
+    def test_a_mark_that_opens_what_follows_stays(self, heard, query):
+        """Spanish opens a question with "¿" and an exclamation with "¡", and
+        quotation marks and brackets open what they hold: none of them
+        belonged to her name."""
+        assert extract_query_after_wake(heard, "jarvis", []) == query
+
+    def test_the_marks_dropped_are_those_unicode_counts_as_ending_text(self):
+        """Whatever the script, the marks dropped are the ones Unicode counts
+        as ending a stretch of text (its Terminal_Punctuation property), and
+        every other character stays: a letter, a digit, a symbol, an
+        ellipsis, a closing mark. Every character the regex module's Unicode
+        assigns is weighed, those Python's own database does not know yet
+        included."""
+        regex = pytest.importorskip("regex")
+        ends_text = regex.compile(r"\p{Terminal_Punctuation}")
+        no_character = regex.compile(r"[\p{Cn}\p{Cs}\p{Co}]")
+        wrong = []
+        for code in range(sys.maxunicode + 1):
+            ch = chr(code)
+            if ch.isspace() or no_character.match(ch):
+                continue
+            expected = "query" if ends_text.match(ch) else f"{ch}query"
+            if extract_query_after_wake(f"jarvis {ch}query", "jarvis", []) != expected:
+                wrong.append(f"U+{code:04X} {unicodedata.name(ch, '?')}")
+        assert wrong == []
+
+
+@pytest.mark.unit
 class TestCloseSpellings:
     """Failing a whole-word match, a token stripped of the punctuation at its
     ends is weighed against each name, whatever the punctuation's script."""
@@ -294,6 +359,47 @@ class TestCloseSpellings:
 
     def test_a_word_far_from_every_name_stays_a_word_once_stripped(self):
         assert is_wake_word_detected("«banane», quelle heure est-il ?", "jarvis", []) is False
+
+
+@pytest.mark.unit
+class TestNamesHer:
+    """`names_her` finds her name spelled as configured, as whole words, by
+    the rule the wake-word check finds names by: a close spelling is not her
+    name here."""
+
+    @pytest.mark.parametrize("heard", [
+        "jarvis, quelle heure est-il ?",
+        "quelle heure est-il, jervis ?",
+        "jervis_bot, quelle heure est-il ?",
+        "请问jervis现在几点",
+        "jar  is, quelle heure est-il ?",
+    ], ids=["wake-word", "alias-last", "alias-before-an-underscore", "latin-alias-in-chinese",
+            "alias-of-two-words-two-spaces-apart"])
+    def test_her_name_as_whole_words_names_her(self, heard):
+        assert names_her(heard, "jarvis", ["jervis", "jar is"]) is True
+
+    @pytest.mark.parametrize("heard", [
+        "est-elle charismatique ?",
+        "la série jervis2000 est sortie",
+        "jarvis3点叫我",
+        "le jar isolé crie.",
+    ], ids=["alias-inside-a-longer-word", "alias-joined-to-digits", "wake-word-joined-to-a-digit-in-chinese",
+            "alias-of-two-words-starting-a-longer-one"])
+    def test_a_name_inside_a_longer_word_does_not_name_her(self, heard):
+        assert names_her(heard, "jarvis", ["jervis", "charis", "jar is"]) is False
+
+    def test_a_close_spelling_does_not_name_her(self):
+        heard = "jarvas, quelle heure est-il ?"
+
+        assert is_wake_word_detected(heard, "jarvis", []) is True
+        assert names_her(heard, "jarvis", []) is False
+
+    @pytest.mark.parametrize("heard, wake_word, aliases", [
+        ("", "jarvis", ["jervis"]),
+        ("quelle heure est-il ?", "", [""]),
+    ], ids=["nothing-heard", "empty-names"])
+    def test_nothing_names_her_without_a_name_in_what_was_heard(self, heard, wake_word, aliases):
+        assert names_her(heard, wake_word, aliases) is False
 
 
 @pytest.mark.unit
