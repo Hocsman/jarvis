@@ -12,6 +12,7 @@ from jarvis.listening.wake_detection import (
     is_wake_word_detected,
     extract_query_after_wake,
     is_stop_command,
+    names_her,
 )
 
 
@@ -358,6 +359,47 @@ class TestCloseSpellings:
 
     def test_a_word_far_from_every_name_stays_a_word_once_stripped(self):
         assert is_wake_word_detected("«banane», quelle heure est-il ?", "jarvis", []) is False
+
+
+@pytest.mark.unit
+class TestNamesHer:
+    """`names_her` finds her name spelled as configured, as whole words, by
+    the rule the wake-word check finds names by: a close spelling is not her
+    name here."""
+
+    @pytest.mark.parametrize("heard", [
+        "jarvis, quelle heure est-il ?",
+        "quelle heure est-il, jervis ?",
+        "jervis_bot, quelle heure est-il ?",
+        "请问jervis现在几点",
+        "jar  is, quelle heure est-il ?",
+    ], ids=["wake-word", "alias-last", "alias-before-an-underscore", "latin-alias-in-chinese",
+            "alias-of-two-words-two-spaces-apart"])
+    def test_her_name_as_whole_words_names_her(self, heard):
+        assert names_her(heard, "jarvis", ["jervis", "jar is"]) is True
+
+    @pytest.mark.parametrize("heard", [
+        "est-elle charismatique ?",
+        "la série jervis2000 est sortie",
+        "jarvis3点叫我",
+        "le jar isolé crie.",
+    ], ids=["alias-inside-a-longer-word", "alias-joined-to-digits", "wake-word-joined-to-a-digit-in-chinese",
+            "alias-of-two-words-starting-a-longer-one"])
+    def test_a_name_inside_a_longer_word_does_not_name_her(self, heard):
+        assert names_her(heard, "jarvis", ["jervis", "charis", "jar is"]) is False
+
+    def test_a_close_spelling_does_not_name_her(self):
+        heard = "jarvas, quelle heure est-il ?"
+
+        assert is_wake_word_detected(heard, "jarvis", []) is True
+        assert names_her(heard, "jarvis", []) is False
+
+    @pytest.mark.parametrize("heard, wake_word, aliases", [
+        ("", "jarvis", ["jervis"]),
+        ("quelle heure est-il ?", "", [""]),
+    ], ids=["nothing-heard", "empty-names"])
+    def test_nothing_names_her_without_a_name_in_what_was_heard(self, heard, wake_word, aliases):
+        assert names_her(heard, wake_word, aliases) is False
 
 
 @pytest.mark.unit
