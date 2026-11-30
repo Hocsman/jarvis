@@ -183,44 +183,6 @@ class TranscriptBuffer:
         cutoff = time.time() - seconds
         return self.get_since(cutoff)
 
-    def format_for_llm(
-        self,
-        segments: Optional[List[TranscriptSegment]] = None,
-        include_tts_marker: bool = True,
-        wake_timestamp: Optional[float] = None,
-    ) -> str:
-        """Format segments for LLM input.
-
-        Args:
-            segments: Segments to format (defaults to all)
-            include_tts_marker: Whether to include [TTS] markers
-            wake_timestamp: If provided, mark the segment containing wake word
-
-        Returns:
-            Formatted string for LLM consumption
-        """
-        if segments is None:
-            segments = self.get_all()
-
-        if not segments:
-            return "(no recent speech)"
-
-        lines = []
-        for seg in segments:
-            ts = seg.format_timestamp()
-            text = seg.text
-
-            markers = []
-            if include_tts_marker and seg.is_during_tts:
-                markers.append("during TTS")
-            if wake_timestamp and seg.start_time <= wake_timestamp <= seg.end_time:
-                markers.append("WAKE WORD")
-
-            marker_str = f" ({', '.join(markers)})" if markers else ""
-            lines.append(f"[{ts}]{marker_str} \"{text}\"")
-
-        return "\n".join(lines)
-
     def update_last_segment_text(self, new_text: str) -> bool:
         """Update the text of the most recent segment after echo salvage.
 
