@@ -124,13 +124,29 @@ def test_a_two_letter_word_she_said_is_still_hers():
         "ou le nom du réalisateur et je relance", DITE_FILM) is False
 
 
-def test_a_two_letter_word_is_not_hers_for_being_one_letter_short_of_hers():
-    """Same shape with no elision, in another language: "is" one letter
-    short of her "his", "or" and "not" close to her words."""
+def test_a_two_letter_word_is_not_hers_for_a_letter_before_it():
+    """Same shape with no elision, in another language: "is" is her "his"
+    with its first letter missing, "so" and "or" are hers as said."""
     dite = "He left his notes on the train, or so the message says."
 
-    assert _carries_speech_she_did_not_say("is it there or not", dite) is True
+    assert _carries_speech_she_did_not_say("is it so or not", dite) is True
     assert _carries_speech_she_did_not_say("he left his notes on the train", dite) is False
+
+
+def test_a_two_letter_word_is_hers_with_a_letter_missing_at_its_end():
+    """Her short word with its last letter missing is the same word heard
+    short: "il" for her "ils" sounds the same, and "17" is her "17h" with
+    its unit written apart."""
+    assert _carries_speech_she_did_not_say("il mange", "Ils mangent.") is False
+    assert _carries_speech_she_did_not_say(
+        "rendez-vous à 17 heures", "Le rendez-vous est à 17h.") is False
+
+
+def test_her_word_bent_by_a_letter_before_or_inside_reads_as_his():
+    """The cost, accepted: her word that Whisper bends into a short word
+    she did not say, by a letter at its start or inside ("est" heard
+    "et"), counts as a word she did not say."""
+    assert _carries_speech_she_did_not_say("et partie", "Elle est partie.") is True
 
 
 def test_a_lone_letter_is_counted_when_it_is_all_that_was_said():

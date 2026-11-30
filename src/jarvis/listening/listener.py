@@ -434,10 +434,12 @@ except Exception:
 # measured 62% and 100%. This sits in the gap.
 _SPEECH_SHARE = 0.4
 
-# A heard word this short is hers only when her reply holds it as heard:
-# one letter apart, two short words are two words ("as" and "pas", "il" and
-# "ils"), and the word test (`her_word`) takes one for the other.
-_HERS_ONLY_AS_SAID = 2
+# A heard word this short is hers only when her reply holds it as heard, or
+# with one more character at its end: "il" for her "ils", "17" for her "17h"
+# with its unit written apart. A letter put before it or inside it makes
+# another word ("as" and "pas", "on" and "non", "is" and "his"), which the
+# word test (`her_word`) takes for hers.
+_SHORT_WORD = 2
 
 
 def _carries_speech_she_did_not_say(heard: str, spoken: str) -> bool:
@@ -464,11 +466,12 @@ def _carries_speech_she_did_not_say(heard: str, spoken: str) -> bool:
     demain" read 2 of 5 against her "d'un", her "et" and her "pour". A
     digit is a number, and counts.
 
-    A word of two letters or fewer is hers only when her reply holds it as
-    heard (`_HERS_ONLY_AS_SAID`): the word test takes "as" for her "pas",
-    and his "tu l'as noté ou pas" over a long reply holding "ou" and "pas"
-    read 2 of 5, his "as" among her words. Her short word that Whisper
-    bends into another she did not say ("ils" heard "il") counts as his.
+    A word of two characters is hers only when her reply holds it as heard
+    or with one more character at its end (`_SHORT_WORD`): the word test
+    takes "as" for her "pas", and his "tu l'as noté ou pas" over a long
+    reply holding "ou" and "pas" read 2 of 5, his "as" among her words. Her
+    word that Whisper bends into a short one by a letter at its start or
+    inside ("est" heard "et") counts as his.
     """
     import re
 
@@ -480,11 +483,12 @@ def _carries_speech_she_did_not_say(heard: str, spoken: str) -> bool:
     if not siens:
         return True
 
-    tels_quels = set(siens)
+    courts = ({s for s in siens if len(s) == _SHORT_WORD}
+              | {s[:-1] for s in siens if len(s) == _SHORT_WORD + 1})
 
     def sien(mot: str) -> bool:
-        if len(mot) <= _HERS_ONLY_AS_SAID:
-            return mot in tels_quels
+        if len(mot) == _SHORT_WORD:
+            return mot in courts
         return her_word(mot, siens)
 
     neufs = sum(1 for m in mots if not sien(m))
