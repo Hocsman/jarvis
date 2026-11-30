@@ -47,6 +47,7 @@ The desktop app reads the state and does not subscribe to it: it is published fr
 - The floating orb's `StateController` polls a provider each frame (`desktop_app.spec.md`, Orb).
 - The dashboard bridge polls at 5 Hz and maps the value to the HUD orb's accent and label.
 - The face polls each frame.
+- The daemon reads it once a second while it waits to stop for new code: only `IDLE` lets the count towards that stop run (`desktop_app.spec.md`, "Restarting for New Code").
 
 The desktop app also publishes one value, `ASLEEP`, when the daemon stops and while the setup wizard is open, so the face and the orb do not look ready while nothing is listening.
 

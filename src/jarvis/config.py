@@ -295,6 +295,10 @@ class Settings:
     # after it opens. Off, it sends no update check on its own; the tray's
     # "Check for Updates" still goes out when the user asks.
     update_check_enabled: bool
+    # Run from a source checkout, the desktop app restarts the daemon on
+    # a new commit once nothing is in hand. Off, she runs the code she
+    # started with until she is restarted.
+    restart_on_new_code: bool
 
     # Echo Detection
     echo_energy_threshold: float
@@ -953,6 +957,8 @@ def get_default_config() -> Dict[str, Any]:
         # The bundled desktop app asks GitHub for a newer release shortly
         # after it opens. False and it sends no update check on its own.
         "update_check_enabled": True,
+        # A source run restarts the daemon on a new commit once she is idle.
+        "restart_on_new_code": True,
         "echo_energy_threshold": 2.0,
         "echo_tolerance": 0.3,  # Time tolerance for echo detection timing
         "voice_echo_cancellation": True,  # Her sound taken out of the microphone (WebRTC, on the machine)
@@ -1339,6 +1345,7 @@ def load_settings() -> Settings:
     hot_window_seconds = float(merged.get("hot_window_seconds", 3.0))
     low_power_mode = bool(merged.get("low_power_mode", False))
     update_check_enabled = _as_bool(merged.get("update_check_enabled", True))
+    restart_on_new_code = _as_bool(merged.get("restart_on_new_code", True))
     echo_energy_threshold = float(merged.get("echo_energy_threshold", 2.0))
     echo_tolerance = float(merged.get("echo_tolerance", 0.3))
     voice_echo_cancellation = _as_bool(merged.get("voice_echo_cancellation", True))
@@ -1624,6 +1631,7 @@ def load_settings() -> Settings:
         hot_window_seconds=hot_window_seconds,
         low_power_mode=low_power_mode,
         update_check_enabled=update_check_enabled,
+        restart_on_new_code=restart_on_new_code,
         echo_energy_threshold=echo_energy_threshold,
         echo_tolerance=echo_tolerance,
         voice_echo_cancellation=voice_echo_cancellation,

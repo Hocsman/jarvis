@@ -175,6 +175,7 @@ dedicated page:
 - `low_power_mode`
 - `tune_enabled`
 - `update_check_enabled`
+- `restart_on_new_code`
 - `dictation_enabled`
 - `dictation_hotkey`
 - `dictation_filler_removal`
@@ -194,6 +195,10 @@ default, like every other metadata-managed field.
 `update_check_enabled` is a boolean toggle, on by default. Off, the bundled app
 sends no update check by itself at startup; the tray's "Check for Updates" still
 works when the user asks (see "Update System" in `desktop_app.spec.md`).
+
+`restart_on_new_code` is a boolean toggle, on by default. Off, a daemon run
+from a source checkout keeps the code she started with until she is
+restarted (see "Restarting for New Code" in `desktop_app.spec.md`).
 
 ## Hardware Device Selection
 

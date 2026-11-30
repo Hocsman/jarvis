@@ -100,6 +100,7 @@
   "hot_window_seconds": 3.0,
   "low_power_mode": false,
   "update_check_enabled": true,
+  "restart_on_new_code": true,
   "echo_energy_threshold": 2.0,
   "echo_tolerance": 0.3,
   "voice_echo_cancellation": true,

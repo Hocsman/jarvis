@@ -546,6 +546,11 @@ def _build_field_metadata() -> List[FieldMeta]:
       "Off, the app does not check for updates on its own; Check for Updates in the tray "
       "menu still works when you ask",
       "features", "bool")
+    f("restart_on_new_code", "Restart on New Code",
+      "Run from a source checkout, restart Jarvis on a new commit (a pull, a merge, "
+      "a branch switch) once it has had nothing to do for a minute. Off, it runs the "
+      "code it started with until you restart it",
+      "features", "bool")
     f("dictation_enabled", "Dictation Mode",
       "Hold a hotkey to record speech, release to paste transcription into any app",
       "features", "bool")
