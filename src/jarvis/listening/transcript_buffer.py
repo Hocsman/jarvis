@@ -25,8 +25,11 @@ class TranscriptSegment:
     energy: float = 0.0                # Audio energy level
     is_during_tts: bool = False        # Could be her own voice coming back (listening.spec.md, "Echo handling"),
                                        # or is her reply shown to the judge as a turn ("Her Reply Is a Turn of the Transcript")
-    processed: bool = False            # Taken into his question, left out as noise, or read as a stop while
-                                       # his question was collected (listening.spec.md, "Rolling Transcript Buffer")
+    processed: bool = False            # Taken as his question or added to it, left out as noise, or read as a stop by
+                                       # the judgement of what he adds to a question being collected; a stop caught
+                                       # sooner, by the stop words or an earlier verdict, leaves it unprocessed. Left
+                                       # out of the transcript shown to the judge, unless its words are those of the
+                                       # segment judged (listening.spec.md, "Rolling Transcript Buffer")
 
     def __post_init__(self):
         """Normalize text on creation."""
@@ -50,9 +53,9 @@ class TranscriptSegment:
 class TranscriptBuffer:
     """Rolling buffer of transcribed speech with timestamps.
 
-    This buffer serves as the "live" portion of short-term memory,
-    storing raw speech transcripts before they're processed into
-    conversation turns.
+    The ambient speech the intent judge reads as context, kept apart from
+    the dialogue memory, which holds his questions and her replies
+    (listening.spec.md, "Memory Alignment").
 
     Thread-safe for concurrent access from audio processing threads.
     """
@@ -236,16 +239,14 @@ class TranscriptBuffer:
         return True
 
     def mark_segment_processed(self, text: str) -> bool:
-        """Mark a segment as processed once the listener has handled it.
+        """Mark processed the newest unprocessed segment whose words are ``text``.
 
-        The listener marks a segment it took into his question, left out as
-        noise, or read as a stop while his question was collected. The intent
-        judge then leaves it out of the transcript it is shown, unless its
-        words are those of the segment judged, so the judge never reads it
-        again as context it could restate as a new query.
+        The listener calls it on the utterances ``TranscriptSegment.processed``
+        lists, so the intent judge, which leaves processed segments out of the
+        transcript it is shown, cannot restate them as a new query.
 
         Args:
-            text: Text content of the segment to mark (case-insensitive match)
+            text: The segment's words, compared without case or surrounding spaces
 
         Returns:
             True if a matching segment was marked, False otherwise
@@ -255,7 +256,7 @@ class TranscriptBuffer:
             return False
 
         with self._lock:
-            # Search from newest to oldest to mark the most recent match
+            # Newest first: the latest unprocessed segment with these words is marked
             for seg in reversed(self._segments):
                 if seg.text.lower().strip() == text_lower and not seg.processed:
                     seg.processed = True

@@ -1093,10 +1093,11 @@ class TestCrossSegmentContextInPrompt:
 
 
 class TestProcessedSegmentFiltering:
-    """Tests for processed segment filtering functionality.
+    """Processed segments are left out of the intent judge's prompt.
 
-    When segments have had queries extracted, they should be filtered out
-    from the intent judge prompt to prevent re-extraction of old queries.
+    A segment the listener marked processed (see TranscriptSegment.processed)
+    is left out, so the judge cannot restate it as a new query; one whose
+    words are those judged is still shown.
     """
 
     def test_processed_segments_filtered_from_prompt(self):
@@ -1121,9 +1122,9 @@ class TestProcessedSegmentFiltering:
         assert "tell me a joke" in prompt
 
     def test_current_segment_shown_even_if_processed(self):
-        """Current segment is shown even if marked as processed (edge case)."""
+        """A processed segment whose words are those judged is shown."""
         judge = IntentJudge()
-        # This edge case shouldn't happen in practice, but handle it gracefully
+        # It happens when he says the same words again within the buffer's span
         segments = [
             TranscriptSegment("jarvis tell me a joke", 1000.0, 1001.0, processed=True),
         ]

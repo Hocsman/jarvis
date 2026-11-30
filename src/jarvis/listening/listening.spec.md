@@ -550,9 +550,12 @@ class TranscriptSegment:
     is_during_tts: bool    # Could be her own voice coming back (see "Echo handling"),
                            # or is her reply shown to the judge as a turn
                            # (see "Her Reply Is a Turn of the Transcript")
-    processed: bool        # Taken into his question, left out as noise, or read as a stop
-                           # while his question was collected: left out of the transcript
-                           # shown to the judge, unless its words are those of the segment judged
+    processed: bool        # Taken as his question or added to it, left out as noise, or read
+                           # as a stop by the judgement of what he adds to a question being
+                           # collected (see "Wake Word Mode", Priority 5); a stop caught sooner,
+                           # by the stop words or an earlier verdict, leaves it unprocessed.
+                           # Left out of the transcript shown to the judge, unless its words
+                           # are those of the segment judged
 
 class TranscriptBuffer:
     max_duration_sec: float = 120.0  # Ambient speech context for intent judging
@@ -932,7 +935,7 @@ If judge.directed without a query, or rejects in any other way, in hot window, a
     → An echo verdict: only on words she did not say, in a voice, that could not be hers; otherwise 🔇 Heard (echo)
 If nothing above took it and a question is being collected:
     → Judge it as a follow-up, his question before it (unless already judged as one)
-    → Stop: cancel the question
+    → Stop: mark processed, cancel the question
     → Noise, not directed: mark processed, leave it out, silence clock untouched
     → Otherwise: mark processed, add it to the question
 When his silence has lasted voice_collect_seconds:

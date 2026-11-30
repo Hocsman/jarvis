@@ -383,21 +383,23 @@ Examples:
             last_tts_text: What TTS last said
             last_tts_finish_time: When TTS finished
             in_hot_window: Whether we're in hot window mode
-            current_text: The text that triggered this intent judgment (for marking)
+            current_text: The words of the utterance judged: every segment with these
+                words, case and surrounding spaces aside, is marked as the one to
+                judge, and shown even when processed
 
         Returns:
             Formatted prompt for the LLM
         """
         lines = ["Transcript:"]
 
-        # Find the segment matching current_text (normalize for comparison)
+        # Find the segment matching current_text (normalise for comparison)
         current_text_lower = current_text.lower().strip() if current_text else ""
 
         for seg in segments:
-            # A processed segment was already handled (taken into his question, left
-            # out as noise, or read as a stop while his question was collected), so
-            # it is left out, unless its words are those of the segment judged. His
-            # questions and her answers reach the reply through the dialogue memory.
+            # A processed segment (TranscriptSegment.processed) is left out, so the
+            # judge cannot restate it as a new query. The segment judged is found by
+            # its words alone: when he says the same words again within the buffer's
+            # span, the earlier, processed segment is shown too, with the same mark.
             is_current_segment = current_text_lower and seg.text.lower().strip() == current_text_lower
             if seg.processed and not is_current_segment:
                 continue
@@ -544,7 +546,9 @@ Examples:
             last_tts_text: What TTS last said (for echo detection)
             last_tts_finish_time: When TTS finished
             in_hot_window: Whether we're in hot window mode
-            current_text: The text that triggered this judgment (for marking current segment)
+            current_text: The words of the utterance judged: every segment with these
+                words, case and surrounding spaces aside, is marked as the one to
+                judge, and shown even when processed
 
         Returns:
             IntentJudgment or None if judgment failed
