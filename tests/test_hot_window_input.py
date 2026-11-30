@@ -3098,29 +3098,17 @@ class TestTheJudgeReadsHerReplyAsATurn:
 @pytest.mark.unit
 class TestAChimeWhenSheTakesHisQuestionWhileSheSpeaks:
     """The thinking tune never plays over her voice; a question taken while
-    she speaks is answered by a chime. Field trace: asked over her reply
-    with her name, his question waited for her voice to stop with no sign,
-    and he asked again."""
+    her voice goes on is answered by a chime. A question he surely asked her
+    over her reply taken out of the microphone stops her voice, and the tune
+    says it was taken (test_his_question_cuts_her_reply.py). Field trace:
+    asked over her reply with her name, his question waited for her voice to
+    stop with no sign, and he asked again."""
 
     @staticmethod
     def _listener(tune_enabled=True):
         listener, tts = _create_listener()
         listener.cfg.tune_enabled = tune_enabled
         return listener, tts
-
-    @patch("builtins.print")
-    def test_his_follow_up_taken_while_she_speaks_chimes(self, _print, canceller):
-        listener, _ = self._listener()
-        _she_speaks_past_the_canceller(listener, canceller)
-        _judge_that_reads_the_mode(listener)
-
-        with patch("jarvis.output.tune_player.TunePlayer", _SilentTune), \
-             patch("jarvis.output.tune_player.play_heard_chime") as chime:
-            _he_says_over_her(listener, _HIS_LONG_FOLLOW_UP)
-
-        assert _accepted_query(listener)
-        assert chime.call_count == 1
-        listener.state_manager.stop()
 
     @patch("builtins.print")
     def test_her_name_while_she_speaks_chimes(self, _print):
@@ -3139,13 +3127,13 @@ class TestAChimeWhenSheTakesHisQuestionWhileSheSpeaks:
         listener.state_manager.stop()
 
     @patch("builtins.print")
-    def test_with_the_tune_turned_off_there_is_no_chime(self, _print, canceller):
-        listener, _ = self._listener(tune_enabled=False)
-        _she_speaks_past_the_canceller(listener, canceller)
-        _judge_that_reads_the_mode(listener)
+    def test_with_the_tune_turned_off_there_is_no_chime(self, _print):
+        listener, tts = self._listener(tune_enabled=False)
+        tts.is_speaking.return_value = True
+        listener.echo_detector.track_tts_start(_HER_WEATHER_REPLY, baseline_energy=_FLOOR)
 
         with patch("jarvis.output.tune_player.play_heard_chime") as chime:
-            _he_says_over_her(listener, _HIS_LONG_FOLLOW_UP)
+            _he_says_over_her(listener, "jarvis, quel temps fera-t-il demain à marseille ?")
 
         assert _accepted_query(listener)
         chime.assert_not_called()
@@ -3153,17 +3141,20 @@ class TestAChimeWhenSheTakesHisQuestionWhileSheSpeaks:
 
     @patch("builtins.print")
     def test_what_he_adds_while_she_speaks_chimes_too(self, _print, canceller):
+        """His question was being collected when her voice began (a reply
+        handed over by another feature): what he adds over it completes the
+        question, which goes on, and the chime says it was taken."""
         listener, _ = self._listener()
+        listener.state_manager.start_collection("quel temps fera-t-il")
         _she_speaks_past_the_canceller(listener, canceller)
         _judge_that_reads_the_mode(listener)
 
         with patch("jarvis.output.tune_player.TunePlayer", _SilentTune), \
              patch("jarvis.output.tune_player.play_heard_chime") as chime:
-            _he_says_over_her(listener, "Et demain ?")
             _he_says_over_her(listener, "et aussi pour le week-end prochain", started_ago=1.0)
 
         assert "week-end prochain" in _accepted_query(listener)
-        assert chime.call_count == 2
+        assert chime.call_count == 1
         listener.state_manager.stop()
 
     @patch("builtins.print")
