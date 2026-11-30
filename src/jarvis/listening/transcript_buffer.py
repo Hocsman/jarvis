@@ -2,7 +2,7 @@
 
 This module provides a timestamped buffer of transcribed speech segments,
 aligned with short-term memory concepts. The buffer retains transcripts
-for a configurable duration (default 5 minutes) and supports querying
+for a configurable duration (default 2 minutes) and supports querying
 by time ranges.
 """
 
@@ -25,7 +25,11 @@ class TranscriptSegment:
     energy: float = 0.0                # Audio energy level
     is_during_tts: bool = False        # Could be her own voice coming back (listening.spec.md, "Echo handling"),
                                        # or is her reply shown to the judge as a turn ("Her Reply Is a Turn of the Transcript")
-    processed: bool = False            # Whether a query was already extracted from this segment
+    processed: bool = False            # Taken as his question or added to it, left out as noise, or read as a stop by
+                                       # the judgement of what he adds to a question being collected; a stop caught
+                                       # sooner, by the stop words or an earlier verdict, leaves it unprocessed. Left
+                                       # out of the transcript shown to the judge, unless its words are those of the
+                                       # segment judged (listening.spec.md, "Rolling Transcript Buffer")
 
     def __post_init__(self):
         """Normalize text on creation."""
@@ -49,9 +53,9 @@ class TranscriptSegment:
 class TranscriptBuffer:
     """Rolling buffer of transcribed speech with timestamps.
 
-    This buffer serves as the "live" portion of short-term memory,
-    storing raw speech transcripts before they're processed into
-    conversation turns.
+    The ambient speech the intent judge reads as context, kept apart from
+    the dialogue memory, which holds his questions and her replies
+    (listening.spec.md, "Memory Alignment").
 
     Thread-safe for concurrent access from audio processing threads.
     """
@@ -235,14 +239,14 @@ class TranscriptBuffer:
         return True
 
     def mark_segment_processed(self, text: str) -> bool:
-        """Mark a segment as processed after query extraction.
+        """Mark processed the newest unprocessed segment whose words are ``text``.
 
-        Used to prevent the intent judge from re-extracting queries from
-        segments that have already been processed. This is critical for
-        distinguishing new queries from old ones in the rolling buffer.
+        The listener calls it on the utterances ``TranscriptSegment.processed``
+        lists, so the intent judge, which leaves processed segments out of the
+        transcript it is shown, cannot restate them as a new query.
 
         Args:
-            text: Text content of the segment to mark (case-insensitive match)
+            text: The segment's words, compared without case or surrounding spaces
 
         Returns:
             True if a matching segment was marked, False otherwise
@@ -252,7 +256,7 @@ class TranscriptBuffer:
             return False
 
         with self._lock:
-            # Search from newest to oldest to mark the most recent match
+            # Newest first: the latest unprocessed segment with these words is marked
             for seg in reversed(self._segments):
                 if seg.text.lower().strip() == text_lower and not seg.processed:
                     seg.processed = True
