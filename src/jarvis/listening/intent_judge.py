@@ -718,3 +718,11 @@ def create_intent_judge(cfg) -> IntentJudge:
         thinking=bool(getattr(cfg, "intent_judge_thinking_enabled", False)),
     )
     return IntentJudge(config)
+
+
+def heard_as_shown(text: str, cfg) -> str:
+    """What was heard as the judge built from *cfg* is shown it: her aliases
+    written as her name, as they are in the query it returns. It reads the
+    settings the listener's judge is built from (`create_intent_judge`),
+    not the judge object the listener holds."""
+    return create_intent_judge(cfg)._normalize_aliases(text)

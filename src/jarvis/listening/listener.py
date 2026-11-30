@@ -41,6 +41,7 @@ from .intent_judge import (
     _is_low_power_mode_enabled,
     _ollama_keep_alive_for_power_mode,
     create_intent_judge,
+    heard_as_shown,
     her_reply_as_shown,
     warm_up_chat_model,
 )
@@ -578,7 +579,8 @@ def _query_is_an_unfinished_fragment(heard: str, query: str) -> bool:
     told to resolve a topic-less question against earlier segments, and
     when it does the query is a new sentence rather than a slice of this
     one. So both have to hold: the utterance was cut off, and the query is
-    still just a piece of it.
+    still just a piece of it. *heard* is the utterance as the judge was
+    shown it (`heard_as_shown`), whose query writes her aliases as her name.
 
     Punctuation rather than vocabulary, so it does not privilege a
     language. Fails open: no ellipsis, no opinion.
@@ -1685,8 +1687,11 @@ class VoiceListener(threading.Thread):
                         # Half a sentence waits for its other half. The
                         # segment is deliberately left unprocessed so the
                         # next utterance's judge call sees both halves and
-                        # can compose the whole question.
-                        if _query_is_an_unfinished_fragment(text_lower, hot_query):
+                        # can compose the whole question. The query spells
+                        # her aliases as her name, so what was heard is read
+                        # as the judge was shown it.
+                        if _query_is_an_unfinished_fragment(
+                                heard_as_shown(text_lower, self.cfg), hot_query):
                             debug_log(
                                 f"⏳ holding unfinished fragment: \"{hot_query}\" "
                                 f"(heard: \"{text_lower[:80]}\")", "voice",
