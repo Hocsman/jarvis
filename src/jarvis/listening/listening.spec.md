@@ -550,6 +550,8 @@ class TranscriptSegment:
     is_during_tts: bool    # Could be her own voice coming back (see "Echo handling"),
                            # or is her reply shown to the judge as a turn
                            # (see "Her Reply Is a Turn of the Transcript")
+    processed: bool        # Already handled (taken into a query, or left out as noise):
+                           # the judge shows it only as the segment it judges, never as context
 
 class TranscriptBuffer:
     max_duration_sec: float = 120.0  # Ambient speech context for intent judging
@@ -563,10 +565,12 @@ class TranscriptBuffer:
 
 ### Methods
 
-- `add(text, start_time, end_time, energy, is_during_tts)`: Add segment
-- `get_since(timestamp)`: Get all segments since a timestamp
-- `get_around(timestamp, before_sec, after_sec)`: Get segments in time window
-- `prune()`: Remove segments older than max_duration
+The listener reaches the buffer through these four, each safe to call from any thread:
+
+- `add(text, start_time, end_time, energy, is_during_tts)`: adds a segment, unless its text is empty once trimmed, and drops every segment that ended more than `max_duration_sec` ago.
+- `get_last_seconds(seconds)`: the segments that started in the last `seconds`, in the order they were added. The listener takes the transcript it shows the judge from `get_last_seconds(transcript_buffer_duration_sec)`.
+- `update_last_segment_text(new_text)`: replaces the newest segment's words with what echo salvage kept of them and clears its `is_during_tts`, so the judge reads them as his words, not her echo. Text that is empty once trimmed changes nothing.
+- `mark_segment_processed(text)`: marks processed the newest unprocessed segment whose words are `text`, case and surrounding spaces aside.
 
 ## Intent Judge
 
