@@ -198,10 +198,43 @@ def _checkout_revision() -> Optional[str]:
     return done.stdout.strip() or None
 
 
+def _changed(old: str, new: str, *paths: str) -> bool:
+    """Whether the commits from ``old`` to ``new`` change any of ``paths``."""
+    done = _git("diff", "--quiet", old, new, "--", *paths)
+    return done is not None and done.returncode == 1
+
+
 def _desktop_app_changed(old: str, new: str) -> bool:
     """Whether the commits from ``old`` to ``new`` change the desktop app."""
-    done = _git("diff", "--quiet", old, new, "--", "src/desktop_app")
-    return done is not None and done.returncode == 1
+    return _changed(old, new, "src/desktop_app")
+
+
+# What the launch script installs (scripts/run_desktop_app.bat and its
+# siblings): a restart installs nothing, so new requirements need a relaunch.
+_DEPENDENCY_FILES = ("requirements.txt",)
+
+# What git leaves in the repository while an operation is under way: the
+# working tree may then hold conflicts, or a commit that is not the end.
+_GIT_OPERATIONS = ("rebase-merge", "rebase-apply", "MERGE_HEAD",
+                   "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG")
+
+
+def _git_operation_in_progress() -> bool:
+    """Whether a rebase, merge, cherry-pick, revert or bisect is under way
+    in the checkout. Unknown counts as under way."""
+    args = []
+    for name in _GIT_OPERATIONS:
+        args += ["--git-path", name]
+    done = _git("rev-parse", *args)
+    if done is None or done.returncode != 0:
+        return True
+    for line in done.stdout.splitlines():
+        path = Path(line.strip())
+        if not path.is_absolute():
+            path = _CHECKOUT_ROOT / path
+        if path.exists():
+            return True
+    return False
 
 
 def _restart_on_new_code_enabled() -> bool:
@@ -1765,6 +1798,11 @@ class JarvisSystemTray:
     _daemon_revision: Optional[str] = None
     # The tray asked the running daemon to stop for new code.
     _new_code_stop_asked: bool = False
+    # The tray asked for the app to be relaunched for the running daemon's
+    # new code (its requirements changed).
+    _relaunch_asked: bool = False
+    # The log reader of the running daemon.
+    _daemon_reader: Optional[threading.Thread] = None
     # The daemon process that said it is stopping for new code, set by
     # its log reader thread.
     _new_code_stop_said_by: Optional[object] = None
@@ -3044,6 +3082,7 @@ class JarvisSystemTray:
                 # landing as she starts costs a restart rather than one
                 # missed.
                 self._new_code_stop_asked = False
+                self._relaunch_asked = False
                 self._daemon_revision = _checkout_revision()
                 if self._app_revision is None:
                     self._app_revision = self._daemon_revision
@@ -3086,10 +3125,12 @@ class JarvisSystemTray:
                 # Start log reader thread
                 log_thread = threading.Thread(
                     target=self._read_daemon_logs,
+                    args=(self.daemon_process,),
                     daemon=True
                 )
                 log_thread.start()
                 self.log_reader_threads.append(log_thread)
+                self._daemon_reader = log_thread
                 self.log_signals.new_log.emit("🚀 Jarvis daemon started\n")
 
             self.is_listening = True
@@ -3143,13 +3184,12 @@ class JarvisSystemTray:
             # Reset face to asleep so it doesn't look ready while daemon is down
             get_jarvis_state().set_state(JarvisState.ASLEEP)
 
-    def _read_daemon_logs(self) -> None:
+    def _read_daemon_logs(self, process) -> None:
         """Read logs from daemon subprocess in a background thread.
 
         It reads the process it was started for to its end, even once a
         new one has taken its place.
         """
-        process = self.daemon_process
         if not process or not process.stdout:
             return
 
@@ -3494,12 +3534,31 @@ class JarvisSystemTray:
         the checkout's commit has moved since she started. Once per daemon:
         the next one reads the commit afresh."""
         if (self.is_bundled or self._daemon_stopping or self._new_code_stop_asked
+                or self._relaunch_asked
                 or self.daemon_process is None or self._daemon_revision is None):
             return
         if not _restart_on_new_code_enabled():
             return
         revision = _checkout_revision()
         if revision is None or revision == self._daemon_revision:
+            return
+        # Mid-rebase or mid-merge the tree may not run: wait for the end.
+        if _git_operation_in_progress():
+            debug_log("🔄 new code seen, waiting: a git operation is under way", "desktop")
+            return
+        if _changed(self._daemon_revision, revision, *_DEPENDENCY_FILES):
+            self._relaunch_asked = True
+            self.log_signals.new_log.emit(
+                "🔄 New code needs new dependencies: relaunch the app to run it\n"
+            )
+            self.tray_icon.showMessage(
+                "New Code Needs a Relaunch",
+                "Its requirements changed, and a restart installs nothing: "
+                "relaunch the app to run the new code",
+                QSystemTrayIcon.MessageIcon.Information,
+                6000,
+            )
+            debug_log(f"🔄 new code {revision[:8]} changes the requirements: relaunch asked", "desktop")
             return
         from jarvis.daemon import STOP_WHEN_IDLE_COMMAND
 
@@ -3526,7 +3585,8 @@ class JarvisSystemTray:
         if not self._new_code_stop_asked:
             return False
         # Its stdout has ended with it; let its reader finish what was left.
-        for reader in list(self.log_reader_threads):
+        reader = self._daemon_reader
+        if self._new_code_stop_said_by is not ended and reader is not None:
             reader.join(timeout=2.0)
         return self._new_code_stop_said_by is ended
 
@@ -3536,7 +3596,10 @@ class JarvisSystemTray:
         self.log_signals.new_log.emit("🔄 Starting Jarvis again on the new code\n")
         self.start_daemon()
         if not self.is_listening:
-            return  # start_daemon reported why
+            # start_daemon reported why; the tray shows her stopped.
+            self._refresh_daemon_actions()
+            get_jarvis_state().set_state(JarvisState.ASLEEP)
+            return
         message = "Voice assistant restarted on the new code"
         if (self._app_revision and self._daemon_revision
                 and _desktop_app_changed(self._app_revision, self._daemon_revision)):

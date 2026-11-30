@@ -171,7 +171,9 @@ reply comes back via the `__CHAT__:` event stream above. A bare
 `__CHAT_CANCEL__` line cancels the query in flight, travelling the same pipe
 for the same reason: the query runs in this process, so the flag has to be set
 in it. Lines that don't match any prefix are ignored (the monitor still treats
-bare `SHUTDOWN` and EOF as shutdown signals, unchanged).
+bare `SHUTDOWN` and EOF as shutdown signals, and `STOP_WHEN_IDLE` as the
+request to stop for new code, see "Restarting for New Code" in
+`desktop_app.spec.md`).
 
 Rewind travels the same pipe (the conversation lives in the daemon's memory,
 which the desktop process cannot touch in subprocess mode):

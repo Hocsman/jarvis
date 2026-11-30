@@ -859,6 +859,8 @@ class VoiceListener(threading.Thread):
 
         # Voice activity detection
         self.is_speech_active = False
+        # An utterance closed and not yet handled (see `hearing_now`).
+        self._handling_utterance = False
         self._silence_frames = 0
         self._utterance_frames: list = []
         self._samplerate = int(getattr(self.cfg, "sample_rate", 16000))
@@ -925,6 +927,14 @@ class VoiceListener(threading.Thread):
         it stops for new code (`desktop_app.spec.md`, "Restarting for New
         Code")."""
         return self._hearing[1]
+
+    @property
+    def hearing_now(self) -> bool:
+        """Whether an utterance is open, or closed and not yet handled
+        (Whisper reading it, the judge deciding). Its words reach
+        ``last_words_heard_at`` only once handled, and the published state
+        does not change while it is open."""
+        return self.is_speech_active or self._handling_utterance
 
     def stop(self) -> None:
         """Stop the voice listener. No turn handed over is answered after
@@ -4753,6 +4763,14 @@ class VoiceListener(threading.Thread):
 
     def _finalize_utterance(self) -> None:
         """Process completed utterance through speech recognition."""
+        self._handling_utterance = True
+        try:
+            self._read_utterance()
+        finally:
+            self._handling_utterance = False
+
+    def _read_utterance(self) -> None:
+        """The utterance just closed: through Whisper, then handled."""
         if np is None or not self._utterance_frames:
             self.is_speech_active = False
             self._silence_frames = 0

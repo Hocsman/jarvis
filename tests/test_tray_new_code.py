@@ -131,6 +131,16 @@ class _DaemonProcess:
         return self.stdin.lines.count(f"{STOP_WHEN_IDLE_COMMAND}\n")
 
 
+class _Launched(list):
+    """The daemons launched, in order; ``others`` is every other command
+    the tray ran, and ``refusing`` makes the next daemon fail to start."""
+
+    def __init__(self):
+        super().__init__()
+        self.others = []
+        self.refusing = False
+
+
 @pytest.fixture
 def checkout(tmp_path, monkeypatch):
     import desktop_app.app as app_mod
@@ -148,13 +158,16 @@ def launched(monkeypatch):
     git included, runs for real."""
     import desktop_app.app as app_mod
 
-    processes = []
+    processes = _Launched()
 
     def popen(args, *rest, **kwargs):
         if "jarvis.main" in args:
+            if processes.refusing:
+                raise OSError("the interpreter cannot be started")
             process = _DaemonProcess()
             processes.append(process)
             return process
+        processes.others.append(list(args))
         return _REAL_POPEN(args, *rest, **kwargs)
 
     monkeypatch.setattr(app_mod.subprocess, "Popen", popen)
@@ -179,9 +192,11 @@ def _running(tray):
 
 
 def _read_out(tray):
-    """Wait until the tray has read everything its daemons printed."""
+    """Wait until the tray has read everything its daemons printed, and
+    the log viewer has been handed it."""
     for reader in tray.log_reader_threads:
         reader.join(timeout=5)
+    tray.app.processEvents()
 
 
 def _restarted(tray):
@@ -268,10 +283,45 @@ class TestSeeingNewCode:
         tray.is_bundled = True
         tray.start_daemon()
         checkout.commit("src/jarvis/core.py")
+        launched.others.clear()
 
         tray._check_for_new_code()
 
         assert not any(line.startswith("🔄") for line in tray.logs)
+        assert launched.others == []
+        assert tray.is_listening
+
+    @pytest.mark.parametrize("operation", ["rebase-merge", "rebase-apply", "MERGE_HEAD", "BISECT_LOG"])
+    def test_while_git_is_in_the_middle_of_something_nothing_is_asked(
+            self, tray, checkout, launched, operation):
+        daemon = _running(tray)
+        checkout.commit("src/jarvis/core.py")
+        marker = checkout.root / ".git" / operation
+        if "-" in operation:
+            marker.mkdir()
+        else:
+            marker.write_text("0" * 40, encoding="utf-8")
+
+        tray._check_for_new_code()
+        assert daemon.asked_to_stop_when_idle() == 0
+
+        if marker.is_dir():
+            marker.rmdir()
+        else:
+            marker.unlink()
+        tray._check_for_new_code()
+        assert daemon.asked_to_stop_when_idle() == 1
+
+    def test_new_dependencies_ask_for_a_relaunch_instead(self, tray, checkout, launched):
+        daemon = _running(tray)
+        checkout.commit("requirements.txt")
+
+        tray._check_for_new_code()
+        tray._check_for_new_code()
+
+        assert daemon.asked_to_stop_when_idle() == 0
+        (said,) = [text for title, text in _notifications(tray) if "New Code" in title]
+        assert "relaunch" in said.lower()
         assert tray.is_listening
 
 
@@ -316,6 +366,32 @@ class TestStartingHerAgain:
         assert tray.is_listening
         assert _restarted(tray)
         assert not _unexpected(tray)
+
+    def test_a_restart_that_cannot_start_her_shows_her_stopped(self, tray, checkout, launched):
+        from jarvis.state import JarvisState, get_jarvis_state
+
+        daemon = self._asked(tray, checkout)
+        launched.refusing = True
+
+        self._ends(tray, daemon, says_why=True)
+
+        assert not tray.is_listening
+        assert tray.toggle_action.text() == "▶️ Start Listening"
+        assert not tray.quick_stop_action.isEnabled()
+        assert get_jarvis_state().state == JarvisState.ASLEEP
+        assert not _restarted(tray)
+
+    def test_once_she_is_started_again_her_new_console_is_read(self, tray, checkout, launched):
+        daemon = self._asked(tray, checkout)
+        daemon.stops_for_the_new_code()
+        tray.check_daemon_status()
+        assert tray.daemon_process is launched[1]
+
+        launched[1].says("🎙️ listening on the new code")
+        launched[1].exit(0)
+        _read_out(tray)
+
+        assert any("new code" in line for line in tray.logs if line.startswith("🎙️"))
 
     def test_the_new_daemon_reads_the_commit_afresh(self, tray, checkout, launched):
         daemon = self._asked(tray, checkout)

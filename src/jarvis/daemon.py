@@ -147,6 +147,11 @@ class _StopWhenIdle:
         with self._lock:
             self._asked = True
 
+    @property
+    def asked(self) -> bool:
+        with self._lock:
+            return self._asked
+
     def due(self, now: float, *, in_hand: bool, last_heard: float) -> bool:
         with self._lock:
             if not self._asked:
@@ -655,10 +660,21 @@ def stop_if_idle(now: float) -> bool:
     """Stop for new code if the desktop app asked and the moment has come.
 
     Called once a second by the main loop. Returns True when it asked the
-    daemon to stop, the usual way and with the diary.
+    daemon to stop, the usual way and with the diary. Nothing is looked at
+    until the desktop app has asked.
     """
+    if not _STOP_WHEN_IDLE.asked:
+        return False
     listener = _global_listener
-    last_heard = float(getattr(listener, "last_words_heard_at", 0.0) or 0.0)
+    try:
+        # Words being heard or read put the stop off without starting the
+        # count again: noise that opens an utterance only postpones it.
+        if listener is not None and listener.hearing_now:
+            return False
+        last_heard = float(getattr(listener, "last_words_heard_at", 0.0) or 0.0)
+    except Exception as e:
+        debug_log(f"could not read the listener: {e}", "jarvis")
+        return False
     if not _STOP_WHEN_IDLE.due(now, in_hand=not _nothing_in_hand(), last_heard=last_heard):
         return False
     _say(STOPPING_FOR_NEW_CODE)

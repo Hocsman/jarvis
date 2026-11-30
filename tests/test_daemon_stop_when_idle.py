@@ -27,6 +27,7 @@ class _Listener:
 
     def __init__(self):
         self.last_words_heard_at = 0.0
+        self.hearing_now = False
 
 
 class _Runner:
@@ -34,8 +35,10 @@ class _Runner:
 
     def __init__(self):
         self.running = False
+        self.asked = 0
 
     def busy(self):
+        self.asked += 1
         return self.running
 
 
@@ -106,6 +109,11 @@ class TestNobodyAsked:
         _wait_out(T0, until=T0 + 3 * QUIET)
 
         assert not _stopped()
+
+    def test_with_nothing_asked_nothing_in_hand_is_looked_at(self, her):
+        _wait_out(T0, until=T0 + 3 * QUIET)
+
+        assert her.runner.asked == 0
 
     def test_other_lines_on_her_stdin_are_not_the_request(self, her):
         for line in ("SHUTDOWN", "STOP_WHEN_IDLE_LATER", "", "__CHAT_CANCEL__"):
@@ -223,6 +231,56 @@ class TestAsked:
 
         daemon.stop_if_idle(T0 + 2 * QUIET - 10)
         assert _stopped()
+
+    def test_words_being_heard_or_read_put_the_stop_off_without_starting_the_count_again(self, her):
+        _ask()
+        _wait_out(T0, until=T0 + QUIET - 1)
+
+        her.listener.hearing_now = True
+        _wait_out(T0 + QUIET, until=T0 + QUIET + 5)
+        assert not _stopped()
+
+        her.listener.hearing_now = False
+        daemon.stop_if_idle(T0 + QUIET + 6)
+        assert _stopped()
+
+    def test_a_listener_that_cannot_be_read_keeps_her_running(self, her, monkeypatch):
+        class _Broken:
+            @property
+            def hearing_now(self):
+                raise RuntimeError("unreadable")
+
+            last_words_heard_at = 0.0
+
+        monkeypatch.setattr(daemon, "_global_listener", _Broken())
+        _ask()
+
+        _wait_out(T0, until=T0 + 3 * QUIET)
+
+        assert not _stopped()
+
+    def test_the_listener_is_hearing_while_an_utterance_is_read(self, her):
+        import time
+        from unittest.mock import patch
+
+        from test_hot_window_input import _create_listener, _level, _whisper_hears
+
+        listener, _tts = _create_listener()
+        assert not listener.hearing_now
+        seen = []
+        handle = listener._process_transcript
+
+        def handling(*args, **kwargs):
+            seen.append(listener.hearing_now)
+            return handle(*args, **kwargs)
+
+        listener._process_transcript = handling
+        with patch("builtins.print"):
+            _whisper_hears(listener, "did you see the game last night",
+                           started=time.time() - 2.0, level=_level(listener, 3.0))
+
+        assert seen == [True]
+        assert not listener.hearing_now
 
     def test_without_a_listener_the_rest_still_decides(self, her, monkeypatch):
         monkeypatch.setattr(daemon, "_global_listener", None)
