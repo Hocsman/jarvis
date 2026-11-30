@@ -38,6 +38,7 @@ from .whisper_vad import (
 )
 from .intent_judge import (
     IntentJudge,
+    IntentJudgment,
     _is_low_power_mode_enabled,
     _ollama_keep_alive_for_power_mode,
     create_intent_judge,
@@ -903,12 +904,16 @@ class VoiceListener(threading.Thread):
         self.state_manager.stop()
         self._stop_thinking_tune()
 
-    def _start_thinking_tune(self) -> None:
-        """Start the thinking tune when processing a query."""
+    def _start_thinking_tune(self, *, her_voice_cut: bool = False) -> None:
+        """Start the thinking tune when processing a query. Not over her
+        voice, unless it was just cut (*her_voice_cut*): the engine aborted
+        its stream, so nothing of her is heard, and it says it has stopped
+        speaking only once its playback loop notices, a moment later
+        (`tts.spec.md`, "Interrupting")."""
         with self._tune_lock:
             if (self.cfg.tune_enabled and
                 self._tune_player is None and
-                (self.tts is None or not self.tts.is_speaking())):
+                (self.tts is None or her_voice_cut or not self.tts.is_speaking())):
                 from ..output.tune_player import TunePlayer
                 self._tune_player = TunePlayer(enabled=True)
                 self._tune_player.start_tune()
@@ -1636,7 +1641,9 @@ class VoiceListener(threading.Thread):
                             self.state_manager.cancel_hot_window_activation()
                             self._transcript_buffer.mark_segment_processed(text_lower)
                             self._clear_audio_buffers()
-                            self._collect(intent_judgment.query, his_call=True)
+                            self._collect(intent_judgment.query,
+                                          surely_to_her=self._surely_asked_her(
+                                              text_lower, intent_judgment))
                             self._start_thinking_tune()
                             try:
                                 print(f"\n✨ Working on it: {self.state_manager.get_pending_query()}")
@@ -1706,8 +1713,8 @@ class VoiceListener(threading.Thread):
                         self._transcript_buffer.mark_segment_processed(text_lower)
                         self._clear_audio_buffers()
 
-                        self._collect(hot_query,
-                                      his_call=intent_judgment.confidence == "high")
+                        self._collect(hot_query, surely_to_her=self._surely_asked_her(
+                            text_lower, intent_judgment))
 
                         # Start thinking tune and show processing message
                         self._start_thinking_tune()
@@ -1738,7 +1745,8 @@ class VoiceListener(threading.Thread):
                             self.state_manager.cancel_hot_window_activation()
                             self._transcript_buffer.mark_segment_processed(text_lower)
                             self._clear_audio_buffers()
-                            self._collect(text_lower, his_call=True)
+                            self._collect(text_lower, surely_to_her=self._surely_asked_her(
+                                text_lower, intent_judgment))
                             self._start_thinking_tune()
                             try:
                                 print(f"\n✨ Working on it: {self.state_manager.get_pending_query()}")
@@ -1763,7 +1771,8 @@ class VoiceListener(threading.Thread):
                         self.state_manager.cancel_hot_window_activation()
                         self._transcript_buffer.mark_segment_processed(text_lower)
                         self._clear_audio_buffers()
-                        self._collect(text_lower, his_call=intent_judgment.confidence == "high")
+                        self._collect(text_lower, surely_to_her=self._surely_asked_her(
+                            text_lower, intent_judgment))
                         self._start_thinking_tune()
                         try:
                             print(f"\n✨ Working on it: {self.state_manager.get_pending_query()}")
@@ -1929,7 +1938,8 @@ class VoiceListener(threading.Thread):
             # Clear audio buffers to prevent concatenation issues
             self._clear_audio_buffers()
 
-            self._collect(self._what_follows_her_name(text_lower), his_call=True)
+            self._collect(self._what_follows_her_name(text_lower),
+                          surely_to_her=self._surely_asked_her(text_lower))
 
             # Start thinking tune and show processing message. Her name with
             # nothing after it is a question with nothing in it yet: she
@@ -2516,53 +2526,73 @@ class VoiceListener(threading.Thread):
                      if not self._turn_is_off(turn) and _the_same_question(turn.query, query)),
                     None)
 
-    def _collect(self, query: str, *, his_call: bool = False) -> None:
+    def _collect(self, query: str, *, surely_to_her: bool = False) -> None:
         """Start collecting his question, or add to the one being collected:
         a second sentence that reaches her before the first was handed over
         completes it, and she answers both. The utterance being handled
         becomes his last words, and the collection's silence is counted from
         when it ended, so neither Whisper nor the judge adds to it.
 
-        A new question he surely asked her (*his_call*: her name is in it, or
-        the judge is sure it was said to her) cuts the reply she is saying
-        when it may be cut (`_her_reply_may_be_cut`). Taken while her voice
-        still plays, the chime says so."""
+        A new question he surely asked her (*surely_to_her*,
+        `_surely_asked_her`) cuts the reply she is saying when it may be cut
+        (`_her_reply_may_be_cut`), and the thinking tune says it was taken.
+        Taken while her voice goes on, the chime says so."""
         self._last_transcript, self._last_heard_at = self._hearing
         if self.state_manager.is_collecting():
             self.state_manager.add_to_collection(query, heard_at=self._last_heard_at)
+        elif surely_to_her and self._her_reply_may_be_cut():
+            self._cut_her_reply()
+            self.state_manager.start_collection(query, heard_at=self._last_heard_at)
+            self._start_thinking_tune(her_voice_cut=True)
+            return
         else:
-            if his_call and self._her_reply_may_be_cut():
-                self._cut_her_reply()
             self.state_manager.start_collection(query, heard_at=self._last_heard_at)
         self._chime_while_she_speaks()
+
+    def _surely_asked_her(self, text_lower: str,
+                          judgment: Optional[IntentJudgment] = None) -> bool:
+        """Whether *text_lower* was surely said to her: the judge's
+        *judgment* says it was and the judge is sure, or it names her
+        spelled as configured (`_names_her`) with a name her reply did not
+        say (`_carries_his_wake_word`). A close spelling is not sure:
+        everyday words pass for her name ("avis" for "javis"), and a guest
+        can be called one."""
+        if judgment is not None and judgment.directed and judgment.confidence == "high":
+            return True
+        return (self._names_her(text_lower)
+                and self._carries_his_wake_word(
+                    text_lower, self.echo_detector._last_tts_text or ""))
 
     def _her_reply_may_be_cut(self) -> bool:
         """Whether a question he surely asked her, taken now, cuts the reply
         she is saying: her voice plays, and the echo canceller takes it out
-        of the microphone, so what was heard over it is his and not her own
-        voice saying her name; and she is not asking the question she asks
-        before acting, which words said over it come before
-        (`_may_answer_now`)."""
+        of the microphone, so her own voice is not what was heard; and she
+        is not asking the question she asks before acting, which words said
+        over it come before (`_may_answer_now`)."""
         return bool(self.tts is not None and self.tts.is_speaking()
                     and ECHO_CANCELLER.taking_her_reply_out()
                     and not self._her_question_still_being_asked())
 
     def _cut_her_reply(self) -> None:
         """His question over her voice: nothing more of the reply she is
-        saying is said, and the questions waiting behind it are dropped, as a
-        stop drops them; his question, about to be collected, is answered
-        next. The console names each question dropped."""
+        saying is said, and the questions he asked before it and she has
+        not begun to answer are dropped, as a stop drops them: the one the
+        reply thread holds while her voice plays, and those waiting behind
+        it. His question, about to be collected, is answered next. The
+        console names each question dropped."""
         with self._speech_lock:
+            in_hand = self._turn_in_hand
+            dropped = [in_hand] if (in_hand is not None and in_hand.answer_said_at is None
+                                    and not self._turn_is_off(in_hand)) else []
             with self._turns.mutex:
-                waiting = [turn.query for turn in self._turns.queue
-                           if not self._turn_is_off(turn)]
+                dropped += [turn for turn in self._turns.queue if not self._turn_is_off(turn)]
             self._stop_epoch += 1
             self._silence_speech()
-        print("  ✂️ Her reply stops: he asked over it", flush=True)
-        for query in waiting:
-            shown = query[:50] + ("..." if len(query) > 50 else "")
-            print(f"  ⏭️ Asked before he cut her, dropped: \"{shown}\"", flush=True)
-        debug_log(f"✂️ her reply cut by his question, {len(waiting)} waiting dropped", "voice")
+        print("  ✋ Her reply stops: you asked over it", flush=True)
+        for turn in dropped:
+            shown = turn.query[:50] + ("..." if len(turn.query) > 50 else "")
+            print(f"  ⏭️ Asked before you cut her off, dropped: \"{shown}\"", flush=True)
+        debug_log(f"✋ her reply cut by his question, {len(dropped)} unanswered dropped", "voice")
 
     def _chime_while_she_speaks(self) -> None:
         """While her voice plays the thinking tune does not, so the chime,
