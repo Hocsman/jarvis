@@ -102,6 +102,37 @@ def test_her_own_words_with_an_elided_letter_are_still_hers():
         "d'un vent de six kilomètres par heure", DITE_METEO) is False
 
 
+# ── His short question over a long reply ──────────────────────────────
+
+
+DITE_FILM = ("Je n'ai pas trouvé ce film dans le catalogue, et je préfère vous le dire "
+             "plutôt que de deviner. Le titre exact, ou le nom du réalisateur, et je "
+             "relance la recherche.")
+
+
+def test_his_short_question_over_a_long_reply_is_his():
+    """Field trace, same shape: a five-word question said over a long
+    reply read 2 of 5 words she did not say, exactly the bar. Two of his
+    words were common ones she also said ("ou", "pas"), and the "as" an
+    elision leaves of "l'as" matched her "pas"."""
+    assert _carries_speech_she_did_not_say("tu l'as noté ou pas ?", DITE_FILM) is True
+
+
+def test_a_two_letter_word_she_said_is_still_hers():
+    """The control: her short words coming back as she said them."""
+    assert _carries_speech_she_did_not_say(
+        "ou le nom du réalisateur et je relance", DITE_FILM) is False
+
+
+def test_a_two_letter_word_is_not_hers_for_being_one_letter_short_of_hers():
+    """Same shape with no elision, in another language: "is" one letter
+    short of her "his", "or" and "not" close to her words."""
+    dite = "He left his notes on the train, or so the message says."
+
+    assert _carries_speech_she_did_not_say("is it there or not", dite) is True
+    assert _carries_speech_she_did_not_say("he left his notes on the train", dite) is False
+
+
 def test_a_lone_letter_is_counted_when_it_is_all_that_was_said():
     """With nothing else said, the one word is what was heard: a script
     that writes a word in one sign answers in one."""

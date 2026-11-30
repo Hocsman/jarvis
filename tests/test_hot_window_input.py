@@ -2542,6 +2542,11 @@ _HIS_FOLLOW_UPS = [
     "Et demain ?",
 ]
 _HIS_LONG_FOLLOW_UP = _HIS_FOLLOW_UPS[0]
+# A long reply of hers holding "ou" and "pas", and none of the words of his
+# short question over it but those.
+_HER_FILM_REPLY = (
+    "Je n'ai pas trouvé ce film dans le catalogue, et je préfère vous le dire plutôt "
+    "que de deviner. Le titre exact, ou le nom du réalisateur, et je relance la recherche.")
 
 
 def _judge_that_reads_the_mode(listener):
@@ -2588,6 +2593,21 @@ class TestHisFollowUpWhileSheSpeaks:
         _he_says_over_her(listener, heard)
 
         assert "Mode: HOT WINDOW" in _prompt_shown_to(judge)
+        assert _accepted_query(listener) == heard.lower()
+        listener.state_manager.stop()
+
+    @patch("builtins.print")
+    def test_his_short_question_over_a_long_reply_is_answered(self, _print, canceller):
+        """Field trace, same shape: a five-word question over a long
+        reply, two of its words common ones she also said and one the "as"
+        an elision leaves, shown "(during TTS)" and set aside as her echo."""
+        heard = "Tu l'as noté ou pas ?"
+        listener, _ = _create_listener()
+        _she_speaks_past_the_canceller(listener, canceller, _HER_FILM_REPLY)
+        _judge_that_reads_the_mode(listener)
+
+        _he_says_over_her(listener, heard)
+
         assert _accepted_query(listener) == heard.lower()
         listener.state_manager.stop()
 

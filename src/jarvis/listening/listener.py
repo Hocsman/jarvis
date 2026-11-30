@@ -434,6 +434,11 @@ except Exception:
 # measured 62% and 100%. This sits in the gap.
 _SPEECH_SHARE = 0.4
 
+# A heard word this short is hers only when her reply holds it as heard:
+# one letter apart, two short words are two words ("as" and "pas", "il" and
+# "ils"), and the word test (`her_word`) takes one for the other.
+_HERS_ONLY_AS_SAID = 2
+
 
 def _carries_speech_she_did_not_say(heard: str, spoken: str) -> bool:
     """True when enough of the utterance has no counterpart in her reply.
@@ -458,6 +463,12 @@ def _carries_speech_she_did_not_say(heard: str, spoken: str) -> bool:
     "d'accord et pour
     demain" read 2 of 5 against her "d'un", her "et" and her "pour". A
     digit is a number, and counts.
+
+    A word of two letters or fewer is hers only when her reply holds it as
+    heard (`_HERS_ONLY_AS_SAID`): the word test takes "as" for her "pas",
+    and his "tu l'as noté ou pas" over a long reply holding "ou" and "pas"
+    read 2 of 5, his "as" among her words. Her short word that Whisper
+    bends into another she did not say ("ils" heard "il") counts as his.
     """
     import re
 
@@ -469,7 +480,14 @@ def _carries_speech_she_did_not_say(heard: str, spoken: str) -> bool:
     if not siens:
         return True
 
-    neufs = sum(1 for m in mots if not her_word(m, siens))
+    tels_quels = set(siens)
+
+    def sien(mot: str) -> bool:
+        if len(mot) <= _HERS_ONLY_AS_SAID:
+            return mot in tels_quels
+        return her_word(mot, siens)
+
+    neufs = sum(1 for m in mots if not sien(m))
     return (neufs / len(mots)) > _SPEECH_SHARE
 
 
