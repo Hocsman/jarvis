@@ -199,7 +199,9 @@ never raises, and an engine added later has to make it.
 
 ## Interrupting
 
-`interrupt()` is what a spoken stop word calls, and it means stop
+`interrupt()` is what a spoken stop word calls, and what the listener
+calls when his question over her voice cuts her reply
+(`listening.spec.md`, "The Microphone Is Always Read"); it means stop
 talking, completely. The contract is the one `streaming.spec.md` states
 ("Interruption still stops everything"):
 
@@ -311,9 +313,10 @@ milliseconds and the voice can open it straight away.
 
 ## The chime
 
-When the listener takes his question while she speaks, it plays a short
-chime over her voice (`play_heard_chime`, `listening.spec.md`, "Early
-Feedback"), when `tune_enabled` is on: two soft notes rising, about a
+When the listener takes his question while she speaks and her voice goes
+on, it plays a short chime over it (`play_heard_chime`,
+`listening.spec.md`, "Early Feedback"); a question that cuts her reply
+gets the thinking tune instead, when `tune_enabled` is on: two soft notes rising, about a
 quarter of a second, peaking at a third of full scale. It is not an engine
 either. It plays on a thread of its own, on a stream opened through
 `open_output_stream` with no callback and written whole, so nothing of it
