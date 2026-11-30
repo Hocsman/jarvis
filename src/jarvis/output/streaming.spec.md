@@ -33,9 +33,10 @@ only the last sentence, and every guard downstream reads it:
 - `_carries_speech_she_did_not_say`, which decides whether to override an
   echo verdict, whether a stripped remainder is speech, and, through
   `_not_her_echo`, which transcripts the judge is shown "(during TTS)" and
-  which no hot-window override takes, with a verdict or without one. Its
-  word test also tells which words of a hot-window utterance are hers when
-  the listener asks whether a wake word in it can only be his,
+  which no hot-window override takes, with a verdict or without one. The
+  word test it reads longer words with (`her_word`) also tells which words
+  of a hot-window utterance are hers when the listener asks whether a wake
+  word in it can only be his,
 - `carries_a_word_she_did_not_say` and `picks_her_words_out`
   (`echo_detection.py`), which stand in for it, through `_not_her_echo`,
   while a question she asked before acting waits for his spoken answer:

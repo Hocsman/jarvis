@@ -716,7 +716,8 @@ class EchoDetector:
 # 'perlet' for 'perplexe' scores 71, 'sahas' for 'saas' 89. Measured on
 # the day's real transcripts, the share of words she did not say
 # (`_SPEECH_SHARE` in `listener.py`) came out the same whether this sits at
-# 70, 80 or 90: the design does not rest on the number.
+# 70, 80 or 90: the design does not rest on the number. The share reads a
+# word of two characters its own way (`_SHORT_WORD` in `listener.py`).
 ECHO_WORD_MATCH = 80
 
 
