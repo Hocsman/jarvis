@@ -80,7 +80,8 @@ ROWS = (
     "gpu_bar: document.getElementById('gpu-bar').style.width,"
     "vram: document.getElementById('vram-gb').textContent,"
     "vram_bar: document.getElementById('vram-bar').style.width,"
-    "cpu: document.getElementById('cpu-pct').textContent})"
+    "gpu_title: document.getElementById('gpu-row').title,"
+    "vram_title: document.getElementById('vram-row').title})"
 )
 
 
@@ -96,9 +97,10 @@ def push(reading, until):
 
 
 report = {}
-# The page asks for a first reading once it has wired the bridge; with no
-# card, the CPU row is drawn and the card's rows are left as they were.
-drain(lambda: shown().get("cpu", "").endswith("%"), 5.0)
+# The page asks for a first reading once it has wired the bridge. The rows'
+# tooltips are written by a reading alone (the markup has none), so a
+# tooltip shows that the first reading, with no card, has been drawn.
+drain(lambda: bool(shown().get("gpu_title")), 5.0)
 report["no_card"] = shown()
 
 reading = GpuReading(57, int(11.4 * 2 ** 30), 16 * 2 ** 30)

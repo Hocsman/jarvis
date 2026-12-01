@@ -143,16 +143,17 @@ class _Cards(Protocol):
 class GpuReader:
     """Reads the cards at each stats tick, on the bridge's thread.
 
-    NVML is opened on the first read. A machine where it cannot be opened
-    is not asked again until the app restarts: the driver it lacks does
-    not appear while the app runs. A card that fails to answer gives no
-    reading for that tick, and the next tick asks again.
+    NVML is opened on the first read. A machine where it cannot be loaded
+    or opened is not asked again until the app restarts: the driver it
+    lacks does not appear while the app runs. Once it is open, listing the
+    cards or reading one that fails gives no reading for that tick, and
+    the next tick asks again.
     """
 
     def __init__(self, open_nvml: Callable[[], _Cards] = Nvml.load) -> None:
         self._open_nvml = open_nvml
         self._cards: Optional[_Cards] = None
-        self._handles: list = []
+        self._handles: Optional[list] = None
         self._unavailable = False
         self._failing = False
 
@@ -161,22 +162,22 @@ class GpuReader:
             return None
         if self._cards is None:
             try:
-                cards = self._open_nvml()
-                self._handles = cards.handles()
+                self._cards = self._open_nvml()
             except Exception as exc:
                 self._unavailable = True
-                debug_log(f"dashboard GPU: no NVIDIA card to read ({exc}); the rows stay empty", "desktop")
+                debug_log(f"dashboard GPU: NVIDIA driver not found or not opened ({exc}); the rows stay empty", "desktop")
                 return None
-            self._cards = cards
-            debug_log(f"dashboard GPU: reading {len(self._handles)} NVIDIA card(s) through NVML", "desktop")
         try:
+            if self._handles is None:
+                self._handles = self._cards.handles()
+                debug_log(f"dashboard GPU: reading {len(self._handles)} NVIDIA card(s) through NVML", "desktop")
             reading = combine([self._cards.read(handle) for handle in self._handles])
         except Exception as exc:
             if not self._failing:
-                debug_log(f"dashboard GPU: the card did not answer ({exc})", "desktop")
+                debug_log(f"dashboard GPU: no answer from the cards ({exc}); asking again next tick", "desktop")
             self._failing = True
             return None
         if self._failing:
-            debug_log("dashboard GPU: the card answers again", "desktop")
+            debug_log("dashboard GPU: the cards answer again", "desktop")
             self._failing = False
         return reading

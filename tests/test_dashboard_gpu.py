@@ -27,8 +27,11 @@ class _Cards:
     def __init__(self, readings):
         self.readings = list(readings)
         self.failing = False
+        self.listing_fails = False
 
     def handles(self):
+        if self.listing_fails:
+            raise NvmlError("NVML error 15")
         return list(range(len(self.readings)))
 
     def read(self, handle):
@@ -67,6 +70,39 @@ class TestTheReader:
 
         assert [reader.read() for _ in range(3)] == [None, None, None]
 
+    def test_a_driver_that_could_not_be_opened_is_not_asked_again(self) -> None:
+        """The driver it lacks does not appear while the app runs, so a
+        library that later would open is still not read until a restart."""
+        card = GpuReading(57, 11 * GiB, 16 * GiB)
+        opened = []
+
+        def opens_the_second_time():
+            opened.append(True)
+            if len(opened) == 1:
+                raise NvmlError("no NVIDIA driver library")
+            return _Cards([card])
+
+        reader = GpuReader(open_nvml=opens_the_second_time)
+
+        assert [reader.read() for _ in range(3)] == [None, None, None]
+
+    def test_a_driver_with_no_card_gives_no_reading(self) -> None:
+        reader = GpuReader(open_nvml=lambda: _Cards([]))
+
+        assert [reader.read() for _ in range(2)] == [None, None]
+
+    def test_cards_that_could_not_be_listed_are_listed_again_at_the_next_tick(self) -> None:
+        card = GpuReading(30, 4 * GiB, 16 * GiB)
+        cards = _Cards([card])
+        reader = GpuReader(open_nvml=lambda: cards)
+
+        cards.listing_fails = True
+        missed = reader.read()
+        cards.listing_fails = False
+
+        assert missed is None
+        assert reader.read() == card
+
     def test_a_card_that_does_not_answer_gives_no_reading_until_it_answers_again(self) -> None:
         card = GpuReading(30, 4 * GiB, 16 * GiB)
         cards = _Cards([card])
@@ -93,7 +129,50 @@ class _DriverBefore510:
         return 0
 
 
+# ``nvmlMemory_v2`` in nvml.h: NVML_STRUCT_VERSION(Memory, 2), the size of
+# nvmlMemory_v2_t (40 bytes) with the version in the top byte. The driver
+# refuses a structure that carries another.
+_NVML_MEMORY_V2 = 0x02000028
+
+
+class _Driver510:
+    """A driver library from 510 on, with the second memory call. Its
+    ``used`` leaves out what the driver reserves; a structure that does not
+    carry nvml.h's version is refused, as the driver refuses it."""
+
+    reserved = GiB // 4
+
+    def nvmlDeviceGetCount_v2(self, count):
+        count._obj.value = 2
+        return 0
+
+    def nvmlDeviceGetHandleByIndex_v2(self, index, handle):
+        handle._obj.value = 0x100 + index.value
+        return 0
+
+    def nvmlDeviceGetUtilizationRates(self, handle, utilization):
+        utilization._obj.gpu = 65
+        return 0
+
+    def nvmlDeviceGetMemoryInfo_v2(self, handle, memory):
+        if memory._obj.version != _NVML_MEMORY_V2:
+            return 25  # NVML_ERROR_ARGUMENT_VERSION_MISMATCH
+        memory._obj.total = 16 * GiB
+        memory._obj.reserved = self.reserved
+        memory._obj.used = 3 * GiB
+        memory._obj.free = 16 * GiB - self.reserved - 3 * GiB
+        return 0
+
+
 class TestTheDriversOwnLibrary:
+
+    def test_a_driver_from_510_on_gives_the_memory_in_use_without_what_it_reserves(self) -> None:
+        reading = Nvml(_Driver510()).read(handle=None)
+
+        assert reading == GpuReading(65, 3 * GiB, 16 * GiB)
+
+    def test_each_card_the_driver_sees_is_listed(self) -> None:
+        assert len(Nvml(_Driver510()).handles()) == 2
 
     def test_a_driver_with_only_the_first_memory_call_is_still_read(self) -> None:
         assert Nvml(_DriverBefore510()).read(handle=None) == GpuReading(40, 2 * GiB, 8 * GiB)
@@ -131,7 +210,8 @@ class TestARealCard:
 
         assert reading is not None
         assert 0 <= reading.util <= 100
-        assert 0 < reading.mem_used <= reading.mem_total
+        # An idle card with no display can have nothing in use.
+        assert 0 <= reading.mem_used <= reading.mem_total
         # A card has at least a gigabyte and less than a terabyte: a
         # structure read with the wrong layout gives neither.
         assert GiB <= reading.mem_total < 1024 * GiB

@@ -41,10 +41,18 @@ class TestTheCardsRows:
     def test_with_no_card_the_rows_claim_nothing(self, report):
         rows = report["no_card"]
 
-        assert rows["cpu"].endswith("%"), "the first reading should have been drawn"
+        assert rows["gpu_title"], "the first reading should have been drawn"
         assert not re.search(r"\d", rows["gpu"])
         assert not re.search(r"\d", rows["vram"])
         assert _empty(rows["gpu_bar"]) and _empty(rows["vram_bar"])
+
+    def test_with_no_card_the_tooltips_say_no_card_can_be_read(self, report):
+        """The same words on both rows, and other words once a card is read."""
+        no_card, with_a_card = report["no_card"], report["with_a_card"]
+
+        assert no_card["gpu_title"] and no_card["gpu_title"] == no_card["vram_title"]
+        assert with_a_card["gpu_title"] != no_card["gpu_title"]
+        assert with_a_card["vram_title"] != no_card["vram_title"]
 
     def test_the_cards_load_is_drawn(self, report):
         pushed, rows = report["pushed"], report["with_a_card"]
@@ -60,6 +68,4 @@ class TestTheCardsRows:
         assert rows["vram_bar"] == f"{round(100 * pushed['used'] / pushed['total'])}%"
 
     def test_a_card_that_is_gone_puts_the_rows_back_as_they_were(self, report):
-        assert {key: report["card_gone"][key] for key in ("gpu", "gpu_bar", "vram", "vram_bar")} == {
-            key: report["no_card"][key] for key in ("gpu", "gpu_bar", "vram", "vram_bar")
-        }
+        assert report["card_gone"] == report["no_card"]
