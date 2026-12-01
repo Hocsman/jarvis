@@ -117,6 +117,18 @@ The central controller that manages:
 
 **Settings.** The gear in the page's top bar opens the settings window, the same one as the tray's `⚙️ Settings`, with the same offer to restart once it is saved. The page calls the bridge's `openSettings`, and once that call has returned the bridge calls the tray's `show_settings`, which it was handed when the window was built: the settings window runs modally, so it does not open inside the page's call. A bridge built without it does nothing.
 
+**System stats.** The stats card shows what the bridge reads every 2 seconds, and again when the card's ⟳ is clicked: the processor and memory load and the disk used (`psutil`), and the graphics card. The reading runs on the bridge's timer, on the window's (GUI) thread. The graphics card is read through NVML, the monitoring library the NVIDIA driver installs beside itself (`dashboard/gpu.py`), called through `ctypes`: no package of its own, and nothing leaves the machine. On Windows the library is loaded by its full path in the driver's folders (`System32`, then `NVIDIA Corporation\NVSMI`) and never searched for by name, since a copy planted on the way would be loaded into the app. On Linux it is loaded by the name the driver installs it under (`libnvidia-ml.so.1`); elsewhere there is none. Two rows show the card:
+- **Carte graphique**: the load of the busiest card, which is the share of NVML's last sample period in which a kernel ran. Its tooltip says it is the busiest card's load.
+- **Mémoire vidéo**: the video memory in use and the total across every card, in gibibytes written `Go`, with the share in use as the bar and in its tooltip. In use leaves out what the driver reserves, as `nvidia-smi` and the Windows Task Manager count it; a driver older than 510 cannot tell them apart and counts it in.
+
+With no card to read, the bridge sends `gpu: null` and both rows show placeholders that claim nothing (`--%`, `-- Go`, empty bars), never a 0, and their tooltip says that no NVIDIA card can be read. There is no card to read:
+- on a machine where the driver's library cannot be loaded or opened (no NVIDIA driver: another vendor's card, macOS). It is not asked again until the app restarts, since the driver it lacks does not appear while the app runs;
+- when the driver sees no card;
+- for a tick in which the driver fails to list the cards or a card fails to answer. The next tick asks again;
+- when the cards report no memory, since a share of nothing would be made up.
+
+A failure there never holds back the other stats.
+
 **Weather.** There is weather to fetch when location is on and a city is known: `weather_city`, or, when that is empty, the city the location lookup finds (see `location.spec.md`). That lookup may reach the network, so the bridge runs it when it is built and again only when a setting it depends on has changed: location on or off, the IP address, auto-detection, the CGNAT resolution or the cache time.
 
 The bridge reads the settings when it is built and again each time they are saved. The tray calls the window's `reload_settings` in two cases:

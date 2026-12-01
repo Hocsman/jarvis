@@ -9,7 +9,8 @@ which ``weatherAvailableChanged`` announces) and listens to signals
 marshalling trivial.
 
 The bridge owns three timers:
-- a system-stats timer (psutil) that pushes CPU / RAM / disk,
+- a system-stats timer that pushes CPU / RAM / disk (psutil) and the
+  graphics card's load and video memory (NVML, ``gpu.py``),
 - a JarvisState poll that maps the shared cross-process voice state to
   an orb accent colour + status label, and
 - a weather timer, running only while there is weather to fetch.
@@ -28,6 +29,7 @@ from typing import Any, Callable, NamedTuple, Optional
 
 from PyQt6.QtCore import QObject, QTimer, pyqtProperty, pyqtSignal, pyqtSlot
 
+from desktop_app.dashboard.gpu import GpuReader, GpuReading
 from jarvis.debug import debug_log
 from jarvis.state import get_jarvis_state
 from jarvis.utils.weather_now import fetch_weather_summary
@@ -164,7 +166,7 @@ class _WeatherRelay(QObject):
 
 class DashboardBridge(QObject):
     # Python -> JS
-    statsUpdated = pyqtSignal(str)     # JSON: {cpu, ram, disk_used, disk_total, disk_pct}
+    statsUpdated = pyqtSignal(str)     # JSON: {cpu, ram, disk_used, disk_total, disk_pct, gpu}; gpu null for no card
     stateChanged = pyqtSignal(str)     # JSON: {accent:[r,g,b], status:"…"}
     weatherUpdated = pyqtSignal(str)   # JSON: {temp, loc, desc, icon, hum, wind, feels}; {} for none
     weatherAvailableChanged = pyqtSignal(bool)  # weatherAvailable's notify signal
@@ -181,10 +183,12 @@ class DashboardBridge(QObject):
         open_settings: Optional[Callable[[], None]] = None,
         cfg: Optional[Any] = None,
         parent: Optional[QObject] = None,
+        gpu_reader: Optional[Callable[[], Optional[GpuReading]]] = None,
     ) -> None:
         super().__init__(parent)
         self._submit_fn = submit_fn
         self._open_settings = open_settings
+        self._read_gpu = gpu_reader if gpu_reader is not None else GpuReader().read
         self._last_state: Optional[str] = None
         self._chat_pending: bool = False
 
@@ -459,10 +463,30 @@ class DashboardBridge(QObject):
                 "disk_used": round(du.used / 1e9),
                 "disk_total": round(du.total / 1e9),
                 "disk_pct": round(du.percent),
+                "gpu": self._gpu_stats(),
             }
             self.statsUpdated.emit(json.dumps(payload))
         except Exception as exc:
             debug_log(f"dashboard stats failed: {exc}", "desktop")
+
+    def _gpu_stats(self) -> Optional[dict]:
+        """The graphics card's part of a stats reading, or None when there
+        is no card to read: the page then shows its placeholders. A card
+        with no memory is no reading, since a share of nothing would be
+        made up. Never raises, so the other stats are always pushed."""
+        try:
+            reading = self._read_gpu()
+        except Exception as exc:
+            debug_log(f"dashboard GPU reading failed: {exc}", "desktop")
+            return None
+        if reading is None or reading.mem_total <= 0:
+            return None
+        return {
+            "util": round(reading.util),
+            "vram_used_gb": round(reading.mem_used / 2 ** 30, 1),
+            "vram_total_gb": round(reading.mem_total / 2 ** 30, 1),
+            "vram_pct": round(100 * reading.mem_used / reading.mem_total),
+        }
 
     def _current_jarvis_state(self) -> str:
         try:
