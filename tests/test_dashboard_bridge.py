@@ -136,6 +136,79 @@ class TestStats:
         for k in ("cpu", "ram", "disk_used", "disk_total", "disk_pct"):
             assert k in o
             assert isinstance(o[k], (int, float))
+        assert "gpu" in o
+
+
+def _stats_with_gpu(gpu_reader) -> dict:
+    """The last stats reading a bridge reading the cards with
+    ``gpu_reader`` pushed to the page."""
+    from desktop_app.dashboard.bridge import DashboardBridge
+
+    b = DashboardBridge(gpu_reader=gpu_reader)
+    stats = []
+    b.statsUpdated.connect(stats.append)
+    b.refreshStats()
+    assert stats, "a reading should come"
+    return json.loads(stats[-1])
+
+
+class TestTheGraphicsCard:
+    """The stats card shows the graphics card's load and its video memory
+    (``desktop_app.spec.md``, "Dashboard", "System stats")."""
+
+    @pytest.mark.unit
+    def test_the_cards_load_and_video_memory_reach_the_page(self, _qapp) -> None:
+        from desktop_app.dashboard.gpu import GpuReading
+
+        card = GpuReading(57, 11 * 2 ** 30, 16 * 2 ** 30)
+
+        gpu = _stats_with_gpu(lambda: card)["gpu"]
+
+        assert gpu["util"] == card.util
+        assert gpu["vram_used_gb"] == round(card.mem_used / 2 ** 30, 1)
+        assert gpu["vram_total_gb"] == round(card.mem_total / 2 ** 30, 1)
+        assert gpu["vram_pct"] == round(100 * card.mem_used / card.mem_total)
+
+    @pytest.mark.unit
+    def test_with_no_card_to_read_the_page_is_told_there_is_none(self, _qapp) -> None:
+        stats = _stats_with_gpu(lambda: None)
+
+        assert stats["gpu"] is None
+        assert isinstance(stats["cpu"], (int, float))
+
+    @pytest.mark.unit
+    def test_a_card_reader_that_fails_leaves_the_other_stats(self, _qapp) -> None:
+        def broken():
+            raise RuntimeError("the driver went away")
+
+        stats = _stats_with_gpu(broken)
+
+        assert stats["gpu"] is None
+        assert isinstance(stats["cpu"], (int, float))
+        assert isinstance(stats["ram"], (int, float))
+
+    @pytest.mark.unit
+    def test_a_card_with_no_memory_is_no_reading(self, _qapp) -> None:
+        """A share of nothing would be made up."""
+        from desktop_app.dashboard.gpu import GpuReading
+
+        assert _stats_with_gpu(lambda: GpuReading(20, 0, 0))["gpu"] is None
+
+    @pytest.mark.unit
+    def test_before_any_reading_the_card_shows_no_figure(self) -> None:
+        texts = _page_texts()
+
+        assert {field: texts[field] for field in ("gpu-pct", "vram-gb") if re.search(r"\d", texts[field])} == {}
+
+    @pytest.mark.unit
+    def test_before_any_reading_the_cards_bars_are_empty(self) -> None:
+        widths = {
+            attrs["id"]: attrs.get("style", "")
+            for _tag, attrs in _page_elements() if attrs.get("id") in ("gpu-bar", "vram-bar")
+        }
+
+        assert set(widths) == {"gpu-bar", "vram-bar"}
+        assert all(re.fullmatch(r"\s*width\s*:\s*0%?\s*;?\s*", style) for style in widths.values()), widths
 
 
 # Note: DashboardWindow.process_ipc_line is a thin parser that delegates

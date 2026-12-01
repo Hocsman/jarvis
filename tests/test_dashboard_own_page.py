@@ -18,13 +18,11 @@ page's own setting.
 
 from __future__ import annotations
 
-import json
-import os
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
+
+from dashboard_child_runner import run_dashboard_child
 
 pytest.importorskip("PyQt6.QtWebEngineWidgets")
 
@@ -42,33 +40,7 @@ OWN = ("own index", "own index with a fragment", "own index with a query", "abou
 
 @pytest.fixture(scope="module")
 def report(tmp_path_factory):
-    home = tmp_path_factory.mktemp("dashboard-page")
-    env = {
-        **os.environ,
-        "QT_QPA_PLATFORM": "offscreen",
-        # Offscreen GPU contexts are lost at random; the page needs no GPU.
-        "QTWEBENGINE_CHROMIUM_FLAGS": "--disable-gpu",
-        # The Linux runners refuse the user namespaces Chromium's sandbox
-        # needs; the child loads only files it wrote and the dashboard's own.
-        "QTWEBENGINE_DISABLE_SANDBOX": "1",
-        # The assistant's state file lives in the temp directory, and a new
-        # state manager writes to it: the child's must not reach the live one.
-        "TMP": str(home), "TEMP": str(home), "TMPDIR": str(home),
-        "XDG_CONFIG_HOME": str(home / "config"),
-        "JARVIS_CONFIG_PATH": str(home / "config" / "config.json"),
-        "PYTHONIOENCODING": "utf-8",
-        "PYTHONDONTWRITEBYTECODE": "1",
-    }
-    child = subprocess.run(
-        [sys.executable, str(CHILD)],
-        cwd=home, env=env, capture_output=True, text=True, encoding="utf-8", timeout=180,
-    )
-    lines = [line for line in child.stdout.splitlines() if line.startswith("REPORT:")]
-    assert child.returncode == 0 and lines, (
-        f"the child ended with {child.returncode}\n"
-        f"--- stdout ---\n{child.stdout[-3000:]}\n--- stderr ---\n{child.stderr[-3000:]}"
-    )
-    return json.loads(lines[-1].removeprefix("REPORT:"))
+    return run_dashboard_child(CHILD, tmp_path_factory.mktemp("dashboard-page"))
 
 
 class TestItsOwnPage:

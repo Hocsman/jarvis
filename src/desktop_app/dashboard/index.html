@@ -319,6 +319,14 @@
         <div class="stat-label">Mémoire <b id="ram-pct">44%</b></div>
         <div class="bar"><i id="ram-bar" style="width:44%"></i></div>
       </div>
+      <div class="stat-row" id="gpu-row">
+        <div class="stat-label">Carte graphique <b id="gpu-pct">--%</b></div>
+        <div class="bar"><i id="gpu-bar" style="width:0%"></i></div>
+      </div>
+      <div class="stat-row" id="vram-row">
+        <div class="stat-label">Mémoire vidéo <b id="vram-gb">-- Go</b></div>
+        <div class="bar"><i id="vram-bar" style="width:0%"></i></div>
+      </div>
       <div class="tri">
         <div class="cell"><div class="k">CPU</div><div class="v" id="cpu-v">8%</div></div>
         <div class="cell"><div class="k">MÉMOIRE</div><div class="v" id="ram-v">44%</div></div>
@@ -566,6 +574,31 @@
   document.getElementById("focus-chat").onclick = () => input.focus();
   document.getElementById("clear-transcript").onclick = clearTranscript;
 
+  // ── Graphics card ──────────────────────────────────────────────
+  // A reading carries the busiest card's load and the video memory of
+  // all of them; with no card to read (no NVIDIA driver, or a card that
+  // did not answer) the bridge sends gpu: null and both rows go back to
+  // the markup's placeholders, which claim nothing.
+  const gpuPct = document.getElementById("gpu-pct"), gpuBar = document.getElementById("gpu-bar");
+  const vramGb = document.getElementById("vram-gb"), vramBar = document.getElementById("vram-bar");
+  const gpuRow = document.getElementById("gpu-row"), vramRow = document.getElementById("vram-row");
+  const gpuPlaceholders = [gpuPct.textContent, vramGb.textContent];
+  const frGb = n => n.toFixed(1).replace(".", ",");
+  function drawGpu(g) {
+    if (!g) {
+      [gpuPct.textContent, vramGb.textContent] = gpuPlaceholders;
+      gpuBar.style.width = vramBar.style.width = "0%";
+      gpuRow.title = vramRow.title = "Aucune carte graphique NVIDIA lisible";
+      return;
+    }
+    gpuPct.textContent = g.util + "%";
+    gpuBar.style.width = g.util + "%";
+    vramGb.textContent = frGb(g.vram_used_gb) + " / " + frGb(g.vram_total_gb) + " Go";
+    vramBar.style.width = g.vram_pct + "%";
+    gpuRow.title = "Charge de la carte la plus sollicitée";
+    vramRow.title = "Mémoire vidéo occupée : " + g.vram_pct + "%";
+  }
+
   // ── Weather ────────────────────────────────────────────────────
   // The markup's placeholders claim nothing. The card and the chip go
   // back to them before each reading is drawn, so a field it lacks never
@@ -625,6 +658,7 @@
         document.getElementById("ram-bar").style.width = o.ram + "%";
         document.getElementById("ram-v").textContent = o.ram + "%";
         document.getElementById("disk-v").textContent = o.disk_used + " GB";
+        drawGpu(o.gpu);
       } catch(e){}
     });
     jarvis.weatherUpdated.connect(drawWeather);
