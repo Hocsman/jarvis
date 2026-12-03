@@ -42,6 +42,8 @@ class _Clock:
         self._now += 1.0
         return self._now
 
+    monotonic = time
+
     def sleep(self, _seconds):
         pass
 
