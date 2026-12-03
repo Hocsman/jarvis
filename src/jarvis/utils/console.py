@@ -1,4 +1,5 @@
-"""UTF-8 on the standard streams, for the Windows console.
+"""UTF-8 on the standard streams, for the Windows console, and the name of
+the secret her control lines on it start with.
 
 Emoji are part of this project's command line output, and the Windows
 console defaults to a code page that cannot carry them. Both entry points,
@@ -11,6 +12,12 @@ from __future__ import annotations
 
 import sys
 from typing import Any
+
+# The environment variable in which the desktop app names, for each launch,
+# the secret every control line of hers on the console starts with (see
+# ``jarvis.daemon.CONSOLE_TOKEN``). Here, away from the daemon, so the
+# desktop app can name it without loading her.
+CONSOLE_TOKEN_ENV = "JARVIS_CONSOLE_TOKEN"
 
 
 def force_utf8_stream(stream: Any) -> None:

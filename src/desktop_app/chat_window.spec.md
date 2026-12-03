@@ -121,6 +121,13 @@ available. The daemon emits newline-delimited JSON events prefixed with
 `__CHAT__:` to stdout. The desktop app intercepts these lines (alongside the
 existing `__DIARY__:` lines) and forwards them to the chat window.
 
+Each of these lines starts with the launch's secret, before the prefix. Anything
+she runs can have her print on her console, a tool's error or a page it read
+among them, so the desktop app follows only a line that starts with the secret
+it named for this launch, and takes the secret off before any window parses
+it; a line without it is console text, never an event, however it is shaped.
+See "Subprocess Mode" in `desktop_app.spec.md`.
+
 Event shapes (mirrors the diary IPC):
 
 ```json
@@ -196,8 +203,9 @@ __CHAT_DECISION__:{"request_id":"cf_123","approved":true}
 ```
 
 Chat IPC lines are routed to the chat window and never reach the general log
-viewer, in subprocess mode (the log reader withholds them) and in bundled
-mode alike (the in-process stdout capture drops them). The `complete` event
+viewer, in subprocess mode (the log reader withholds them, with the launch's
+secret or without) and in bundled mode alike (the in-process stdout capture
+drops them). The `complete` event
 carries the whole assistant reply, which can echo back whatever the user
 typed, and the log window is outside the redaction invariant the chat path
 maintains. Diary IPC still reaches the log viewer, which is what it is for.
