@@ -165,6 +165,10 @@ def _daemon_subprocess_env() -> dict:
 _CHECKOUT_ROOT = Path(__file__).resolve().parent.parent.parent
 # How often the tray reads the checkout's commit while the daemon runs.
 NEW_CODE_CHECK_SECONDS = 30
+# How long a daemon is given to end once she is stopping, before she is
+# ended: longer than SHUTDOWN_DIARY_TIMEOUT_SEC (45 s) in daemon.py, the
+# final diary pass's budget, so the pass can finish.
+DAEMON_SHUTDOWN_WAIT_SECONDS = 60
 
 
 def _git(*args: str) -> Optional[subprocess.CompletedProcess]:
@@ -1803,9 +1807,10 @@ class JarvisSystemTray:
     _relaunch_asked: bool = False
     # The log reader of the running daemon.
     _daemon_reader: Optional[threading.Thread] = None
-    # The daemon process that said it is stopping for new code, set by
-    # its log reader thread.
+    # The daemon process that said it is stopping for new code, and when
+    # the tray read it (time.monotonic()), set by its log reader thread.
     _new_code_stop_said_by: Optional[object] = None
+    _new_code_stop_said_at: float = 0.0
 
     def __init__(
         self,
@@ -2012,8 +2017,8 @@ class JarvisSystemTray:
                 else:
                     self.daemon_process.terminate()
                 try:
-                    # Use longer timeout to allow diary update to complete
-                    self.daemon_process.wait(timeout=60)
+                    # Long enough for the diary pass to complete
+                    self.daemon_process.wait(timeout=DAEMON_SHUTDOWN_WAIT_SECONDS)
                 except subprocess.TimeoutExpired:
                     self.daemon_process.kill()
                     self.daemon_process.wait()
@@ -3201,6 +3206,8 @@ class JarvisSystemTray:
                 # Contained rather than equal: another thread's print can
                 # land on the same line.
                 if STOPPING_FOR_NEW_CODE in line:
+                    # The time first: whoever sees the process sees its time.
+                    self._new_code_stop_said_at = time.monotonic()
                     self._new_code_stop_said_by = process
                 if not line:
                     # EOF - process has ended
@@ -3262,9 +3269,7 @@ class JarvisSystemTray:
             debug_log("stop refused: a stop is already in progress", "desktop")
             return
 
-        # Timeout must be longer than SHUTDOWN_DIARY_TIMEOUT_SEC (45s) in daemon.py,
-        # the final diary pass's budget, to let it complete before force-killing
-        shutdown_wait_timeout_sec = 60
+        shutdown_wait_timeout_sec = DAEMON_SHUTDOWN_WAIT_SECONDS
         diary_dialog = None
 
         debug_log(
@@ -3590,6 +3595,30 @@ class JarvisSystemTray:
             reader.join(timeout=2.0)
         return self._new_code_stop_said_by is ended
 
+    def _end_overdue_new_code_stop(self) -> None:
+        """End the daemon when she said she is stopping for new code and
+        still runs past the time a stop has to end. A teardown that hangs
+        would otherwise leave her deaf, with no word of it, at a moment
+        chosen because no one was there. Once ended, she is started again
+        as if she had ended herself."""
+        process = self.daemon_process
+        if (not self._new_code_stop_asked or process is None
+                or self._new_code_stop_said_by is not process
+                or process.poll() is not None):
+            return
+        if time.monotonic() - self._new_code_stop_said_at < DAEMON_SHUTDOWN_WAIT_SECONDS:
+            return
+        self.log_signals.new_log.emit(
+            f"⚠️ Jarvis did not end within {DAEMON_SHUTDOWN_WAIT_SECONDS} s of "
+            "stopping for the new code: ending her\n"
+        )
+        debug_log("🔄 daemon still running past its stop for new code: ending it", "desktop")
+        try:
+            process.kill()
+            process.wait(timeout=5)
+        except Exception as exc:
+            debug_log(f"could not end the daemon: {exc}", "desktop")
+
     def _start_again_on_new_code(self) -> None:
         """Start the daemon again after she stopped herself for new code."""
         self.is_listening = False
@@ -3630,6 +3659,7 @@ class JarvisSystemTray:
                 )
                 debug_log("daemon thread ended unexpectedly", "desktop")
         elif self.daemon_process:
+            self._end_overdue_new_code_stop()
             # Check if process is still alive
             poll = self.daemon_process.poll()
             if poll is not None:

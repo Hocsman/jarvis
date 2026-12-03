@@ -16,6 +16,7 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 
 import pytest
 
@@ -414,6 +415,56 @@ class TestStartingHerAgain:
         assert not tray.is_listening
         assert _unexpected(tray)
         assert not _restarted(tray)
+
+    def _announces(self, tray, daemon):
+        """She says she is stopping and the tray has read it; her process
+        has not ended."""
+        daemon.says(_stopping_line())
+        deadline = time.monotonic() + 5
+        while not any(_stopping_line() in line for line in tray.logs):
+            assert time.monotonic() < deadline, "the tray never read her announcement"
+            tray.app.processEvents()
+            time.sleep(0.01)
+
+    def test_once_she_announced_she_has_the_time_a_stop_has_to_end(self, tray, checkout, launched):
+        daemon = self._asked(tray, checkout)
+        self._announces(tray, daemon)
+
+        tray.check_daemon_status()
+
+        assert daemon.poll() is None
+        assert len(launched) == 1
+        assert tray.is_listening
+
+    def test_one_that_announced_and_does_not_end_in_that_time_is_ended_and_started_again(
+            self, tray, checkout, launched, monkeypatch):
+        import desktop_app.app as app_mod
+
+        monkeypatch.setattr(app_mod, "DAEMON_SHUTDOWN_WAIT_SECONDS", 0)
+        daemon = self._asked(tray, checkout)
+        self._announces(tray, daemon)
+
+        tray.check_daemon_status()
+
+        assert daemon.poll() is not None
+        assert len(launched) == 2
+        assert tray.daemon_process is launched[1]
+        assert tray.is_listening
+        assert _restarted(tray)
+        assert not _unexpected(tray)
+        assert any(line.startswith("⚠️") and "new code" in line for line in tray.logs)
+
+    def test_one_asked_that_has_not_announced_is_never_ended(self, tray, checkout, launched, monkeypatch):
+        import desktop_app.app as app_mod
+
+        monkeypatch.setattr(app_mod, "DAEMON_SHUTDOWN_WAIT_SECONDS", 0)
+        daemon = self._asked(tray, checkout)
+
+        tray.check_daemon_status()
+
+        assert daemon.poll() is None
+        assert len(launched) == 1
+        assert tray.is_listening
 
     def test_without_the_request_her_saying_it_restarts_nothing(self, tray, checkout, launched):
         daemon = _running(tray)
