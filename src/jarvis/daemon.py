@@ -18,6 +18,13 @@ os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
 os.environ.setdefault('MKL_NUM_THREADS', '1')
 os.environ.setdefault('OMP_NUM_THREADS', '1')
 
+# The secret the desktop app names for this launch. Every control line she
+# prints on her console starts with it (see CHAT_IPC_PREFIX). Taken out of
+# the environment before anything else runs, so no process she starts
+# inherits it. Empty when no desktop app named one.
+CONSOLE_TOKEN_ENV = "JARVIS_CONSOLE_TOKEN"
+CONSOLE_TOKEN = os.environ.pop(CONSOLE_TOKEN_ENV, "")
+
 from .utils.console import force_utf8_console
 
 force_utf8_console()
@@ -108,6 +115,10 @@ _chat_cancel_event: Optional[threading.Event] = None
 # Chat IPC protocol prefixes - desktop app intercepts lines starting with these.
 # __CHAT__:        daemon -> desktop (event stream, mirrors DIARY_IPC_PREFIX)
 # __CHAT_QUERY__:  desktop -> daemon (query submission, read from stdin)
+# Every daemon -> desktop line (chat and diary events, STOPPING_FOR_NEW_CODE)
+# is printed after CONSOLE_TOKEN. Anything she runs can print on her console,
+# a tool's error or a page it read; a line without the launch's secret is
+# console text, never one of these.
 CHAT_IPC_PREFIX = "__CHAT__:"
 CHAT_QUERY_IPC_PREFIX = "__CHAT_QUERY__:"
 # __CHAT_DECISION__: desktop -> daemon. The one line on this bus that
@@ -288,14 +299,14 @@ def _emit_ipc_event(prefix: str, event_type: str, data, debug_tag: str) -> None:
     """Emit a JSON IPC event line to stdout for the desktop app (subprocess mode).
 
     Shared by the diary and chat event emitters. Builds ``{"type", "data"}``,
-    prints ``{prefix}{json}`` with flush, skips debug logging for ``token``
-    events to avoid spam, and swallows+logs emit errors so a bad payload never
-    crashes the worker.
+    prints ``{CONSOLE_TOKEN}{prefix}{json}`` with flush, skips debug logging
+    for ``token`` events to avoid spam, and swallows+logs emit errors so a bad
+    payload never crashes the worker.
     """
     import json
     try:
         event = {"type": event_type, "data": data}
-        line = f"{prefix}{json.dumps(event)}"
+        line = f"{CONSOLE_TOKEN}{prefix}{json.dumps(event)}"
         print(line, flush=True)
         if event_type != "token":  # Don't spam for tokens
             debug_log(f"IPC event emitted: {event_type}", debug_tag)
@@ -677,7 +688,7 @@ def stop_if_idle(now: float) -> bool:
         return False
     if not _STOP_WHEN_IDLE.due(now, in_hand=not _nothing_in_hand(), last_heard=last_heard):
         return False
-    _say(STOPPING_FOR_NEW_CODE)
+    _say(f"{CONSOLE_TOKEN}{STOPPING_FOR_NEW_CODE}")
     debug_log("🔄 stopping for new code: nothing in hand", "jarvis")
     request_stop()
     return True
@@ -1562,6 +1573,11 @@ def main() -> None:
     _apply_latency_retention(db, cfg)
 
     debug_log("daemon started", "jarvis")
+    debug_log(
+        "control lines signed with the desktop app's secret" if CONSOLE_TOKEN
+        else "no desktop app secret: control lines unsigned",
+        "jarvis",
+    )
     print("✓ Daemon started", flush=True)
     print(f"🧠 Using chat model: {cfg.llm_chat_model}", flush=True)
     print(f"🎤 Using whisper model: {cfg.whisper_model}", flush=True)

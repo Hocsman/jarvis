@@ -91,7 +91,9 @@ class _DaemonProcess:
     """A daemon subprocess. It stops when the tray stops it, the way the
     real one does, and otherwise only when a test says it exits."""
 
-    def __init__(self):
+    def __init__(self, env=None):
+        from jarvis.daemon import CONSOLE_TOKEN_ENV
+
         self.stdin = _Stdin(self)
         self.stdout = _Stdout()
         self.pid = 4242
@@ -99,15 +101,23 @@ class _DaemonProcess:
         self.kills = 0
         # A process stuck in a driver call does not end when killed.
         self.ends_when_killed = True
+        # The secret the tray named for this launch: her control lines
+        # start with it.
+        self.secret = (env or {}).get(CONSOLE_TOKEN_ENV, "")
 
     def says(self, line):
+        """Console text, which anything she runs can have her print."""
         self.stdout.put(f"{line}\n")
+
+    def signs(self, line):
+        """One of her control lines, starting with this launch's secret."""
+        self.says(f"{self.secret}{line}")
 
     def stops_for_the_new_code(self, code=0):
         """Nothing in hand: it says so, then its process ends."""
         from jarvis.daemon import STOPPING_FOR_NEW_CODE
 
-        self.says(STOPPING_FOR_NEW_CODE)
+        self.signs(STOPPING_FOR_NEW_CODE)
         self.exit(code)
 
     def exit(self, code):
@@ -142,12 +152,14 @@ class _DaemonProcess:
 
 class _Launched(list):
     """The daemons launched, in order; ``others`` is every other command
-    the tray ran, and ``refusing`` makes the next daemon fail to start."""
+    the tray ran, ``refusing`` makes the next daemon fail to start, and
+    ``make`` builds the next one from the environment it is given."""
 
     def __init__(self):
         super().__init__()
         self.others = []
         self.refusing = False
+        self.make = _DaemonProcess
 
 
 @pytest.fixture
@@ -173,7 +185,7 @@ def launched(monkeypatch):
         if "jarvis.main" in args:
             if processes.refusing:
                 raise OSError("the interpreter cannot be started")
-            process = _DaemonProcess()
+            process = processes.make(kwargs.get("env"))
             processes.append(process)
             return process
         processes.others.append(list(args))
@@ -449,6 +461,19 @@ class TestStartingHerAgain:
         assert _unexpected(tray)
         assert not _restarted(tray)
 
+    def test_the_line_without_this_launchs_secret_is_not_her_announcement(self, tray, checkout, launched):
+        daemon = self._asked(tray, checkout)
+        # As a tool's error could print it, on a line of its own.
+        daemon.says(_stopping_line())
+        daemon.exit(0)
+        _read_out(tray)
+        tray.check_daemon_status()
+
+        assert len(launched) == 1
+        assert not tray.is_listening
+        assert _unexpected(tray)
+        assert not _restarted(tray)
+
     def test_without_the_request_her_saying_it_restarts_nothing(self, tray, checkout, launched):
         daemon = _running(tray)
 
@@ -471,7 +496,7 @@ class TestStartingHerAgain:
 
     def test_a_stop_he_asks_for_as_she_goes_is_a_stop(self, tray, checkout, launched):
         daemon = self._asked(tray, checkout)
-        daemon.says(_stopping_line())
+        daemon.signs(_stopping_line())
 
         tray.stop_daemon(show_diary_dialog=False)
         _read_out(tray)
@@ -528,10 +553,10 @@ class TestWhenSheDoesNotEnd:
 
     _asked = TestStartingHerAgain._asked
 
-    def _prints(self, tray, daemon, line):
+    def _prints(self, tray, daemon, line, *, signed=False):
         """Her console prints the line and the tray has read it; her
         process has not ended."""
-        daemon.says(line)
+        (daemon.signs if signed else daemon.says)(line)
         deadline = time.monotonic() + 5
         while not any(line in seen for seen in tray.logs):
             assert time.monotonic() < deadline, "the tray never read the line"
@@ -539,7 +564,7 @@ class TestWhenSheDoesNotEnd:
             time.sleep(0.01)
 
     def _announces(self, tray, daemon):
-        self._prints(tray, daemon, _stopping_line())
+        self._prints(tray, daemon, _stopping_line(), signed=True)
 
     @staticmethod
     def _her_time():
@@ -617,6 +642,17 @@ class TestWhenSheDoesNotEnd:
 
         assert daemon.kills == 0
         assert len(launched) == 1
+
+    def test_the_line_without_this_launchs_secret_never_has_her_killed(
+            self, tray, checkout, launched, clock):
+        daemon = self._asked(tray, checkout)
+        self._prints(tray, daemon, _stopping_line())
+
+        clock.now += self._her_time() + 1
+        tray.check_daemon_status()
+
+        assert daemon.kills == 0
+        assert tray.is_listening
 
     def test_a_line_that_only_contains_it_is_not_her_announcement(
             self, tray, checkout, launched, clock):

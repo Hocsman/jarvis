@@ -44,11 +44,15 @@ class _Tee:
 
     Each thread's text reaches the file a whole line at a time, so lines from
     the listener, the speech engine and the reply workers never splice.
+
+    ``console_token`` is the launch's secret, which starts each of her control
+    lines: the console carries it to the desktop app, the file never does.
     """
 
-    def __init__(self, stream, handle=None):
+    def __init__(self, stream, handle=None, console_token: str = ""):
         self._stream = stream
         self._handle = handle
+        self._console_token = console_token
         self._console_lost = stream is None
         self._partial = threading.local()
         self._owed_note: str = ""
@@ -85,6 +89,8 @@ class _Tee:
     def _write_file(self, text: str) -> None:
         """Write ``text`` to the file, then the note owed when the console
         went, once that text ends a line. Called holding ``_FILE_LOCK``."""
+        if self._console_token:
+            text = text.replace(self._console_token, "")
         if text:
             try:
                 try:
@@ -148,6 +154,7 @@ class _Tee:
 def _install_sink() -> None:
     """Wrap both streams: safe to lose, and mirrored into ``JARVIS_DEBUG_FILE``
     when it names a file."""
+    from .daemon import CONSOLE_TOKEN
     from .utils.console import force_utf8_console
     force_utf8_console()
 
@@ -160,9 +167,9 @@ def _install_sink() -> None:
             handle = None
     # No console and no file (``pythonw``): printing already does nothing.
     if sys.stdout is not None or handle is not None:
-        sys.stdout = _Tee(sys.stdout, handle)
+        sys.stdout = _Tee(sys.stdout, handle, console_token=CONSOLE_TOKEN)
     if sys.stderr is not None or handle is not None:
-        sys.stderr = _Tee(sys.stderr, handle)
+        sys.stderr = _Tee(sys.stderr, handle, console_token=CONSOLE_TOKEN)
 
 
 if __name__ == "__main__":

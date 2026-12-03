@@ -28,6 +28,7 @@ warnings.filterwarnings('ignore', message='pkg_resources is deprecated',
 import subprocess
 import signal
 import psutil
+import secrets
 import threading
 import traceback
 import atexit
@@ -1175,6 +1176,8 @@ def acquire_single_instance_lock() -> bool:
 class LogSignals(QObject):
     """Signals for thread-safe log updates."""
     new_log = pyqtSignal(str)
+    # A diary event of hers, read on her console after her launch's secret.
+    diary_event = pyqtSignal(str)
 
 
 class LogViewerWindow(QMainWindow):
@@ -3081,8 +3084,15 @@ class JarvisSystemTray:
                 QTimer.singleShot(3000, self._connect_dictation_history)
             else:
                 # When not bundled, use subprocess as before
+                from jarvis.daemon import CONSOLE_TOKEN_ENV
+
                 python_exe = sys.executable
                 env = _daemon_subprocess_env()
+                # A secret of this launch's own: her control lines start
+                # with it, and nothing else she prints can (see
+                # _read_daemon_logs).
+                console_token = secrets.token_hex(16)
+                env[CONSOLE_TOKEN_ENV] = console_token
 
                 # Use creationflags to prevent console window popup on Windows
                 # CREATE_NEW_PROCESS_GROUP is needed for CTRL_BREAK_EVENT to work
@@ -3137,7 +3147,7 @@ class JarvisSystemTray:
                 # Start log reader thread
                 log_thread = threading.Thread(
                     target=self._read_daemon_logs,
-                    args=(self.daemon_process,),
+                    args=(self.daemon_process, console_token),
                     daemon=True
                 )
                 log_thread.start()
@@ -3196,33 +3206,48 @@ class JarvisSystemTray:
             # Reset face to asleep so it doesn't look ready while daemon is down
             get_jarvis_state().set_state(JarvisState.ASLEEP)
 
-    def _read_daemon_logs(self, process) -> None:
+    def _read_daemon_logs(self, process, console_token: str) -> None:
         """Read logs from daemon subprocess in a background thread.
 
         It reads the process it was started for to its end, even once a
         new one has taken its place.
+
+        A line is one of her control lines (a chat or diary event, her stop
+        for new code) only when it starts with ``console_token``, the secret
+        named for her launch, and it is followed with the secret taken off.
+        Any other line is console text, which anything she runs can have
+        her print (a tool's error, a page it read): it is shown in the log
+        viewer and never followed, whatever it looks like.
         """
         if not process or not process.stdout:
             return
 
-        from jarvis.daemon import CHAT_IPC_PREFIX, STOPPING_FOR_NEW_CODE
+        from jarvis.daemon import CHAT_IPC_PREFIX, DIARY_IPC_PREFIX, STOPPING_FOR_NEW_CODE
 
         try:
             while True:
                 line = process.stdout.readline()
-                # Hers only at the start of a line (another thread's print
-                # can land after it), and only once she was asked: a line
-                # that merely contains it, such as her reply quoting it, is
-                # not her announcement.
-                if line.startswith(STOPPING_FOR_NEW_CODE) and self._new_code_stop_asked:
-                    self._new_code_stop_said = (process, time.monotonic())
                 if not line:
                     # EOF - process has ended
                     debug_log("log reader: EOF reached, daemon stdout closed", "desktop")
                     break
-                # Debug: log IPC events specifically
-                if "__DIARY__:" in line:
-                    debug_log(f"log reader: IPC event read: {line[:80]}...", "desktop")
+                if not (console_token and line.startswith(console_token)):
+                    if any(mark in line for mark in (CHAT_IPC_PREFIX, DIARY_IPC_PREFIX, STOPPING_FOR_NEW_CODE)):
+                        debug_log("log reader: a line shaped like a control line, without her secret: shown, not followed", "desktop")
+                    # Her print can land after another thread's text on
+                    # the same line; the secret is never shown.
+                    if console_token:
+                        line = line.replace(console_token, "")
+                    self.log_signals.new_log.emit(line)
+                    continue
+                line = line[len(console_token):]
+                # Only once she was asked: one printed before the request
+                # is not her answer to it.
+                if line.startswith(STOPPING_FOR_NEW_CODE) and self._new_code_stop_asked:
+                    self._new_code_stop_said = (process, time.monotonic())
+                if line.startswith(DIARY_IPC_PREFIX):
+                    debug_log(f"log reader: diary event read: {line[:80]}...", "desktop")
+                    self.log_signals.diary_event.emit(line)
                 # Route chat events to the main thread via the IPC signal
                 # bridge. The line is parsed and the chat window is created
                 # on the Qt main thread, never here on the log reader thread
@@ -3381,19 +3406,20 @@ class JarvisSystemTray:
                 self._clear_chat_hooks()
             elif self.daemon_process:
                 # For subprocess mode, show diary dialog with IPC-based updates
-                # The existing log reader thread emits signals; we use a queue to collect lines
-                # and process them in the main loop to avoid cross-thread Qt signal issues
-                from desktop_app.diary_dialog import DIARY_IPC_PREFIX
+                # The existing log reader thread emits her diary events, read
+                # after her launch's secret; we use a queue to collect them
+                # and process them in the main loop to avoid cross-thread Qt
+                # signal issues
                 import queue
 
                 log_queue = queue.Queue()
                 ipc_received = False
 
-                # Connect to log signals and put lines into queue for main loop processing
+                # Connect to her diary events and put them into queue for main loop processing
                 def queue_log_line(line: str):
                     log_queue.put(line)
 
-                log_connection = self.log_signals.new_log.connect(queue_log_line)
+                self.log_signals.diary_event.connect(queue_log_line)
 
                 if show_diary_dialog:
                     diary_dialog = DiaryUpdateDialog()
@@ -3455,7 +3481,7 @@ class JarvisSystemTray:
                             line = log_queue.get_nowait()
                             lines_processed += 1
                             # Process IPC events for diary dialog
-                            if diary_dialog and DIARY_IPC_PREFIX in line:
+                            if diary_dialog:
                                 debug_log(f"IPC event found: {line[:80]}", "desktop")
                                 if diary_dialog.process_log_line(line):
                                     ipc_received = True
@@ -3471,9 +3497,8 @@ class JarvisSystemTray:
                         while True:
                             try:
                                 line = log_queue.get_nowait()
-                                if diary_dialog and DIARY_IPC_PREFIX in line:
-                                    if diary_dialog.process_log_line(line):
-                                        ipc_received = True
+                                if diary_dialog and diary_dialog.process_log_line(line):
+                                    ipc_received = True
                             except queue.Empty:
                                 break
                         break
@@ -3499,7 +3524,7 @@ class JarvisSystemTray:
 
                 # Disconnect queue handler
                 try:
-                    self.log_signals.new_log.disconnect(queue_log_line)
+                    self.log_signals.diary_event.disconnect(queue_log_line)
                 except Exception:
                     pass
 
