@@ -18,14 +18,13 @@ os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
 os.environ.setdefault('MKL_NUM_THREADS', '1')
 os.environ.setdefault('OMP_NUM_THREADS', '1')
 
+from .utils.console import CONSOLE_TOKEN_ENV, force_utf8_console
+
 # The secret the desktop app names for this launch. Every control line she
 # prints on her console starts with it (see CHAT_IPC_PREFIX). Taken out of
 # the environment before anything else runs, so no process she starts
 # inherits it. Empty when no desktop app named one.
-CONSOLE_TOKEN_ENV = "JARVIS_CONSOLE_TOKEN"
 CONSOLE_TOKEN = os.environ.pop(CONSOLE_TOKEN_ENV, "")
-
-from .utils.console import force_utf8_console
 
 force_utf8_console()
 

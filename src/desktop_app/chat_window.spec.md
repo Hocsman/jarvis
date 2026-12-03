@@ -203,9 +203,9 @@ __CHAT_DECISION__:{"request_id":"cf_123","approved":true}
 ```
 
 Chat IPC lines are routed to the chat window and never reach the general log
-viewer, in subprocess mode (the log reader withholds them; a line shaped like
-one without the launch's secret is console text and is shown) and in bundled
-mode alike (the in-process stdout capture drops them). The `complete` event
+viewer, in subprocess mode (the log reader withholds them, with the launch's
+secret or without) and in bundled mode alike (the in-process stdout capture
+drops them). The `complete` event
 carries the whole assistant reply, which can echo back whatever the user
 typed, and the log window is outside the redaction invariant the chat path
 maintains. Diary IPC still reaches the log viewer, which is what it is for.

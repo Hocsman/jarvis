@@ -40,10 +40,21 @@ class _Checkout:
     """A git repository laid out as the project is: the code under ``src``."""
 
     def __init__(self, root):
+        from jarvis.utils.console import CONSOLE_TOKEN_ENV
+
         self.root = root
         self._n = 0
         _git(root, "init", "-q")
+        # Her code reads the secret the tray names for each launch.
+        reader = root / "src" / "jarvis" / "utils" / "console.py"
+        reader.parent.mkdir(parents=True, exist_ok=True)
+        reader.write_text(f'CONSOLE_TOKEN_ENV = "{CONSOLE_TOKEN_ENV}"\n', encoding="utf-8")
         self.commit("src/jarvis/core.py")
+
+    def remove(self, path):
+        self._n += 1
+        _git(self.root, "rm", "-q", path)
+        _git(self.root, "commit", "-q", "-m", f"change {self._n}")
 
     def commit(self, path):
         self._n += 1
@@ -92,7 +103,7 @@ class _DaemonProcess:
     real one does, and otherwise only when a test says it exits."""
 
     def __init__(self, env=None):
-        from jarvis.daemon import CONSOLE_TOKEN_ENV
+        from jarvis.utils.console import CONSOLE_TOKEN_ENV
 
         self.stdin = _Stdin(self)
         self.stdout = _Stdout()
@@ -357,6 +368,21 @@ class TestSeeingNewCode:
             marker.unlink()
         tray._check_for_new_code()
         assert daemon.asked_to_stop_when_idle() == 1
+
+    def test_code_that_does_not_read_the_secret_asks_for_a_relaunch_instead(self, tray, checkout, launched):
+        """Her code from before the secret: this tray would follow none of
+        her lines, so her replies would reach no window and her stop no
+        restart."""
+        daemon = _running(tray)
+        checkout.remove("src/jarvis/utils/console.py")
+
+        tray._check_for_new_code()
+        tray._check_for_new_code()
+
+        assert daemon.asked_to_stop_when_idle() == 0
+        (said,) = [text for title, text in _notifications(tray) if "New Code" in title]
+        assert "relaunch" in said.lower()
+        assert tray.is_listening
 
     def test_new_dependencies_ask_for_a_relaunch_instead(self, tray, checkout, launched):
         daemon = _running(tray)
@@ -657,8 +683,8 @@ class TestWhenSheDoesNotEnd:
     def test_a_line_that_only_contains_it_is_not_her_announcement(
             self, tray, checkout, launched, clock):
         daemon = self._asked(tray, checkout)
-        # As her reply would print it, quoting the line.
-        self._prints(tray, daemon, f"  {_stopping_line()}")
+        # A line of hers, after the secret, where it is not at the start.
+        self._prints(tray, daemon, f"  {_stopping_line()}", signed=True)
 
         clock.now += self._her_time() + 1
         tray.check_daemon_status()
