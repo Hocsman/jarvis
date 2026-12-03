@@ -96,6 +96,9 @@ class _DaemonProcess:
         self.stdout = _Stdout()
         self.pid = 4242
         self.returncode = None
+        self.kills = 0
+        # A process stuck in a driver call does not end when killed.
+        self.ends_when_killed = True
 
     def says(self, line):
         self.stdout.put(f"{line}\n")
@@ -119,11 +122,16 @@ class _DaemonProcess:
         self.exit(0)
 
     def kill(self):
-        self.exit(-9)
+        self.kills += 1
+        if self.ends_when_killed:
+            self.exit(-9)
 
-    terminate = kill
+    def terminate(self):
+        self.exit(-15)
 
     def wait(self, timeout=None):
+        if self.returncode is None and timeout is not None:
+            raise subprocess.TimeoutExpired("jarvis.main", timeout)
         return self.returncode
 
     def asked_to_stop_when_idle(self):
@@ -177,6 +185,31 @@ def launched(monkeypatch):
     for process in processes:
         process.exit(0)
         process.stdout.read_to_the_end.wait(timeout=5)
+
+
+class _Clock:
+    """The tray's clock, moved by the test. It starts far from zero, as a
+    machine's monotonic clock does once it has run a while."""
+
+    def __init__(self):
+        self.now = 1_000_000.0
+
+    def time(self):
+        return self.now
+
+    monotonic = time
+
+    def sleep(self, _seconds):
+        pass
+
+
+@pytest.fixture
+def clock(tray, monkeypatch):
+    import desktop_app.app as app_mod
+
+    made = _Clock()
+    monkeypatch.setattr(app_mod, "time", made)
+    return made
 
 
 def _setting(tmp_path, monkeypatch, value):
@@ -416,56 +449,6 @@ class TestStartingHerAgain:
         assert _unexpected(tray)
         assert not _restarted(tray)
 
-    def _announces(self, tray, daemon):
-        """She says she is stopping and the tray has read it; her process
-        has not ended."""
-        daemon.says(_stopping_line())
-        deadline = time.monotonic() + 5
-        while not any(_stopping_line() in line for line in tray.logs):
-            assert time.monotonic() < deadline, "the tray never read her announcement"
-            tray.app.processEvents()
-            time.sleep(0.01)
-
-    def test_once_she_announced_she_has_the_time_a_stop_has_to_end(self, tray, checkout, launched):
-        daemon = self._asked(tray, checkout)
-        self._announces(tray, daemon)
-
-        tray.check_daemon_status()
-
-        assert daemon.poll() is None
-        assert len(launched) == 1
-        assert tray.is_listening
-
-    def test_one_that_announced_and_does_not_end_in_that_time_is_ended_and_started_again(
-            self, tray, checkout, launched, monkeypatch):
-        import desktop_app.app as app_mod
-
-        monkeypatch.setattr(app_mod, "DAEMON_SHUTDOWN_WAIT_SECONDS", 0)
-        daemon = self._asked(tray, checkout)
-        self._announces(tray, daemon)
-
-        tray.check_daemon_status()
-
-        assert daemon.poll() is not None
-        assert len(launched) == 2
-        assert tray.daemon_process is launched[1]
-        assert tray.is_listening
-        assert _restarted(tray)
-        assert not _unexpected(tray)
-        assert any(line.startswith("⚠️") and "new code" in line for line in tray.logs)
-
-    def test_one_asked_that_has_not_announced_is_never_ended(self, tray, checkout, launched, monkeypatch):
-        import desktop_app.app as app_mod
-
-        monkeypatch.setattr(app_mod, "DAEMON_SHUTDOWN_WAIT_SECONDS", 0)
-        daemon = self._asked(tray, checkout)
-
-        tray.check_daemon_status()
-
-        assert daemon.poll() is None
-        assert len(launched) == 1
-        assert tray.is_listening
-
     def test_without_the_request_her_saying_it_restarts_nothing(self, tray, checkout, launched):
         daemon = _running(tray)
 
@@ -537,6 +520,143 @@ class TestStartingHerAgain:
         assert len(launched) == 3
         assert all("relaunch" in said.lower() for said in _restarted(tray))
         assert len(_restarted(tray)) == 2
+
+
+class TestWhenSheDoesNotEnd:
+    """She said she is stopping for the new code and her process goes on:
+    a teardown that hangs would leave her deaf, with no word of it."""
+
+    _asked = TestStartingHerAgain._asked
+
+    def _prints(self, tray, daemon, line):
+        """Her console prints the line and the tray has read it; her
+        process has not ended."""
+        daemon.says(line)
+        deadline = time.monotonic() + 5
+        while not any(line in seen for seen in tray.logs):
+            assert time.monotonic() < deadline, "the tray never read the line"
+            tray.app.processEvents()
+            time.sleep(0.01)
+
+    def _announces(self, tray, daemon):
+        self._prints(tray, daemon, _stopping_line())
+
+    @staticmethod
+    def _her_time():
+        import desktop_app.app as app_mod
+
+        return app_mod.NEW_CODE_STOP_WAIT_SECONDS
+
+    @staticmethod
+    def _warnings(tray, words):
+        return [line for line in tray.logs if line.startswith("⚠️") and words in line]
+
+    def test_once_she_announced_she_has_her_time_to_end(self, tray, checkout, launched, clock):
+        daemon = self._asked(tray, checkout)
+        self._announces(tray, daemon)
+
+        clock.now += self._her_time() - 1
+        tray.check_daemon_status()
+
+        assert daemon.kills == 0
+        assert len(launched) == 1
+        assert tray.is_listening
+
+    def test_still_running_past_her_time_she_is_killed_and_started_again(
+            self, tray, checkout, launched, clock):
+        daemon = self._asked(tray, checkout)
+        self._announces(tray, daemon)
+
+        clock.now += self._her_time() + 1
+        tray.check_daemon_status()
+        tray.check_daemon_status()
+
+        assert daemon.kills == 1
+        assert len(launched) == 2
+        assert tray.daemon_process is launched[1]
+        assert launched[1].kills == 0
+        assert tray.is_listening
+        assert _restarted(tray)
+        assert not _unexpected(tray)
+        assert "crashed" not in tray.chat_window.statuses
+        assert len(self._warnings(tray, "new code")) == 1
+
+    def test_her_time_counts_from_her_announcement_not_from_the_request(
+            self, tray, checkout, launched, clock):
+        daemon = self._asked(tray, checkout)
+        # Long before her moment comes.
+        clock.now += self._her_time() * 2
+        tray.check_daemon_status()
+        self._announces(tray, daemon)
+
+        tray.check_daemon_status()
+
+        assert daemon.kills == 0
+        assert len(launched) == 1
+
+    def test_asked_and_not_yet_announced_she_is_never_killed(self, tray, checkout, launched, clock):
+        daemon = self._asked(tray, checkout)
+
+        clock.now += self._her_time() * 10
+        tray.check_daemon_status()
+
+        assert daemon.kills == 0
+        assert daemon.poll() is None
+        assert tray.is_listening
+
+    def test_the_line_printed_before_she_was_asked_is_not_her_announcement(
+            self, tray, checkout, launched, clock):
+        daemon = _running(tray)
+        self._announces(tray, daemon)
+        checkout.commit("src/jarvis/core.py")
+        tray._check_for_new_code()
+        assert daemon.asked_to_stop_when_idle() == 1
+
+        clock.now += self._her_time() + 1
+        tray.check_daemon_status()
+
+        assert daemon.kills == 0
+        assert len(launched) == 1
+
+    def test_a_line_that_only_contains_it_is_not_her_announcement(
+            self, tray, checkout, launched, clock):
+        daemon = self._asked(tray, checkout)
+        # As her reply would print it, quoting the line.
+        self._prints(tray, daemon, f"  {_stopping_line()}")
+
+        clock.now += self._her_time() + 1
+        tray.check_daemon_status()
+        assert daemon.kills == 0
+
+        daemon.exit(0)
+        _read_out(tray)
+        tray.check_daemon_status()
+        assert len(launched) == 1
+        assert _unexpected(tray)
+
+    def test_one_that_does_not_end_when_killed_is_killed_once_and_said(
+            self, tray, checkout, launched, clock):
+        daemon = self._asked(tray, checkout)
+        daemon.ends_when_killed = False
+        self._announces(tray, daemon)
+
+        clock.now += self._her_time() + 1
+        for _ in range(3):
+            tray.check_daemon_status()
+            clock.now += 2
+
+        assert daemon.kills == 1
+        assert len(self._warnings(tray, "could not be ended")) == 1
+        assert len([title for title, _text in _notifications(tray) if "Not Responding" in title]) == 1
+        assert len(launched) == 1
+
+        # Her process goes at last: she is started again.
+        daemon.exit(-9)
+        _read_out(tray)
+        tray.check_daemon_status()
+        assert len(launched) == 2
+        assert tray.is_listening
+        assert _restarted(tray)
 
 
 def _stopping_line():
