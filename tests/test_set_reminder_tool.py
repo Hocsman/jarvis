@@ -58,7 +58,7 @@ def tool():
 def _ctx(db, redacted="rappelle-moi dans vingt minutes de sortir le plat"):
     return ToolContext(
         db=db, cfg=_Cfg(), system_prompt="", original_prompt="",
-        redacted_text=redacted, max_retries=1, user_print=lambda _m: None,
+        redacted_text=redacted, user_print=lambda _m: None,
     )
 
 
@@ -234,7 +234,7 @@ def test_with_no_model_it_says_so_rather_than_inventing(db, tool):
 
     ctx = ToolContext(
         db=db, cfg=_Bare(), system_prompt="", original_prompt="",
-        redacted_text="dans vingt minutes", max_retries=1,
+        redacted_text="dans vingt minutes",
         user_print=lambda _m: None,
     )
     result = tool.run({"rappel": "dans vingt minutes"}, ctx)
@@ -256,7 +256,7 @@ def test_it_writes_nothing_to_the_core(db, tool, tmp_path):
 
     ctx = ToolContext(
         db=db, cfg=_WithCore(), system_prompt="", original_prompt="",
-        redacted_text="x", max_retries=1, user_print=lambda _m: None,
+        redacted_text="x", user_print=lambda _m: None,
     )
     with _reading(SOON):
         tool.run({"rappel": "jeudi, appeler le comptable"}, ctx)

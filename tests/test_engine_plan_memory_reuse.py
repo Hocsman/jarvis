@@ -90,7 +90,7 @@ def _turn(tmp_path, plan, *, noeuds=None, petit=False, digest=None,
     stack = [
         patch("src.jarvis.reply.engine.plan_query", return_value=list(plan)),
         patch("src.jarvis.memory.graph.GraphMemoryStore", side_effect=_store_factory),
-        patch("src.jarvis.reply.engine.run_tool_with_retries", side_effect=_outil),
+        patch("src.jarvis.reply.engine.run_tool", side_effect=_outil),
         patch("src.jarvis.reply.engine.chat_with_messages", side_effect=_chat),
         patch("src.jarvis.reply.engine.extract_text_from_response", return_value="ok"),
     ]

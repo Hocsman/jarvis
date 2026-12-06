@@ -82,7 +82,7 @@ def test_the_gate_closes_the_episode_it_displaces(tmp_path):
     before the new question is raised."""
     from src.jarvis.memory.conversation import DialogueMemory
     from src.jarvis.tools.confirmation import Confirmation
-    from src.jarvis.tools.registry import run_tool_with_retries
+    from src.jarvis.tools.registry import run_tool
 
     db = _db(tmp_path)
     memoire = DialogueMemory()
@@ -92,7 +92,7 @@ def test_the_gate_closes_the_episode_it_displaces(tmp_path):
     confirmation = Confirmation(
         store=memoire, publish=lambda a: None, ttl_sec=180.0, approval=None,
     )
-    run_tool_with_retries(
+    run_tool(
         db=db, cfg=_cfg(tmp_path), tool_name="setRoutine",
         tool_args={"routine": "matin"}, system_prompt="",
         original_prompt="fais", redacted_text="fais",

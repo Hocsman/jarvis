@@ -25,7 +25,6 @@ class _Context:
         self.system_prompt = ""
         self.original_prompt = ""
         self.redacted_text = ""
-        self.max_retries = 1
         self.printed: list[str] = []
         self.language = None
 

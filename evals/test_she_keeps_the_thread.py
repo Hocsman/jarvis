@@ -344,7 +344,7 @@ def _reply(
             )
 
         with patch(
-            "jarvis.reply.engine.run_tool_with_retries",
+            "jarvis.reply.engine.run_tool",
             return_value=ToolExecutionResult(success=True, reply_text="Aucun résultat."),
         ):
             reply = run_reply_engine(

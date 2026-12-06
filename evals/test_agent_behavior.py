@@ -201,7 +201,7 @@ class TestContextUtilization:
                 return create_mock_llm_response("", [create_tool_call("webSearch", {"search_query": search})])
             return create_mock_llm_response("Weather in Berlin: 8°C, partly cloudy.")
 
-        with patch('jarvis.reply.engine.run_tool_with_retries', side_effect=mock_tool_run), \
+        with patch('jarvis.reply.engine.run_tool', side_effect=mock_tool_run), \
              patch('jarvis.reply.engine.chat_with_messages', side_effect=mock_chat), \
              patch('jarvis.reply.engine.get_location_context_with_timezone', return_value=(f"Location: {user_location}", None)), \
              patch('jarvis.reply.engine.extract_search_params_for_memory', return_value={"keywords": []}):
@@ -250,7 +250,7 @@ class TestToolUsage:
                 return create_mock_llm_response("", [create_tool_call("webSearch", {"search_query": "tech news today"})])
             return create_mock_llm_response("Today in tech: Major AI announcements and new hardware releases.")
 
-        with patch('jarvis.reply.engine.run_tool_with_retries', side_effect=mock_tool_run), \
+        with patch('jarvis.reply.engine.run_tool', side_effect=mock_tool_run), \
              patch('jarvis.reply.engine.chat_with_messages', side_effect=mock_chat), \
              patch('jarvis.reply.engine.extract_search_params_for_memory', return_value={"keywords": []}):
 
@@ -293,7 +293,7 @@ class TestToolUsage:
                 "rain Fri-Sat around 10-11°C, improving Sunday."
             )
 
-        with patch('jarvis.reply.engine.run_tool_with_retries', side_effect=mock_tool_run), \
+        with patch('jarvis.reply.engine.run_tool', side_effect=mock_tool_run), \
              patch('jarvis.reply.engine.chat_with_messages', side_effect=mock_chat), \
              patch('jarvis.reply.engine.extract_search_params_for_memory', return_value={"keywords": []}):
 
@@ -359,7 +359,7 @@ class TestMultiStepReasoning:
                 "so it's a good day for your ride in. Take a layer for the cold start."
             )
 
-        with patch('jarvis.reply.engine.run_tool_with_retries', side_effect=mock_tool_run), \
+        with patch('jarvis.reply.engine.run_tool', side_effect=mock_tool_run), \
              patch('jarvis.reply.engine.chat_with_messages', side_effect=mock_chat), \
              patch('jarvis.reply.engine.extract_search_params_for_memory', return_value={"keywords": ["commute", "cycling"]}):
 
@@ -572,7 +572,7 @@ class TestMemoryEnrichment:
                 "Based on your interests in space and AI, here's today's news: SpaceX launched and a new AI model was released."
             )
 
-        with patch('jarvis.reply.engine.run_tool_with_retries', side_effect=mock_tool_run), \
+        with patch('jarvis.reply.engine.run_tool', side_effect=mock_tool_run), \
              patch('jarvis.reply.engine.chat_with_messages', side_effect=mock_chat), \
              patch('jarvis.reply.engine.extract_search_params_for_memory', return_value={"keywords": ["interests", "hobbies", "preferences"]}), \
              patch('jarvis.memory.conversation.search_conversation_memory_by_keywords', return_value=mock_enrichment_context):
@@ -682,7 +682,7 @@ class TestLiveEndToEnd:
             "fetchWebPage": "Full article about AI and space news...",
         })
 
-        with patch('jarvis.reply.engine.run_tool_with_retries', side_effect=mock_tool_run), \
+        with patch('jarvis.reply.engine.run_tool', side_effect=mock_tool_run), \
              patch('jarvis.reply.engine.get_location_context_with_timezone', return_value=("Location: London, UK", None)), \
              patch('jarvis.memory.conversation.search_conversation_memory_by_keywords', return_value=mock_enrichment_context):
 
@@ -783,7 +783,7 @@ class TestLiveEndToEnd:
             "fetchWebPage": "Full article about AI and space news...",
         })
 
-        with patch('jarvis.reply.engine.run_tool_with_retries', side_effect=mock_tool_run), \
+        with patch('jarvis.reply.engine.run_tool', side_effect=mock_tool_run), \
              patch('jarvis.reply.engine.get_location_context_with_timezone', return_value=("Location: London, UK", None)), \
              patch('jarvis.memory.conversation.search_conversation_memory_by_keywords', return_value=mock_enrichment_context):
 
@@ -912,7 +912,7 @@ class TestHelpfulness:
             "fetchWebPage": "Detailed 7-day forecast...",
         })
 
-        with patch('jarvis.reply.engine.run_tool_with_retries', side_effect=mock_tool_run), \
+        with patch('jarvis.reply.engine.run_tool', side_effect=mock_tool_run), \
              patch('jarvis.reply.engine.get_location_context_with_timezone', return_value=("Location: Tbilisi, Georgia", None)):
 
             response = run_reply_engine(
@@ -966,7 +966,7 @@ class TestHelpfulness:
             "getWeather": "Current time info...",
         })
 
-        with patch('jarvis.reply.engine.run_tool_with_retries', side_effect=mock_tool_run), \
+        with patch('jarvis.reply.engine.run_tool', side_effect=mock_tool_run), \
              patch('jarvis.reply.engine.get_location_context_with_timezone', return_value=("Location: Tbilisi, Georgia", None)):
 
             response = run_reply_engine(
@@ -1057,7 +1057,7 @@ class TestHelpfulness:
 
         capture = ToolCallCapture()
 
-        with patch('jarvis.reply.engine.run_tool_with_retries', side_effect=mock_tool_run), \
+        with patch('jarvis.reply.engine.run_tool', side_effect=mock_tool_run), \
              patch('jarvis.reply.engine.get_location_context_with_timezone', return_value=("Location: Tbilisi, Georgia", None)):
 
             # Turn 1: Ask about weather in obscure location — tool will fail
@@ -1477,7 +1477,7 @@ class TestMalformedResponseAfterTools:
             # Second turn: model produces the field-captured malformed output
             return create_mock_llm_response("tool_calls: []")
 
-        with patch("jarvis.reply.engine.run_tool_with_retries", side_effect=mock_tool_run), \
+        with patch("jarvis.reply.engine.run_tool", side_effect=mock_tool_run), \
              patch("jarvis.reply.engine.chat_with_messages", side_effect=mock_chat), \
              patch("jarvis.reply.engine.extract_search_params_for_memory", return_value={"keywords": []}):
 

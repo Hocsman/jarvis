@@ -56,7 +56,7 @@ def _add(db, *, nom="matin", texte="résumer mes mails"):
 def _run(db, cfg, args):
     return CancelRoutineTool().run(args, ToolContext(
         db=db, cfg=cfg, system_prompt="", original_prompt="",
-        redacted_text="", max_retries=1, user_print=lambda m: None,
+        redacted_text="", user_print=lambda m: None,
         origin="voix",
     ))
 
@@ -133,7 +133,7 @@ def test_a_cancel_that_did_not_take_is_reported_as_a_failure(db, cfg):
 
     result = CancelRoutineTool().run({"nom": "matin"}, ToolContext(
         db=_Stubborn(), cfg=cfg, system_prompt="", original_prompt="",
-        redacted_text="", max_retries=1, user_print=lambda m: None,
+        redacted_text="", user_print=lambda m: None,
         origin="voix",
     ))
 
@@ -153,7 +153,7 @@ def test_a_database_that_raises_is_not_reported_as_a_stop(db, cfg):
 
     result = CancelRoutineTool().run({"nom": "matin"}, ToolContext(
         db=_Broken(), cfg=cfg, system_prompt="", original_prompt="",
-        redacted_text="", max_retries=1, user_print=lambda m: None,
+        redacted_text="", user_print=lambda m: None,
         origin="voix",
     ))
 

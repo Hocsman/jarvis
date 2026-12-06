@@ -101,7 +101,7 @@ class TestPersonaFeminineAgreement:
 
         capture = ToolCallCapture()
         with patch(
-            "jarvis.reply.engine.run_tool_with_retries",
+            "jarvis.reply.engine.run_tool",
             side_effect=_make_runner(capture),
         ):
             response = run_reply_engine(

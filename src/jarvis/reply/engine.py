@@ -9,7 +9,7 @@ from typing import Optional, TYPE_CHECKING
 
 from ..utils.redact import redact
 from ..system_prompt import build_system_prompt
-from ..tools.registry import run_tool_with_retries, generate_tools_description, generate_tools_json_schema, BUILTIN_TOOLS, offered_builtin_tools
+from ..tools.registry import run_tool, generate_tools_description, generate_tools_json_schema, BUILTIN_TOOLS, offered_builtin_tools
 from ..tools.builtin.stop import STOP_SIGNAL
 from ..tools.confirmation import (
     Approval,
@@ -2613,10 +2613,10 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
     if _settled.approval is not None:
         _granted = _settled.action
         _stage("tool", _granted.tool)
-        _granted_result = run_tool_with_retries(
+        _granted_result = run_tool(
             db=db, cfg=cfg, tool_name=_granted.tool, tool_args=_granted.args,
             system_prompt="", original_prompt="", redacted_text=redacted,
-            max_retries=1, language=language, origin=origin,
+            language=language, origin=origin,
             confirmation=_confirmation, scope=scope,
         )
         if _granted_result.pending_id:
@@ -2993,7 +2993,7 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
                                 ],
                             })
                             _stage("tool", _name)
-                            _plan_result = run_tool_with_retries(
+                            _plan_result = run_tool(
                                 db=db,
                                 cfg=cfg,
                                 tool_name=_name,
@@ -3001,7 +3001,6 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
                                 system_prompt=_persona_prompt,
                                 original_prompt="",
                                 redacted_text=redacted,
-                                max_retries=1,
                                 language=language,
                                 origin=origin,
                                 confirmation=_confirmation,
@@ -3293,7 +3292,7 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
 
             # Execute tool
             _stage("tool", tool_name)
-            result = run_tool_with_retries(
+            result = run_tool(
                 db=db,
                 cfg=cfg,
                 tool_name=tool_name,
@@ -3301,7 +3300,6 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
                 system_prompt=_persona_prompt,
                 original_prompt="",
                 redacted_text=redacted,
-                max_retries=1,
                 language=language,
                 origin=origin,
                 confirmation=_confirmation,

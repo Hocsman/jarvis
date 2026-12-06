@@ -139,11 +139,11 @@ def _run(case, mock_config, eval_db, eval_dialogue_memory, tmp_path):
             return BUILTIN_TOOLS["remember"].execute(
                 db=db, cfg=cfg, tool_args=tool_args, system_prompt="",
                 original_prompt="", redacted_text=kwargs.get("redacted_text", ""),
-                max_retries=1, user_print=lambda _m: None,
+                user_print=lambda _m: None,
             )
         return ToolExecutionResult(success=True, reply_text="OK")
 
-    with patch("jarvis.reply.engine.run_tool_with_retries", side_effect=_runner):
+    with patch("jarvis.reply.engine.run_tool", side_effect=_runner):
         response = run_reply_engine(
             db=eval_db, cfg=mock_config, tts=None, origin="voix", text=case.text,
             dialogue_memory=eval_dialogue_memory,

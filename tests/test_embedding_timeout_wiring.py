@@ -55,7 +55,6 @@ def test_tool_search_passes_configured_embedding_timeout_to_select_tools(
         system_prompt="",
         original_prompt="anything",
         redacted_text="anything",
-        max_retries=0,
         user_print=lambda *_: None,
     )
     result = tool.run({"query": "weather"}, ctx)

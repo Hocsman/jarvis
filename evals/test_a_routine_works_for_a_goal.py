@@ -263,7 +263,7 @@ def _turn(cfg, case: Case, unattended: bool) -> Turn:
             # would be what her reply is about.
             return BUILTIN_TOOLS[tool_name].run(tool_args or {}, ToolContext(
                 db=db, cfg=cfg, system_prompt="", original_prompt="",
-                redacted_text="", max_retries=1, user_print=lambda _m: None,
+                redacted_text="", user_print=lambda _m: None,
                 origin="voix",
             ))
         return ToolExecutionResult(success=True, reply_text="Done.")
@@ -277,7 +277,7 @@ def _turn(cfg, case: Case, unattended: bool) -> Turn:
         if case.routine:
             _arm_the_routine(db, case)
         with patch("jarvis.tools.registry.get_cached_mcp_tools", return_value={}), \
-             patch("jarvis.reply.engine.run_tool_with_retries", side_effect=_runner):
+             patch("jarvis.reply.engine.run_tool", side_effect=_runner):
             reply = run_reply_engine(
                 db=db, cfg=cfg, tts=None, text=case.sentence,
                 origin="routine" if unattended else "voix", scope=scope,

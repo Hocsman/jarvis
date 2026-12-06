@@ -63,7 +63,7 @@ def _memoire_avec_deux_tours() -> DialogueMemory:
 @patch("src.jarvis.memory.graph.GraphMemoryStore")
 @patch("src.jarvis.reply.engine.plan_query", return_value=[])
 @patch("src.jarvis.reply.engine.extract_search_params_for_memory", return_value={})
-@patch("src.jarvis.reply.engine.run_tool_with_retries")
+@patch("src.jarvis.reply.engine.run_tool")
 @patch("src.jarvis.reply.engine.extract_text_from_response")
 @patch("src.jarvis.reply.engine.chat_with_messages")
 def test_the_first_call_of_a_turn_survives_earlier_turns(
@@ -94,7 +94,7 @@ def test_the_first_call_of_a_turn_survives_earlier_turns(
 @patch("src.jarvis.memory.graph.GraphMemoryStore")
 @patch("src.jarvis.reply.engine.plan_query", return_value=[])
 @patch("src.jarvis.reply.engine.extract_search_params_for_memory", return_value={})
-@patch("src.jarvis.reply.engine.run_tool_with_retries")
+@patch("src.jarvis.reply.engine.run_tool")
 @patch("src.jarvis.reply.engine.extract_text_from_response")
 @patch("src.jarvis.reply.engine.chat_with_messages")
 def test_the_same_question_in_a_later_reply_is_looked_up_again(

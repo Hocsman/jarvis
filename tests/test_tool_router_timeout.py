@@ -200,7 +200,7 @@ def test_tool_search_hands_the_router_deadline_to_select_tools(mock_config, monk
         {"query": "weather"},
         ToolContext(
             db=None, cfg=mock_config, system_prompt="", original_prompt="anything",
-            redacted_text="anything", max_retries=0, user_print=lambda *_: None,
+            redacted_text="anything", user_print=lambda *_: None,
         ),
     )
 

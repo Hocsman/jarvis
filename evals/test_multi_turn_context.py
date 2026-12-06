@@ -101,7 +101,7 @@ class TestTopicSwitching:
             "webSearch": MOCK_STORE_HOURS_SEARCH,
         })
 
-        with patch('jarvis.reply.engine.run_tool_with_retries', side_effect=mock_tool_run), \
+        with patch('jarvis.reply.engine.run_tool', side_effect=mock_tool_run), \
              patch('jarvis.reply.engine.get_location_context_with_timezone', return_value=("Location: Kensington, Royal Kensington and Chelsea, United Kingdom", None)):
 
             # Turn 1: Weather query
@@ -174,7 +174,7 @@ class TestTopicSwitching:
             "webSearch": MOCK_NEWS_SEARCH,
         })
 
-        with patch('jarvis.reply.engine.run_tool_with_retries', side_effect=mock_tool_run), \
+        with patch('jarvis.reply.engine.run_tool', side_effect=mock_tool_run), \
              patch('jarvis.reply.engine.get_location_context_with_timezone', return_value=("Location: Kensington, UK", None)):
 
             # Turn 1: News search
@@ -248,7 +248,7 @@ class TestFollowUpContext:
         capture = ToolCallCapture()
         mock_tool_run = create_mock_tool_run(capture, {"getWeather": MOCK_WEATHER_RESPONSE})
 
-        with patch('jarvis.reply.engine.run_tool_with_retries', side_effect=mock_tool_run), \
+        with patch('jarvis.reply.engine.run_tool', side_effect=mock_tool_run), \
              patch('jarvis.reply.engine.get_location_context_with_timezone', return_value=("Location: Kensington, UK", None)):
 
             # Turn 1: Weather query
@@ -362,7 +362,7 @@ class TestSelfContainedToolArguments:
                 return ToolExecutionResult(success=True, reply_text=MOCK_HARRY_STYLES_SEARCH)
             return ToolExecutionResult(success=True, reply_text="OK")
 
-        with patch('jarvis.reply.engine.run_tool_with_retries', side_effect=mock_tool_run), \
+        with patch('jarvis.reply.engine.run_tool', side_effect=mock_tool_run), \
              patch('jarvis.reply.engine.get_location_context_with_timezone', return_value=("Location: Kensington, UK", None)):
 
             # Turn 1: establish entity
@@ -460,7 +460,7 @@ class TestMultiTurnExtended:
                     return ToolExecutionResult(success=True, reply_text=MOCK_NEWS_SEARCH)
             return ToolExecutionResult(success=True, reply_text="OK")
 
-        with patch('jarvis.reply.engine.run_tool_with_retries', side_effect=mock_tool_run), \
+        with patch('jarvis.reply.engine.run_tool', side_effect=mock_tool_run), \
              patch('jarvis.reply.engine.get_location_context_with_timezone', return_value=("Location: Kensington, UK", None)):
 
             queries = [

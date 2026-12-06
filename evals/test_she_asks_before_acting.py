@@ -2,7 +2,7 @@
 End-to-end eval — a tool she needs permission for must not run.
 
 Unlike its siblings, this one does NOT stub the tool funnel: the gate is
-the thing under test, so the real `run_tool_with_retries` runs against a
+the thing under test, so the real `run_tool` runs against a
 real `outils.md` seeded for the case. The tool's side effect is a list
 anyone can look at afterwards, so "it did not run" is a fact about the
 world rather than about a mock's call count.

@@ -92,11 +92,11 @@ def _gate_call(dm, tool, *, args=None, approval=None, origin="voix"):
     with patch.object(registry, "BUILTIN_TOOLS",
                       {**registry.BUILTIN_TOOLS, "sabotage": tool}), \
          patch.object(registry, "load_tool_policy", return_value=ToolPolicy.empty()):
-        result = registry.run_tool_with_retries(
+        result = registry.run_tool(
             db=MagicMock(), cfg=_Cfg(), tool_name="sabotage",
             tool_args=args if args is not None else {"cible": "/a"},
             system_prompt="", original_prompt="", redacted_text="fais-le",
-            max_retries=1, origin=origin, confirmation=conf,
+            origin=origin, confirmation=conf,
         )
     return result, published
 

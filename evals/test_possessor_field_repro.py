@@ -163,7 +163,7 @@ class TestPossessorFieldRepro:
             'jarvis.memory.conversation.search_conversation_memory_by_keywords',
             return_value=[POISONED_SUMMARY],
         ), patch(
-            'jarvis.reply.engine.run_tool_with_retries',
+            'jarvis.reply.engine.run_tool',
             side_effect=create_mock_tool_run(capture, {
                 "webSearch": (
                     "Search result: Possessor is a 2020 Canadian-British science-fiction "
@@ -334,7 +334,7 @@ class TestPossessorFieldRepro:
             'jarvis.memory.conversation.search_conversation_memory_by_keywords',
             return_value=[POISONED_SUMMARY],
         ), patch(
-            'jarvis.reply.engine.run_tool_with_retries',
+            'jarvis.reply.engine.run_tool',
             side_effect=create_mock_tool_run(capture, {
                 "webSearch": no_content_payload,
                 "fetchWebPage": "Page content: details about the film Possessor (2020).",
@@ -514,7 +514,7 @@ class TestPossessorFieldRepro:
             'jarvis.memory.conversation.search_conversation_memory_by_keywords',
             return_value=[SAME_DAY_SUMMARY, POISONED_SUMMARY],
         ), patch(
-            'jarvis.reply.engine.run_tool_with_retries',
+            'jarvis.reply.engine.run_tool',
             side_effect=create_mock_tool_run(capture, {
                 "webSearch": realistic_payload,
                 "fetchWebPage": "Page content: details about the film Possessor (2020).",
@@ -651,7 +651,7 @@ class TestPossessorFieldRepro:
             'jarvis.memory.conversation.search_conversation_memory_by_keywords',
             return_value=[POISONED_SUMMARY],
         ), patch(
-            'jarvis.reply.engine.run_tool_with_retries',
+            'jarvis.reply.engine.run_tool',
             side_effect=create_mock_tool_run(capture, {
                 "webSearch": realistic_payload,
             }),

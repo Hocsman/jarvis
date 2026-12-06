@@ -1184,7 +1184,7 @@ def test_the_registry_names_a_bare_timeout_error(tools_unrestricted):
     as a dangling ``error: ``; the error text names the exception type."""
     from unittest.mock import patch
 
-    from jarvis.tools.registry import run_tool_with_retries
+    from jarvis.tools.registry import run_tool
 
     class MockDB:
         pass
@@ -1202,7 +1202,7 @@ def test_the_registry_names_a_bare_timeout_error(tools_unrestricted):
             raise TimeoutError()
 
     with patch("jarvis.tools.registry.MCPClient", TimeoutMCPClient):
-        result = run_tool_with_retries(
+        result = run_tool(
             db=MockDB(),
             cfg=MockConfig(),
             tool_name="test-server__slow_tool",
@@ -1210,7 +1210,6 @@ def test_the_registry_names_a_bare_timeout_error(tools_unrestricted):
             system_prompt="t",
             original_prompt="t",
             redacted_text="t",
-            max_retries=0,
         )
 
     assert result.success is False

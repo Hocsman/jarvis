@@ -479,7 +479,7 @@ def test_multi_tool_call_only_failed_sibling_carries_over(
 @patch("src.jarvis.reply.engine.extract_search_params_for_memory", return_value={})
 @patch("src.jarvis.reply.engine.extract_text_from_response")
 @patch("src.jarvis.reply.engine.chat_with_messages")
-@patch("src.jarvis.reply.engine.run_tool_with_retries")
+@patch("src.jarvis.reply.engine.run_tool")
 def test_planner_direct_exec_stamps_tool_failed(
     mock_tool, mock_chat, mock_extract, _mock_extract_mem,
     _mock_graph, _mock_warm, _mock_fmt,

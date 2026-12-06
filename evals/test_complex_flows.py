@@ -36,7 +36,7 @@ def _configure(mock_config):
 def _run_engine(query, mock_config, eval_db, eval_dialogue_memory, mock_tool_run):
     """Run the reply engine with a patched tool runner."""
     from jarvis.reply.engine import run_reply_engine
-    with patch("jarvis.reply.engine.run_tool_with_retries", side_effect=mock_tool_run):
+    with patch("jarvis.reply.engine.run_tool", side_effect=mock_tool_run):
         return run_reply_engine(
             db=eval_db, cfg=mock_config, tts=None,
             origin="voix",
@@ -438,7 +438,7 @@ class TestMultiStepEntityQuery:
             return ToolExecutionResult(success=True, reply_text="OK")
 
         query = "Who directed Possessor and what other films has that director made?"
-        with patch("jarvis.reply.engine.run_tool_with_retries", side_effect=mock_tool_run):
+        with patch("jarvis.reply.engine.run_tool", side_effect=mock_tool_run):
             from jarvis.reply.engine import run_reply_engine
             response = run_reply_engine(
                 db=eval_db, cfg=mock_config, tts=None,

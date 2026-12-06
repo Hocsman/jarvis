@@ -99,7 +99,7 @@ class TestContextSwitchTools:
             'jarvis.memory.conversation.search_conversation_memory_by_keywords',
             return_value=diary_entries,
         ), patch(
-            'jarvis.reply.engine.run_tool_with_retries',
+            'jarvis.reply.engine.run_tool',
             side_effect=create_mock_tool_run(capture, tool_responses),
         ):
             response = run_reply_engine(

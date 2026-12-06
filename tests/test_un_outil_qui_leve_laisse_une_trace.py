@@ -34,9 +34,9 @@ def _cfg(tmp_path):
 
 
 def _appelle(db, cfg, nom="webSearch"):
-    from src.jarvis.tools.registry import run_tool_with_retries
+    from src.jarvis.tools.registry import run_tool
 
-    return run_tool_with_retries(
+    return run_tool(
         db=db, cfg=cfg, tool_name=nom, tool_args={"query": "x"},
         system_prompt="", original_prompt="cherche", redacted_text="cherche",
         origin="chat",

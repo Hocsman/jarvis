@@ -9,7 +9,7 @@ This test suite ensures that:
 """
 
 import pytest
-from jarvis.tools.registry import discover_mcp_tools, generate_tools_description, generate_tools_json_schema, run_tool_with_retries, ToolExecutionResult
+from jarvis.tools.registry import discover_mcp_tools, generate_tools_description, generate_tools_json_schema, run_tool, ToolExecutionResult
 
 
 class DummyCfg:
@@ -177,7 +177,7 @@ def test_mcp_tool_execution_new_format(monkeypatch, tools_unrestricted):
     import jarvis.tools.registry as registry_mod
     monkeypatch.setattr(registry_mod, "MCPClient", FakeClient)
 
-    result = run_tool_with_retries(
+    result = run_tool(
         db=db,
         cfg=cfg,
         tool_name="test-server__read",
@@ -185,7 +185,6 @@ def test_mcp_tool_execution_new_format(monkeypatch, tools_unrestricted):
         system_prompt="",
         original_prompt="",
         redacted_text="",
-        max_retries=0
     )
 
     assert result.success is True
@@ -210,7 +209,7 @@ def test_mcp_tool_execution_error_handling(monkeypatch, tools_unrestricted):
     import jarvis.tools.registry as registry_mod
     monkeypatch.setattr(registry_mod, "MCPClient", FakeClient)
 
-    result = run_tool_with_retries(
+    result = run_tool(
         db=db,
         cfg=cfg,
         tool_name="test-server__read",
@@ -218,7 +217,6 @@ def test_mcp_tool_execution_error_handling(monkeypatch, tools_unrestricted):
         system_prompt="",
         original_prompt="",
         redacted_text="",
-        max_retries=0
     )
 
     assert result.success is False
@@ -232,7 +230,7 @@ def test_mcp_tool_invalid_server_name(tools_unrestricted):
     cfg = DummyCfg()
     cfg.mcps = {"valid-server": {"command": "fake", "args": []}}
 
-    result = run_tool_with_retries(
+    result = run_tool(
         db=db,
         cfg=cfg,
         tool_name="invalid-server__read",
@@ -240,7 +238,6 @@ def test_mcp_tool_invalid_server_name(tools_unrestricted):
         system_prompt="",
         original_prompt="",
         redacted_text="",
-        max_retries=0
     )
 
     # Should fail gracefully since server not configured
@@ -266,7 +263,7 @@ def test_mcp_tool_exception_handling(monkeypatch, tools_unrestricted):
     import jarvis.tools.registry as registry_mod
     monkeypatch.setattr(registry_mod, "MCPClient", FakeClient)
 
-    result = run_tool_with_retries(
+    result = run_tool(
         db=db,
         cfg=cfg,
         tool_name="test-server__read",
@@ -274,7 +271,6 @@ def test_mcp_tool_exception_handling(monkeypatch, tools_unrestricted):
         system_prompt="",
         original_prompt="",
         redacted_text="",
-        max_retries=0
     )
 
     assert result.success is False

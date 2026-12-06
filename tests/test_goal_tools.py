@@ -43,7 +43,7 @@ def cfg(tmp_path):
 def _run(nom, cfg, args, *, texte=""):
     return BUILTIN_TOOLS[nom].run(args, ToolContext(
         db=None, cfg=cfg, system_prompt="", original_prompt="",
-        redacted_text=texte, max_retries=1, user_print=lambda m: None,
+        redacted_text=texte, user_print=lambda m: None,
         origin="voix",
     ))
 

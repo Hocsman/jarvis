@@ -145,7 +145,7 @@ class TestDiarySuppliesMissingToolArg:
             "jarvis.reply.engine.plan_query",
             return_value=forced_plan,
         ), patch(
-            "jarvis.reply.engine.run_tool_with_retries",
+            "jarvis.reply.engine.run_tool",
             side_effect=_make_runner(capture),
         ):
             response = run_reply_engine(

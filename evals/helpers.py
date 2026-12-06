@@ -275,7 +275,7 @@ def page_as_fetched(url: str, title: str, lines: Tuple[str, ...]) -> str:
     )
     context = ToolContext(
         db=None, cfg=None, system_prompt="", original_prompt="",
-        redacted_text="", max_retries=1, user_print=lambda _m: None,
+        redacted_text="", user_print=lambda _m: None,
         origin="voix",
     )
     with patch.object(fetch_web_page, "_is_public_url", return_value=True), \
@@ -380,7 +380,7 @@ def create_mock_tool_run(
         responses: Dict mapping tool name → response text. Unmatched tools return "OK".
 
     Returns:
-        A function suitable for patching ``run_tool_with_retries``.
+        A function suitable for patching ``run_tool``.
     """
     responses = responses or {}
 
