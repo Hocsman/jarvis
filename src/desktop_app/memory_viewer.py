@@ -904,12 +904,21 @@ def core_save(section: str) -> Response:
 
 @app.route("/api/graph/nodes")
 def graph_get_all_nodes() -> Response:
-    """Get all nodes for the graph visualisation."""
+    """Nodes and edges for the canvas, down to ``max_depth``. From the
+    root, the superseded branches the Knowledge tab hides are left out."""
     store = get_graph_store()
     try:
         root_id = request.args.get("root", "root")
-        max_depth = _bounded_int_param("max_depth", 10, 1, 20)
+        max_depth = _bounded_int_param("max_depth", _GRAPH_VIEW_DEPTH, 1, 20)
         data = store.get_graph_data(root_id, max_depth=max_depth)
+        if root_id == "root":
+            hidden = _hidden_superseded_ids(store, max_depth)
+            if hidden:
+                data["nodes"] = [n for n in data["nodes"] if n["id"] not in hidden]
+                data["edges"] = [
+                    e for e in data["edges"]
+                    if e["source"] not in hidden and e["target"] not in hidden
+                ]
         return jsonify(data)
     except Exception as e:
         return jsonify({"error": str(e)}), 500
@@ -922,6 +931,13 @@ def graph_get_all_nodes() -> Response:
 # while they still hold something, which is the window before the daemon
 # next starts and moves it.
 _SUPERSEDED_BRANCHES = ("user", "directives")
+
+# How deep the page reads the graph. It is the default of the tree and
+# canvas routes, and the page's fetches ask for no other depth, so this
+# is the one place the number lives. Root's detail panel and the node
+# badge take no depth, so they judge the superseded branches at this one
+# and hide the same branches the tree and the canvas hide.
+_GRAPH_VIEW_DEPTH = 10
 
 
 def _subtree_holds_data(subtree: dict) -> bool:
@@ -944,13 +960,42 @@ def _hide_superseded_branches(tree: dict) -> dict:
     return tree
 
 
+def _collect_ids(subtree: dict, into: set[str]) -> None:
+    node_id = (subtree.get("node") or {}).get("id")
+    if node_id:
+        into.add(node_id)
+    for child in subtree.get("children") or []:
+        _collect_ids(child, into)
+
+
+def _hidden_superseded_ids(store, max_depth: int) -> set[str]:
+    """Ids the canvas, Root's detail panel and the node badge leave out,
+    so they show the same branches as the tree.
+
+    Each superseded branch directly under the root that holds no text,
+    with everything under it. The subtree is read to the same depth the
+    tree route reads it from the root, so every view judges a branch on
+    the same nodes.
+    """
+    hidden: set[str] = set()
+    for branch_id in _SUPERSEDED_BRANCHES:
+        node = store.get_node(branch_id)
+        if node is None or node.parent_id != "root":
+            continue
+        subtree = store.get_subtree(branch_id, max_depth=max_depth - 1)
+        if not _subtree_holds_data(subtree):
+            _collect_ids(subtree, hidden)
+    return hidden
+
+
 @app.route("/api/graph/tree")
 def graph_get_tree() -> Response:
-    """Get the full tree structure for the sidebar."""
+    """The tree for the sidebar, down to ``max_depth``. From the root, the
+    superseded branches the Knowledge tab hides are left out."""
     store = get_graph_store()
     try:
         root_id = request.args.get("root", "root")
-        max_depth = _bounded_int_param("max_depth", 10, 1, 20)
+        max_depth = _bounded_int_param("max_depth", _GRAPH_VIEW_DEPTH, 1, 20)
         tree = store.get_subtree(root_id, max_depth=max_depth)
         if root_id == "root":
             tree = _hide_superseded_branches(tree)
@@ -961,7 +1006,11 @@ def graph_get_tree() -> Response:
 
 @app.route("/api/graph/node/<node_id>")
 def graph_get_node(node_id: str) -> Response:
-    """Get a single node with its children and ancestors."""
+    """Get a single node with its children and ancestors.
+
+    Root's children leave out the superseded branches the Knowledge tab
+    hides. Any other node, those branches included, is returned as it is.
+    """
     store = get_graph_store()
     try:
         node = store.get_node(node_id)
@@ -970,6 +1019,9 @@ def graph_get_node(node_id: str) -> Response:
 
         store.touch_node(node_id)
         children = store.get_children(node_id)
+        if node_id == "root":
+            hidden = _hidden_superseded_ids(store, _GRAPH_VIEW_DEPTH)
+            children = [c for c in children if c.id not in hidden]
         ancestors = store.get_ancestors(node_id)
 
         return jsonify({
@@ -1090,11 +1142,17 @@ def graph_top_nodes() -> Response:
 
 @app.route("/api/graph/stats")
 def graph_stats() -> Response:
-    """Get graph memory statistics."""
+    """Get graph memory statistics.
+
+    ``total_nodes`` feeds the node badge: every stored node except those
+    of the superseded branches the Knowledge tab hides. The tokens are
+    left whole: they only tell whether the graph holds anything.
+    """
     store = get_graph_store()
     try:
+        hidden = _hidden_superseded_ids(store, _GRAPH_VIEW_DEPTH)
         return jsonify({
-            "total_nodes": store.get_node_count(),
+            "total_nodes": store.get_node_count() - len(hidden),
             "total_tokens": store.get_total_tokens(),
         })
     except Exception as e:
@@ -3389,6 +3447,16 @@ _VIEWER_SCRIPT = """        // Every write the page sends carries the launch tok
             }
         }
 
+        // The node badge leaves out the branches the Knowledge tab hides,
+        // and an edit to the graph can hide or show one, so the badge is
+        // refreshed after every edit, not only at load. Unlike loadStats it
+        // never opens the first-run import offer. Returns the graph's tokens.
+        async function loadNodeBadge() {
+            const graphStats = await (await fetch('/api/graph/stats')).json();
+            document.getElementById('stats-nodes').textContent = graphStats.total_nodes || 0;
+            return graphStats.total_tokens || 0;
+        }
+
         async function loadStats() {
             let totalMemories = 0;
             let totalTokens = 0;
@@ -3401,9 +3469,7 @@ _VIEWER_SCRIPT = """        // Every write the page sends carries the launch tok
 
             // Load graph stats separately
             try {
-                const graphStats = await (await fetch('/api/graph/stats')).json();
-                totalTokens = graphStats.total_tokens || 0;
-                document.getElementById('stats-nodes').textContent = graphStats.total_nodes || 0;
+                totalTokens = await loadNodeBadge();
             } catch (e) {}
 
             // First-time migration: offer to import diary entries if the graph
@@ -4067,7 +4133,7 @@ _VIEWER_SCRIPT = """        // Every write the page sends carries the launch tok
 
         async function loadGraphData() {
             try {
-                const resp = await fetch('/api/graph/nodes?max_depth=10');
+                const resp = await fetch('/api/graph/nodes');
                 const data = await resp.json();
                 graphNodes = data.nodes || [];
                 graphEdges = data.edges || [];
@@ -4082,7 +4148,7 @@ _VIEWER_SCRIPT = """        // Every write the page sends carries the launch tok
         async function loadTreeData() {
             const container = document.getElementById('tree-container');
             try {
-                const resp = await fetch('/api/graph/tree?max_depth=10');
+                const resp = await fetch('/api/graph/tree');
                 const tree = await resp.json();
                 container.innerHTML = '';
                 if (tree.node) {
@@ -4580,6 +4646,7 @@ _VIEWER_SCRIPT = """        // Every write the page sends carries the launch tok
                 showToast('Node updated', 'success');
                 loadGraphData();
                 loadTreeData();
+                loadNodeBadge().catch(() => {});
                 selectNode(nodeId);
             } catch (e) {
                 showToast('Failed to update', 'error');
@@ -4597,6 +4664,7 @@ _VIEWER_SCRIPT = """        // Every write the page sends carries the launch tok
                     '<div class="detail-empty"><div class="empty-icon">🧠</div><p>Select a node to view its details</p></div>';
                 loadGraphData();
                 loadTreeData();
+                loadNodeBadge().catch(() => {});
             } catch (e) {
                 showToast('Failed to delete', 'error');
             }
@@ -4661,6 +4729,7 @@ _VIEWER_SCRIPT = """        // Every write the page sends carries the launch tok
                 showToast('Node created', 'success');
                 loadGraphData();
                 loadTreeData();
+                loadNodeBadge().catch(() => {});
                 if (result.node) selectNode(result.node.id);
             } catch (e) {
                 showToast('Failed to create node', 'error');

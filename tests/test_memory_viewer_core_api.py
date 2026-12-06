@@ -170,12 +170,13 @@ class TestKnowledgeTabHidesInertBranches:
         memory_viewer._graph_store = self.store
         memory_viewer.app.config["TESTING"] = True
         self.client = memory_viewer.app.test_client()
+        self.auth = {"X-Jarvis-Token": memory_viewer.get_launch_token()}
         yield
         self.store.close()
         memory_viewer._graph_store = None
 
-    def _branch_names(self):
-        tree = self.client.get("/api/graph/tree").get_json()
+    def _branch_names(self, query=""):
+        tree = self.client.get(f"/api/graph/tree{query}").get_json()
         return [child["node"]["id"] for child in tree.get("children", [])]
 
     def test_an_emptied_user_branch_is_not_shown(self):
@@ -198,6 +199,199 @@ class TestKnowledgeTabHidesInertBranches:
         )
 
         assert "user" in self._branch_names()
+
+    # The canvas beside the tree is fed by its own route. It has to leave
+    # out the same branches, or the picture contradicts the list next to it.
+
+    def _canvas(self, query=""):
+        data = self.client.get(f"/api/graph/nodes{query}").get_json()
+        ids = {node["id"] for node in data["nodes"]}
+        edges = {(edge["source"], edge["target"]) for edge in data["edges"]}
+        return ids, edges
+
+    def _canvas_branch_names(self, query=""):
+        _, edges = self._canvas(query)
+        return {target for source, target in edges if source == "root"}
+
+    def test_the_canvas_leaves_out_the_emptied_branches(self):
+        ids, edges = self._canvas()
+
+        assert "user" not in ids
+        assert "directives" not in ids
+        assert {"root", "world"} <= ids
+        assert ("root", "world") in edges
+
+    def test_the_canvas_draws_no_edge_to_a_node_it_left_out(self):
+        self.store.create_node(name="Empty", description="Nothing yet", parent_id="directives")
+
+        ids, edges = self._canvas()
+
+        for source, target in edges:
+            assert source in ids
+            assert target in ids
+
+    def test_an_empty_node_under_an_emptied_branch_goes_with_it(self):
+        child = self.store.create_node(name="Empty", description="Nothing yet", parent_id="user")
+
+        ids, edges = self._canvas()
+
+        assert "user" not in ids
+        assert child.id not in ids
+        assert not any(child.id in edge or "user" in edge for edge in edges)
+
+    def test_the_canvas_keeps_a_branch_still_holding_something(self):
+        self.store.update_node("user", data="Il préfère le thé vert au café.")
+
+        ids, edges = self._canvas()
+
+        assert "user" in ids
+        assert ("root", "user") in edges
+        assert "directives" not in ids
+
+    def test_content_nested_under_the_branch_keeps_it_on_the_canvas(self):
+        child = self.store.create_node(
+            name="Routine", description="Mornings", data="Il marche une heure le matin.",
+            parent_id="directives",
+        )
+
+        ids, edges = self._canvas()
+
+        assert {"directives", child.id} <= ids
+        assert ("root", "directives") in edges
+        assert ("directives", child.id) in edges
+
+    def test_the_canvas_and_the_tree_show_the_same_branches(self):
+        assert self._canvas_branch_names() == set(self._branch_names())
+
+        self.store.update_node("directives", data="Il collectionne les cartes postales anciennes.")
+
+        assert self._canvas_branch_names() == set(self._branch_names())
+
+    @pytest.mark.parametrize("max_depth", [1, 2, 3, 20])
+    def test_the_canvas_and_the_tree_judge_a_branch_on_the_same_nodes(self, max_depth):
+        """Both views read the graph to the depth asked for, and judge a
+        branch only on what that depth reaches. Text three levels below
+        the root is in reach from a depth of 3: below it both views hide
+        the branch, from it both show it."""
+        middle = self.store.create_node(name="Middle", description="Empty", parent_id="user")
+        self.store.create_node(
+            name="Deep", description="Holds text", data="Il range ses livres par couleur.",
+            parent_id=middle.id,
+        )
+        query = f"?max_depth={max_depth}"
+
+        canvas = self._canvas_branch_names(query)
+
+        assert canvas == set(self._branch_names(query))
+        assert ("user" in canvas) == (max_depth >= 3)
+
+    def test_a_superseded_branch_moved_off_the_root_is_left_as_it_is(self):
+        """Only the root's own children are hidden. Moved under another
+        node, the branch is an ordinary node in both views."""
+        self.store.update_node("user", parent_id="world")
+
+        ids, edges = self._canvas()
+        tree = self.client.get("/api/graph/tree").get_json()
+        world = next(c for c in tree["children"] if c["node"]["id"] == "world")
+
+        assert "user" in ids
+        assert ("world", "user") in edges
+        assert "user" in [c["node"]["id"] for c in world["children"]]
+
+    def test_a_branch_asked_for_by_its_id_is_still_drawn(self):
+        """Only the view from the root hides them, as the tree route does."""
+        ids, _ = self._canvas("?root=user")
+
+        assert ids == {"user"}
+
+    # Root's detail panel and the node badge are part of the same tab: they
+    # must not list or count what the tree and the canvas leave out.
+
+    def _root_panel_children(self):
+        resp = self.client.get("/api/graph/node/root", headers=self.auth)
+        assert resp.status_code == 200
+        return {child["id"] for child in resp.get_json()["children"]}
+
+    def _badge(self):
+        return self.client.get("/api/graph/stats").get_json()["total_nodes"]
+
+    def test_roots_panel_leaves_out_the_emptied_branches(self):
+        assert self._root_panel_children() == {"world"}
+
+    def test_roots_panel_lists_a_branch_still_holding_something(self):
+        self.store.update_node("user", data="Il préfère le thé vert au café.")
+
+        assert self._root_panel_children() == {"user", "world"}
+
+    def test_roots_panel_lists_the_same_branches_as_the_tree(self):
+        self.store.create_node(
+            name="Routine", description="Mornings", data="Il marche une heure le matin.",
+            parent_id="directives",
+        )
+        self.store.create_node(name="Empty", description="Nothing yet", parent_id="user")
+
+        assert self._root_panel_children() == set(self._branch_names())
+
+    def test_a_hidden_branch_opened_by_its_id_still_shows_its_details(self):
+        """Only Root's children are filtered: the branch itself, opened by
+        its id, lists its own empty children as they are."""
+        child = self.store.create_node(name="Empty", description="Nothing yet", parent_id="user")
+
+        resp = self.client.get("/api/graph/node/user", headers=self.auth)
+
+        assert resp.status_code == 200
+        assert resp.get_json()["node"]["id"] == "user"
+        assert [c["id"] for c in resp.get_json()["children"]] == [child.id]
+
+    @pytest.mark.parametrize("text_depth, shown", [(10, True), (11, False)])
+    def test_roots_panel_and_the_badge_judge_at_the_depth_the_page_reads(self, text_depth, shown):
+        """They take no depth, so they judge at the page's ten levels and
+        agree with the tree and the canvas. Text at the eleventh level is
+        out of reach: the branch is hidden, but that node is still stored,
+        and the badge, which counts stored nodes, still counts it."""
+        parent = "user"
+        for level in range(2, text_depth):
+            parent = self.store.create_node(
+                name=f"Level {level}", description="Empty", parent_id=parent,
+            ).id
+        self.store.create_node(
+            name="Deep", description="Holds text", data="Il range ses livres par couleur.",
+            parent_id=parent,
+        )
+
+        ids, _ = self._canvas()
+        panel = self._root_panel_children()
+
+        assert panel == set(self._branch_names())
+        assert ("user" in panel) == shown
+        assert self._badge() == len(ids) + (0 if shown else 1)
+
+    def test_the_page_asks_for_no_depth_of_its_own(self):
+        """The routes' default is the depth the panel and the badge judge
+        at. A depth written into the page could drift from it unseen."""
+        script = self.client.get("/viewer.js").get_data(as_text=True)
+
+        assert "fetch('/api/graph/tree')" in script
+        assert "fetch('/api/graph/nodes')" in script
+        assert "max_depth" not in script
+
+    def test_the_badge_leaves_out_the_nodes_of_a_hidden_branch(self):
+        self.store.create_node(name="Empty", description="Nothing yet", parent_id="user")
+        self.store.create_node(
+            name="Rivers", description="Looked up", data="La Loire se jette dans l'Atlantique.",
+            parent_id="world",
+        )
+
+        ids, _ = self._canvas()
+
+        assert self._badge() == len(ids)
+
+    def test_the_badge_counts_a_branch_once_it_holds_something(self):
+        before = self._badge()
+
+        self.store.update_node("directives", data="Il collectionne les cartes postales anciennes.")
+
+        assert self._badge() == before + 1
 
 
 @pytest.mark.unit
