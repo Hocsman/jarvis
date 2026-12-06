@@ -3,7 +3,7 @@ Tool Router — Implicit Intent & Multi-Tool Coverage (Live)
 
 The existing router evals (test_tool_selection.py, test_tool_router_context_aware.py)
 lean on queries whose keywords almost name the tool ("search the web for X",
-"log that I had Y"). In production the router fails on a different shape of
+"remind me in twenty minutes to Y"). In production the router fails on a different shape of
 query: the words don't correspond to tool names, or the query needs more than
 one tool to be answered usefully.
 
@@ -128,7 +128,7 @@ class TestImplicitIntent:
         print(f"  Selected: {selected}")
 
         # Floor invariant (soft — small router models sometimes collapse to
-        # only the mandatory tools on dietary/advisory queries). Tracked as
+        # only the mandatory tools on advisory queries). Tracked as
         # xfail so a future router improvement flips this to an unexpected
         # pass.
         if not real:

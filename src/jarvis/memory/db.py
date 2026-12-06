@@ -11,6 +11,10 @@ from ..debug import debug_log
 # Bumped whenever the shape changes, so a later version can migrate.
 _SCHEMA_VERSION = 5
 
+# A database from an earlier version may also hold a `meals` table. No
+# code reads it and nothing removes it: its rows are the user's. The
+# name is taken.
+
 _SCHEMA_SQL = """
 PRAGMA journal_mode=WAL;
 PRAGMA synchronous=NORMAL;

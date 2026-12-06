@@ -6,7 +6,7 @@ base class defaults to destructive for exactly that reason: a new tool
 added next year, by someone who never read this file, asks before it
 acts rather than sliding through.
 
-Three tools write and are still free. `remember`, `forget` and
+Some tools write and are still free. `remember`, `forget` and
 `setReminder` only ever touch Yuba's own files and database — text the user can reopen
 and correct by hand, never their machine and never anything outward. A
 tool that writes is not automatically a tool that costs you something.
