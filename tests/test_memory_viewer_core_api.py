@@ -174,8 +174,8 @@ class TestKnowledgeTabHidesInertBranches:
         self.store.close()
         memory_viewer._graph_store = None
 
-    def _branch_names(self):
-        tree = self.client.get("/api/graph/tree").get_json()
+    def _branch_names(self, query=""):
+        tree = self.client.get(f"/api/graph/tree{query}").get_json()
         return [child["node"]["id"] for child in tree.get("children", [])]
 
     def test_an_emptied_user_branch_is_not_shown(self):
@@ -208,8 +208,8 @@ class TestKnowledgeTabHidesInertBranches:
         edges = {(edge["source"], edge["target"]) for edge in data["edges"]}
         return ids, edges
 
-    def _canvas_branch_names(self):
-        _, edges = self._canvas()
+    def _canvas_branch_names(self, query=""):
+        _, edges = self._canvas(query)
         return {target for source, target in edges if source == "root"}
 
     def test_the_canvas_leaves_out_the_emptied_branches(self):
@@ -266,7 +266,38 @@ class TestKnowledgeTabHidesInertBranches:
 
         assert self._canvas_branch_names() == set(self._branch_names())
 
-    def test_a_branch_asked_for_by_name_is_still_drawn(self):
+    @pytest.mark.parametrize("max_depth", [1, 2, 3, 20])
+    def test_the_canvas_and_the_tree_judge_a_branch_on_the_same_nodes(self, max_depth):
+        """Both views read the graph to the depth asked for, and judge a
+        branch only on what that depth reaches. Text three levels below
+        the root is in reach from a depth of 3: below it both views hide
+        the branch, from it both show it."""
+        middle = self.store.create_node(name="Middle", description="Empty", parent_id="user")
+        self.store.create_node(
+            name="Deep", description="Holds text", data="Il range ses livres par couleur.",
+            parent_id=middle.id,
+        )
+        query = f"?max_depth={max_depth}"
+
+        canvas = self._canvas_branch_names(query)
+
+        assert canvas == set(self._branch_names(query))
+        assert ("user" in canvas) == (max_depth >= 3)
+
+    def test_a_superseded_branch_moved_off_the_root_is_left_as_it_is(self):
+        """Only the root's own children are hidden. Moved under another
+        node, the branch is an ordinary node in both views."""
+        self.store.update_node("user", parent_id="world")
+
+        ids, edges = self._canvas()
+        tree = self.client.get("/api/graph/tree").get_json()
+        world = next(c for c in tree["children"] if c["node"]["id"] == "world")
+
+        assert "user" in ids
+        assert ("world", "user") in edges
+        assert "user" in [c["node"]["id"] for c in world["children"]]
+
+    def test_a_branch_asked_for_by_its_id_is_still_drawn(self):
         """Only the view from the root hides them, as the tree route does."""
         ids, _ = self._canvas("?root=user")
 
