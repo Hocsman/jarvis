@@ -295,7 +295,7 @@ The graph explorer appears as the **Knowledge** tab in the memory viewer, the la
 | DELETE | `/api/graph/node/<id>` | Delete node (not root) |
 | GET | `/api/graph/recent` | Recently accessed nodes |
 | GET | `/api/graph/top` | Most frequently accessed nodes |
-| GET | `/api/graph/stats` | Node count as the Knowledge tab shows it (the nodes of the emptied `user` and `directives` branches are not counted) and total data tokens (`total_tokens = 0` means the graph holds no knowledge) |
+| GET | `/api/graph/stats` | Node count, less the nodes of the emptied `user` and `directives` branches the Knowledge tab hides, and total data tokens (`total_tokens = 0` means the graph holds no knowledge) |
 | POST | `/api/graph/import-diary` | Import all diary summaries into graph (streaming NDJSON) |
 | POST | `/api/graph/consolidate-all` | Self-consolidate every populated node of the World branch under `SPLIT_THRESHOLD` (streaming NDJSON) — runs the merge LLM with no new facts on each such node so updated conventions and supersession rules apply to historical data |
 

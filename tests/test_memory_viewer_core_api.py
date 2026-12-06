@@ -333,12 +333,49 @@ class TestKnowledgeTabHidesInertBranches:
         assert self._root_panel_children() == set(self._branch_names())
 
     def test_a_hidden_branch_opened_by_its_id_still_shows_its_details(self):
+        """Only Root's children are filtered: the branch itself, opened by
+        its id, lists its own empty children as they are."""
+        child = self.store.create_node(name="Empty", description="Nothing yet", parent_id="user")
+
         resp = self.client.get("/api/graph/node/user", headers=self.auth)
 
         assert resp.status_code == 200
         assert resp.get_json()["node"]["id"] == "user"
+        assert [c["id"] for c in resp.get_json()["children"]] == [child.id]
 
-    def test_the_badge_does_not_count_what_the_canvas_leaves_out(self):
+    @pytest.mark.parametrize("text_depth, shown", [(10, True), (11, False)])
+    def test_roots_panel_and_the_badge_judge_at_the_depth_the_page_reads(self, text_depth, shown):
+        """They take no depth, so they judge at the page's ten levels and
+        agree with the tree and the canvas. Text at the eleventh level is
+        out of reach: the branch is hidden, but that node is still stored,
+        and the badge, which counts stored nodes, still counts it."""
+        parent = "user"
+        for level in range(2, text_depth):
+            parent = self.store.create_node(
+                name=f"Level {level}", description="Empty", parent_id=parent,
+            ).id
+        self.store.create_node(
+            name="Deep", description="Holds text", data="Il range ses livres par couleur.",
+            parent_id=parent,
+        )
+
+        ids, _ = self._canvas()
+        panel = self._root_panel_children()
+
+        assert panel == set(self._branch_names())
+        assert ("user" in panel) == shown
+        assert self._badge() == len(ids) + (0 if shown else 1)
+
+    def test_the_page_asks_for_no_depth_of_its_own(self):
+        """The routes' default is the depth the panel and the badge judge
+        at. A depth written into the page could drift from it unseen."""
+        script = self.client.get("/viewer.js").get_data(as_text=True)
+
+        assert "fetch('/api/graph/tree')" in script
+        assert "fetch('/api/graph/nodes')" in script
+        assert "max_depth" not in script
+
+    def test_the_badge_leaves_out_the_nodes_of_a_hidden_branch(self):
         self.store.create_node(name="Empty", description="Nothing yet", parent_id="user")
         self.store.create_node(
             name="Rivers", description="Looked up", data="La Loire se jette dans l'Atlantique.",
