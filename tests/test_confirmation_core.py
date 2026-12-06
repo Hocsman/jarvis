@@ -60,7 +60,7 @@ def test_changing_any_argument_changes_the_digest():
 
 def test_changing_the_tool_changes_the_digest():
     """An approval for one tool must never carry to another."""
-    assert fingerprint("localFiles", {"x": 1}) != fingerprint("deleteMeal", {"x": 1})
+    assert fingerprint("localFiles", {"x": 1}) != fingerprint("remember", {"x": 1})
 
 
 def test_an_added_argument_changes_the_digest():
@@ -312,7 +312,7 @@ def test_a_pending_action_cannot_be_edited_after_it_is_raised():
     )
 
     with pytest.raises(Exception):
-        p.tool = "deleteMeal"
+        p.tool = "remember"
 
 
 def test_expiry_is_measured_on_a_clock_that_cannot_go_backwards():

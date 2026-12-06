@@ -12,7 +12,7 @@ The asymmetry behind every default here: refusing a harmless tool costs a turn, 
 |------|---------|----------|
 | `lecture` | Looks, changes nothing outside Yuba's own store | `webSearch`, `getWeather`, `getTime`, `remember`, `forget` |
 | `action` | Changes something recoverable, or takes something of the user's to the reply model | `refreshMCPTools`, `screenshot`, `readAgenda`, an MCP tool with neither hint |
-| `destructif` | Changes something that may not come back | `localFiles` writing or deleting, `deleteMeal`, anything unclassified |
+| `destructif` | Changes something that may not come back | `localFiles` writing or deleting, anything unclassified |
 
 `screenshot` changes nothing and is `action` all the same. A `lecture` looks at the world; this one looks at him: the text of whatever he has open, handed to the reply model, which with a remote one cannot be taken back. Asked about by default, and answerable aloud (`builtin/screenshot.spec.md`). `readAgenda` is `action` for the same reason: it changes nothing, and what it hands to the reply model is his days (`builtin/agenda/read_agenda.spec.md`).
 

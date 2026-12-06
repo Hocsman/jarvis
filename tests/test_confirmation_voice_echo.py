@@ -103,8 +103,8 @@ def test_the_tool_name_reaches_the_question():
 
 
 def test_the_template_is_what_gets_spoken():
-    assert describe_action("deleteMeal", {}, RISK_ACTION).spoken == \
-        SPOKEN_TEMPLATE.format(tool="deleteMeal")
+    assert describe_action("refreshMCPTools", {}, RISK_ACTION).spoken == \
+        SPOKEN_TEMPLATE.format(tool="refreshMCPTools")
 
 
 # ── What she says when the name has to go ─────────────────────────────

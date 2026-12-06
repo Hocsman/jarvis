@@ -182,8 +182,7 @@ def test_the_property_is_used_when_given(db, tool):
 
 
 def test_it_falls_back_to_what_the_user_said(db, tool):
-    """Same precedence as logMeal: a model that forgets the property has
-    not lost the request."""
+    """A model that forgets the property has not lost the request."""
     seen = {}
 
     def _capture(cfg, utterance, **kw):

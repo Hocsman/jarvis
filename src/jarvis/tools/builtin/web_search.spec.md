@@ -95,14 +95,14 @@ this fence.
 The same module composes every `<<<BEGIN …>>>` / `<<<END …>>>` marker in
 the code (`opening` / `closing` of a kind): the fences tools put round
 text they did not write (this one, `fetchWebPage`'s, `screenshot`'s,
-`readAgenda`'s, `logMeal`'s) and the one the step resolver puts round the memory block
+`readAgenda`'s) and the one the step resolver puts round the memory block
 (`reply/planner.spec.md`). Of those kinds, the ones that travel in a tool
 result are listed apart (`IN_TOOL_RESULTS`: `WEB_EXTRACT`,
 `SCREEN_TEXT` and `AGENDA_TEXT`). They are the only ones `block` builds, the only ones whose
 markers carry a number, the only ones found in a result (`opened`, by the
 opening marker whatever its number) and the only ones the carry-over
-closes. A fence that is a prompt of its own (`logMeal`'s, the memory
-block's, the diary sweep's) is written with no number and no reminder.
+closes. A fence that is a prompt of its own (the memory block's, the
+diary sweep's) is written with no number and no reminder.
 
 It also composes the one fence that carries no name
 (`bare(text)`): a `<<<` line, the text with every run of three or more

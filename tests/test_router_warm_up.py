@@ -36,7 +36,7 @@ class _Spec:
 def _catalogue():
     return {
         "getWeather": _Tool("getWeather", "Get current weather conditions for a place."),
-        "fetchMeals": _Tool("fetchMeals", "Retrieve the meals the user logged."),
+        "getTime": _Tool("getTime", "Tell the time in a city or timezone."),
         "webSearch": _Tool("webSearch", "Search the web for current information."),
         "stop": _Tool("stop", "End the current conversation."),
         "forget": _Tool("forget", "Retire a stored fact."),

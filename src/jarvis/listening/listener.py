@@ -4199,7 +4199,7 @@ class VoiceListener(threading.Thread):
         wake_title = wake_word.title()
         print(f"\n{'─' * 50}\n🎙️  Listening! Try:", flush=True)
         print(f"      {self._weather_example(wake_title)}", flush=True)
-        print(f"      \"I just ate a Big Mac, {wake_title}.\"", flush=True)
+        print(f"      \"Remind me in twenty minutes to take the bread out, {wake_title}.\"", flush=True)
         print(f"      \"What are you thinking, {wake_title}?\"", flush=True)
         print(f"      \"What do you know about me, {wake_title}?\"", flush=True)
 

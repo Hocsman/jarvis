@@ -16,7 +16,6 @@ from src.jarvis.utils.fence import (
     IN_TOOL_RESULTS,
     RELEVANT_MEMORY,
     SCREEN_TEXT,
-    USER_TEXT,
     WEB_EXTRACT,
     bare,
     block,
@@ -73,9 +72,6 @@ MARKERS = {
     ),
     AGENDA_TEXT: (
         "<<<BEGIN UNTRUSTED AGENDA TEXT>>>", "<<<END UNTRUSTED AGENDA TEXT>>>",
-    ),
-    USER_TEXT: (
-        "<<<BEGIN UNTRUSTED USER TEXT>>>", "<<<END UNTRUSTED USER TEXT>>>",
     ),
     RELEVANT_MEMORY: (
         "<<<BEGIN RELEVANT MEMORY>>>", "<<<END RELEVANT MEMORY>>>",
@@ -236,7 +232,7 @@ def test_every_fence_a_result_opens_is_found_in_order():
     "<<<BEGIN UNTRUSTED WEB EXTRACT>>> with no number",
     "<<BEGIN UNTRUSTED WEB EXTRACT 0a1b2c3d>> two brackets",
     "<<<BEGIN UNTRUSTED WEB EXTRACT 0A1B2C3D>>> not as a number is drawn",
-    "<<<BEGIN UNTRUSTED USER TEXT 0a1b2c3d>>> a kind no result carries",
+    "<<<BEGIN UNTRUSTED HARBOUR LOG 0a1b2c3d>>> a kind no result carries",
     "<<<BEGIN RELEVANT MEMORY 0a1b2c3d>>> nor this one",
 ])
 def test_text_that_only_names_a_fence_opens_none(text):
@@ -314,9 +310,9 @@ def test_text_with_no_fence_is_left_alone():
     assert close_cut_fences("plain result…") == "plain result…"
 
 
-@pytest.mark.parametrize("kind", [USER_TEXT, RELEVANT_MEMORY])
+@pytest.mark.parametrize("kind", [RELEVANT_MEMORY])
 def test_a_fence_that_travels_in_no_tool_result_is_not_closed_there(kind):
-    """These two fence a prompt of their own. One found open in a tool
+    """This one fences a prompt of its own. One found open in a tool
     result was written by that result, and is not closed on its behalf."""
     cut = f"Result:\n{opening(kind)}\nsome of the text…"
 
@@ -581,10 +577,10 @@ def test_a_block_cut_downstream_is_closed_again(kind):
     assert close_cut_fences(cut).endswith(ending(kind, _number_of(fenced, kind)))
 
 
-@pytest.mark.parametrize("kind", ["HARBOUR LOG", USER_TEXT, RELEVANT_MEMORY])
+@pytest.mark.parametrize("kind", ["HARBOUR LOG", RELEVANT_MEMORY])
 def test_a_kind_no_reader_knows_is_refused(kind):
     """Nothing downstream would close such a fence after a truncation,
-    and that holds for the two kinds that fence a prompt of their own."""
+    and that holds for the kind that fences a prompt of its own."""
     with pytest.raises(ValueError):
         block(kind, "Label", "text")
 

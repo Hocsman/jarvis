@@ -52,16 +52,16 @@ class Tool(ABC):
 
         Implementation guideline:
         - Put all operational logic directly in the `run` method.
-        - Keep helper functions module-level only when they provide clear reuse (e.g. nutrition
-            extraction helpers used by multiple code paths / tests). Otherwise inline.
+        - Keep helper functions module-level only when they provide clear reuse (e.g. the
+            weather tool's place extractor, which tests patch). Otherwise inline.
         - `run` receives validated args (per schema) and a `ToolContext` giving access to db, cfg,
             prompts, redacted_text, retry allowance, and a user_print callable.
     """
 
     # Whether running this writes Yuba's own state — the core files, the
-    # meals log, the reminders table.
+    # reminders table.
     #
-    # A second axis, not a louder risk. Four tools return ``lecture``
+    # A second axis, not a louder risk. Three tools return ``lecture``
     # from ``risk_for`` and all justify it the same way: they write only
     # into files the user can reopen and correct by hand. That reasoning
     # is sound and depends entirely on someone being there. At 14:00 a

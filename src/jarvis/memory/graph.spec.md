@@ -273,7 +273,7 @@ Note: the always-on core profile, injected on every turn, is separate from query
 
 ## UI: Memory Viewer Integration
 
-The graph explorer appears as the **Knowledge** tab in the memory viewer, positioned between the Diary and Meals tabs.
+The graph explorer appears as the **Knowledge** tab in the memory viewer, the last of its tabs.
 
 ### Three-Panel Layout
 

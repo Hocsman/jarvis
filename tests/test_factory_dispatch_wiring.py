@@ -96,10 +96,6 @@ def _only_called(mocks, expected: str) -> None:
         ("src.jarvis.memory.graph_ops", "call_llm_direct", _ollama_cfg, "ollama"),
         ("src.jarvis.memory.graph_ops", "call_llm_direct", _openai_cfg, "openai_compatible"),
         ("src.jarvis.memory.graph_ops", "call_llm_direct", _anthropic_cfg, "anthropic"),
-        # Builtin tools
-        ("src.jarvis.tools.builtin.nutrition.log_meal", "call_llm_direct", _ollama_cfg, "ollama"),
-        ("src.jarvis.tools.builtin.nutrition.log_meal", "call_llm_direct", _openai_cfg, "openai_compatible"),
-        ("src.jarvis.tools.builtin.nutrition.log_meal", "call_llm_direct", _anthropic_cfg, "anthropic"),
     ],
 )
 def test_call_llm_direct_wrapper_dispatches_via_factory(

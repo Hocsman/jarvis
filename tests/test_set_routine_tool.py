@@ -74,7 +74,7 @@ def _context(db, cfg, *, texte="", origin="voix"):
 
 
 _LIBRE = ToolPolicy.parse(
-    "## Libre\n- webSearch\n- fetchWebPage\n- getWeather\n- fetchMeals\n"
+    "## Libre\n- webSearch\n- fetchWebPage\n- getWeather\n- getTime\n"
 )
 
 
@@ -223,7 +223,7 @@ def test_an_unnarrowed_answer_is_treated_as_no_answer(db, cfg):
     An answer is an answer; too many is the absence of one."""
     result = _run(db, cfg, {
         "routine": "x",
-        "outils": ["webSearch", "fetchWebPage", "getWeather", "fetchMeals",
+        "outils": ["webSearch", "fetchWebPage", "getWeather", "getTime",
                    "localFiles", "screenshot"],
     })
 
