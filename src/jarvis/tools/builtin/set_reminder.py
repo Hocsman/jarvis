@@ -76,11 +76,11 @@ class SetReminderTool(Tool):
 
     @property
     def inputSchema(self) -> Dict[str, Any]:
-        # One optional property, following log_meal's reasoning. It is
-        # what makes the planner's fast path work: `setReminder
-        # rappel='…'` is a concrete key='value', so the step dispatches
-        # without the resolver — which would otherwise be asked to
-        # hallucinate a timestamp, the exact failure this avoids.
+        # One optional property. It is what makes the planner's fast
+        # path work: `setReminder rappel='…'` is a concrete key='value',
+        # so the step dispatches without the resolver — which would
+        # otherwise be asked to hallucinate a timestamp, the exact
+        # failure this avoids.
         return {
             "type": "object",
             "properties": {

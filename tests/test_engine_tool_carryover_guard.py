@@ -193,15 +193,15 @@ def test_successful_previous_tool_does_not_trigger_carryover(
     _mock_graph, _mock_warm, _mock_fmt,
 ):
     """A successful prior tool call means the chain completed. A genuine
-    new short ask ("log my breakfast") must NOT inherit the prior tool —
+    new short ask ("remind me at noon") must NOT inherit the prior tool —
     that would noisily widen the allow-list for unrelated turns and
     risks small models replaying the previous tool. The router pick
     stands on its own.
     """
     mock_chat.side_effect = [
-        {"message": {"content": "Logged."}},
+        {"message": {"content": "Noted."}},
     ]
-    mock_extract.side_effect = ["Logged."]
+    mock_extract.side_effect = ["Noted."]
 
     db = Mock()
     cfg = _mock_cfg()
@@ -212,13 +212,13 @@ def test_successful_previous_tool_does_not_trigger_carryover(
 
     with patch(
         "src.jarvis.reply.engine.select_tools",
-        return_value=["logMeal"],
+        return_value=["setReminder"],
     ):
         run_reply_engine(db=db, cfg=cfg, tts=None,
-                         text="log my breakfast", dialogue_memory=dm)
+                         text="remind me at noon", dialogue_memory=dm)
 
     tool_names = _tool_names_from_chat_call(mock_chat.call_args_list[-1])
-    assert "logMeal" in tool_names
+    assert "setReminder" in tool_names
     assert "getWeather" not in tool_names, (
         "successful prior tool must not be carried over; "
         f"saw {sorted(tool_names)}"

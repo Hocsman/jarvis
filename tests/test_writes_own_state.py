@@ -1,6 +1,6 @@
 """A justification that is true at 14:00 and false at 07:00.
 
-Four tools return `lecture` from `risk_for`, and all four carry the same
+Three tools return `lecture` from `risk_for`, and all three carry the same
 sentence word for word to explain why: they write "only into Yuba's own
 files and database — text the user can reopen and correct by hand".
 
@@ -25,11 +25,11 @@ from src.jarvis.tools.policy import RISK_READ
 from src.jarvis.tools.registry import BUILTIN_TOOLS
 
 
-# ── The four that write Yuba's own state ──────────────────────────────
+# ── The tools that write Yuba's own state ─────────────────────────────
 
 
 @pytest.mark.parametrize("name", [
-    "remember", "forget", "setReminder", "logMeal", "setRoutine",
+    "remember", "forget", "setReminder", "setRoutine",
     "cancelRoutine", "setGoal", "noteGoal", "closeGoal", "listGoals",
 ])
 def test_a_tool_that_writes_yubas_state_says_so(name):
@@ -37,8 +37,7 @@ def test_a_tool_that_writes_yubas_state_says_so(name):
 
 
 @pytest.mark.parametrize("name", [
-    "remember", "forget", "setReminder", "logMeal", "cancelRoutine",
-    "listGoals",
+    "remember", "forget", "setReminder", "cancelRoutine", "listGoals",
 ])
 def test_and_still_counts_as_reading(name):
     """Raising the risk would make her ask permission to write down what
@@ -73,8 +72,8 @@ def test_the_one_that_does_not_count_as_reading():
 
 
 @pytest.mark.parametrize("name", [
-    "webSearch", "getWeather", "fetchMeals", "localFiles", "screenshot",
-    "fetchWebPage", "deleteMeal", "stop", "toolSearchTool", "refreshMCPTools",
+    "webSearch", "getWeather", "getTime", "localFiles", "screenshot",
+    "fetchWebPage", "stop", "toolSearchTool", "refreshMCPTools",
 ])
 def test_a_tool_that_does_not_write_her_state_says_that_too(name):
     assert BUILTIN_TOOLS[name].writes_own_state is False
@@ -132,11 +131,11 @@ def test_every_builtin_declares_it_either_way():
 
 
 def test_the_prose_no_longer_carries_the_claim_alone():
-    """The four docstrings said this in words. Words are not readable by
+    """The three docstrings said this in words. Words are not readable by
     the routine runner, which is what has to act on it."""
     import inspect
 
-    for name in ("remember", "forget", "setReminder", "logMeal"):
+    for name in ("remember", "forget", "setReminder"):
         source = inspect.getsource(type(BUILTIN_TOOLS[name]))
         assert "writes_own_state" in source, (
             f"{name} still explains this only in prose"

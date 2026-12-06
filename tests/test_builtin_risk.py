@@ -6,8 +6,8 @@ base class defaults to destructive for exactly that reason: a new tool
 added next year, by someone who never read this file, asks before it
 acts rather than sliding through.
 
-Three tools write and are still free. `remember`, `forget` and `logMeal`
-only ever touch Yuba's own files and database — text the user can reopen
+Three tools write and are still free. `remember`, `forget` and
+`setReminder` only ever touch Yuba's own files and database — text the user can reopen
 and correct by hand, never their machine and never anything outward. A
 tool that writes is not automatically a tool that costs you something.
 """
@@ -27,7 +27,7 @@ def _risk(name, args=None):
 
 @pytest.mark.parametrize("name", [
     "webSearch", "fetchWebPage", "getWeather",
-    "fetchMeals", "toolSearchTool", "stop",
+    "getTime", "toolSearchTool", "stop",
 ])
 def test_a_tool_that_only_looks_is_read(name):
     assert _risk(name) == RISK_READ
@@ -36,7 +36,7 @@ def test_a_tool_that_only_looks_is_read(name):
 # ── Writing inside Yuba is still free, and says why ───────────────────
 
 
-@pytest.mark.parametrize("name", ["remember", "forget", "logMeal"])
+@pytest.mark.parametrize("name", ["remember", "forget", "setReminder"])
 def test_writing_only_to_yubas_own_store_is_read(name):
     assert _risk(name) == RISK_READ
 
@@ -46,10 +46,6 @@ def test_reading_his_screen_is_asked_about():
     whatever he has open, and the text goes to the reply model. Free, any
     turn could send that off the machine unasked."""
     assert _risk("screenshot") == RISK_ACTION
-
-
-def test_deleting_the_users_records_is_destructive():
-    assert _risk("deleteMeal") == RISK_DESTRUCTIVE
 
 
 # ── One name, several risks ───────────────────────────────────────────

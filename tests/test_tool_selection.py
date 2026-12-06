@@ -77,8 +77,8 @@ def _builtin():
     return {
         "webSearch": FakeTool("webSearch", "Search the web using DuckDuckGo for current information, news, or general queries."),
         "getWeather": FakeTool("getWeather", "Get current weather conditions."),
-        "logMeal": FakeTool("logMeal", "Log a single meal when the user mentions eating or drinking something."),
-        "fetchMeals": FakeTool("fetchMeals", "Retrieve meals from the database for a given time range."),
+        "setReminder": FakeTool("setReminder", "Set a reminder the user asks to be told later."),
+        "getTime": FakeTool("getTime", "Tell the time in a city or timezone."),
         "screenshot": FakeTool("screenshot", "Capture a selected screen region and OCR the text."),
         "localFiles": FakeTool("localFiles", "Safely read, write, list, append, or delete files within your home directory."),
         "stop": FakeTool("stop", "End the current conversation."),
@@ -184,15 +184,15 @@ class TestKeywordStrategy:
     @pytest.mark.unit
     def test_weather_query_excludes_irrelevant(self):
         result = select_tools("what's the weather in London", _builtin(), {}, strategy=ToolSelectionStrategy.KEYWORD)
-        assert "logMeal" not in result
+        assert "setReminder" not in result
         assert "screenshot" not in result
 
     @pytest.mark.unit
-    def test_meal_query_selects_meal_tools(self):
+    def test_time_query_selects_time_tool(self):
         """The overlap is on whole words: a query reaches a tool through a
         word its name or description carries."""
-        result = select_tools("which meals did I have yesterday", _builtin(), {}, strategy=ToolSelectionStrategy.KEYWORD)
-        assert "fetchMeals" in result
+        result = select_tools("what time is it in Tokyo", _builtin(), {}, strategy=ToolSelectionStrategy.KEYWORD)
+        assert "getTime" in result
         assert "getWeather" not in result
 
     @pytest.mark.unit
@@ -286,7 +286,8 @@ class TestEmbeddingStrategy:
         backend = _embedding_backend({
             "weather": [1.0, 0.0, 0.0, 0.0],      # query + weather tool
             "search": [0.0, 1.0, 0.0, 0.0],
-            "meal": [0.0, 0.0, 1.0, 0.0],
+            "reminder": [0.0, 0.0, 1.0, 0.0],
+            "time": [0.0, 0.0, 1.0, 0.0],
             "screen": [0.0, 0.0, 0.0, 1.0],
             "file": [0.1, 0.1, 0.1, 0.1],
             "conversation": [0.1, 0.1, 0.1, 0.1],
@@ -381,8 +382,8 @@ class TestEmbeddingStrategy:
             "weather": [1.0, 0.0, 0.0, 0.0],     # query
             "get weather": strong,                  # getWeather → high sim
             "web search": good,                     # webSearch → just above cutoff
-            "log meal": weak,                       # logMeal → low sim
-            "fetch meals": weak,                    # fetchMeals → low sim
+            "set reminder": weak,                   # setReminder → low sim
+            "get time": weak,                       # getTime → low sim
             "screen": weak,                         # screenshot → low sim
             "file": weak,                           # localFiles → low sim
         }
@@ -463,9 +464,9 @@ class TestLLMStrategy:
             llm_model="test",
         )
         # Keyword strategy on "weather" picks getWeather (its name + desc both
-        # contain "weather"); irrelevant tools like fetchMeals must NOT appear.
+        # contain "weather"); irrelevant tools like getTime must NOT appear.
         assert "getWeather" in result
-        assert "fetchMeals" not in result
+        assert "getTime" not in result
         assert "homeassistant__turn_on" not in result
         # The pick is flagged so a caller that caches picks leaves it out.
         assert result.degraded is True
@@ -483,7 +484,7 @@ class TestLLMStrategy:
             llm_model="test",
         )
         assert "getWeather" in result
-        assert "fetchMeals" not in result
+        assert "getTime" not in result
         assert result.degraded is True
 
     @pytest.mark.unit
@@ -497,7 +498,7 @@ class TestLLMStrategy:
             llm_model="test",
         )
         assert "getWeather" in result
-        assert "fetchMeals" not in result
+        assert "getTime" not in result
         assert result.degraded is True
 
     @pytest.mark.unit
@@ -594,7 +595,7 @@ class TestLLMStrategy:
         The parser must strip that formatting before matching — a literal
         `webSearch` should resolve to the tool called webSearch, not be
         silently dropped as an unknown token."""
-        backend = _llm_backend(return_value="- `webSearch`, * `getWeather`, [logMeal]")
+        backend = _llm_backend(return_value="- `webSearch`, * `getWeather`, [setReminder]")
         result = select_tools(
             "chatty router",
             _builtin(), {},
@@ -604,7 +605,7 @@ class TestLLMStrategy:
         )
         assert "webSearch" in result
         assert "getWeather" in result
-        assert "logMeal" in result
+        assert "setReminder" in result
 
     @pytest.mark.unit
     def test_a_name_written_in_another_case_reaches_its_tool(self):
@@ -612,7 +613,7 @@ class TestLLMStrategy:
         lower case ("readagenda"). The answer names the right tool: it is
         offered under its own name, and the turn is not handed to the
         keyword strategy."""
-        backend = _llm_backend(return_value="getweather, LOGMEAL")
+        backend = _llm_backend(return_value="getweather, SETREMINDER")
         result = select_tools(
             "a question the router understood",
             _builtin(), {},
@@ -620,9 +621,9 @@ class TestLLMStrategy:
             llm_backend=backend,
             llm_model="test",
         )
-        assert result[:2] == ["getWeather", "logMeal"]
+        assert result[:2] == ["getWeather", "setReminder"]
         assert not result.degraded
-        assert "getweather" not in result and "LOGMEAL" not in result
+        assert "getweather" not in result and "SETREMINDER" not in result
 
     @pytest.mark.unit
     def test_one_tool_named_in_two_cases_is_offered_once(self):
@@ -694,9 +695,9 @@ class TestLLMStrategy:
         lines = []
         monkeypatch.setattr(selection, "debug_log", lambda message, *a, **k: lines.append(message))
         builtin = _builtin()
-        others = [n for n in builtin if n not in ("getWeather", "logMeal")]
+        others = [n for n in builtin if n not in ("getWeather", "setReminder")]
         assert len(others) >= _LLM_MAX_SELECTED - 1
-        answer = ["getweather"] + others[: _LLM_MAX_SELECTED - 1] + ["LOGMEAL"]
+        answer = ["getweather"] + others[: _LLM_MAX_SELECTED - 1] + ["SETREMINDER"]
 
         result = select_tools(
             "a question the router understood",
@@ -706,11 +707,11 @@ class TestLLMStrategy:
             llm_model="test",
         )
 
-        assert "getWeather" in result and "logMeal" not in result
+        assert "getWeather" in result and "setReminder" not in result
         recased = [line for line in lines if "another case" in line]
         assert len(recased) == 1
         assert "getweather -> getWeather" in recased[0]
-        assert "logMeal" not in recased[0] and "LOGMEAL" not in recased[0]
+        assert "setReminder" not in recased[0] and "SETREMINDER" not in recased[0]
 
     @pytest.mark.unit
     def test_an_exact_answer_logs_no_name_in_another_case(self, monkeypatch):
@@ -747,7 +748,7 @@ class TestLLMStrategy:
         from jarvis.tools.selection import _LLM_MAX_SELECTED
 
         backend = _llm_backend(
-            return_value="webSearch, getWeather, logMeal, fetchMeals, screenshot, localFiles, homeassistant__turn_on"
+            return_value="webSearch, getWeather, setReminder, getTime, screenshot, localFiles, homeassistant__turn_on"
         )
         result = select_tools(
             "arbitrary query",
@@ -940,7 +941,7 @@ class TestUrlCue:
             strategy=ToolSelectionStrategy.KEYWORD,
         )
         assert "getWeather" in result
-        assert "logMeal" not in result  # the pick really was narrow
+        assert "setReminder" not in result  # the pick really was narrow
         assert "fetchWebPage" in result
 
     @pytest.mark.unit

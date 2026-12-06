@@ -36,16 +36,16 @@ TOOL_SELECTION_CASES = [
         id="location weather query selects getWeather and few others",
     ),
     pytest.param(
-        "log that I had a chicken salad for lunch",
-        ["logMeal"],
+        "remind me in twenty minutes to take the bread out of the oven",
+        ["setReminder"],
         4,
-        id="meal logging selects logMeal and few others",
+        id="reminder request selects setReminder and few others",
     ),
     pytest.param(
-        "what did I eat yesterday",
-        ["fetchMeals"],
+        "what time is it in Tokyo",
+        ["getTime"],
         4,
-        id="meal recall selects fetchMeals and few others",
+        id="time query selects getTime and few others",
     ),
     pytest.param(
         "search the web for Python tutorials",

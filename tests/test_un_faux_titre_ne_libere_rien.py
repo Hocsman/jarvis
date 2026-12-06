@@ -36,11 +36,11 @@ def test_no_shape_of_heading_lets_the_section_above_carry_on():
 def test_his_own_never_list_cannot_be_freed_by_a_typo():
     """The direction that costs the most. A mistyped heading above his
     forbidden list would hand every one of them back."""
-    texte = "## Libre\n- webSearch\n### Jamais\n- deleteMeal\n- localFiles\n"
+    texte = "## Libre\n- webSearch\n### Jamais\n- notes__delete_note\n- localFiles\n"
 
     politique = ToolPolicy.parse(texte)
 
-    assert politique.verdict("deleteMeal", RISK_DESTRUCTIVE) == ASK
+    assert politique.verdict("notes__delete_note", RISK_DESTRUCTIVE) == ASK
     assert politique.verdict("localFiles", RISK_DESTRUCTIVE) == ASK
 
 
@@ -48,15 +48,15 @@ def test_a_real_heading_still_opens_its_section():
     """The control. A guard that ended every section would make the file
     inert, which reads as safe and is not: everything would fall back to
     its risk default, and a `lecture` default is free."""
-    texte = "## Libre\n- webSearch\n\n## Jamais\n- deleteMeal\n"
+    texte = "## Libre\n- webSearch\n\n## Jamais\n- notes__delete_note\n"
     politique = ToolPolicy.parse(texte)
 
     assert politique.verdict("webSearch", RISK_DESTRUCTIVE) == FREE
-    assert politique.verdict("deleteMeal", RISK_DESTRUCTIVE) == NEVER
+    assert politique.verdict("notes__delete_note", RISK_DESTRUCTIVE) == NEVER
 
 
 def test_a_heading_he_annotated_still_opens_its_section():
     """The case the first guard was written for, kept green."""
-    texte = "## Jamais (jamais, vraiment)\n- deleteMeal\n"
+    texte = "## Jamais (jamais, vraiment)\n- notes__delete_note\n"
 
-    assert ToolPolicy.parse(texte).verdict("deleteMeal", RISK_DESTRUCTIVE) == NEVER
+    assert ToolPolicy.parse(texte).verdict("notes__delete_note", RISK_DESTRUCTIVE) == NEVER

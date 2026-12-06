@@ -183,11 +183,6 @@ class TestIntegerParamsAreBounded:
         assert resp.status_code == 200
         assert len(resp.get_json()["memories"]) == 3
 
-    def test_a_negative_limit_on_meals_clamps(self, viewer):
-        resp = viewer.client.get("/api/meals?limit=-5")
-
-        assert resp.status_code == 200
-
     def test_garbage_params_do_not_raise_out_of_the_routes(self, viewer):
         for url in (
             "/api/graph/recent?limit=abc",
@@ -204,10 +199,9 @@ class TestIntegerParamsAreBounded:
 @pytest.mark.unit
 @pytest.mark.skipif(not _HAS_FLASK, reason="Flask not available")
 class TestSweepRenderersEscapeServerStrings:
-    """Node names are LLM-extracted from diary content and meal
-    descriptions from spoken text: a poisoned string reaching
-    ``innerHTML`` unescaped is script running in the page that holds
-    the launch token. The renderers escape every server-provided
+    """Node names are LLM-extracted from diary content: a poisoned string
+    reaching ``innerHTML`` unescaped is script running in the page that
+    holds the launch token. The renderers escape every server-provided
     string they interpolate, in text position and in attributes (the
     surviving ``escapeHtml`` escapes quotes, so an attribute value
     cannot be broken out of)."""
@@ -222,12 +216,6 @@ class TestSweepRenderersEscapeServerStrings:
 
         assert "${escapeHtml(msg.date)}" in html
         assert "escapeHtml(detail)" in html
-
-    def test_the_meal_card_escapes_the_description(self, viewer):
-        html = viewer_page_with_scripts(viewer.client)
-
-        assert "${escapeHtml(meal.description)}" in html
-        assert "<h3>${meal.description}</h3>" not in html
 
     def test_the_page_declares_one_quote_escaping_helper(self, viewer):
         """One ``escapeHtml``, the quote-aware one: a second, weaker

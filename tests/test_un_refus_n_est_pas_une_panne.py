@@ -48,7 +48,7 @@ def _tour(resultat, capsys=None):
                 vu.setdefault("messages", []).append(m)
         if "appelé" not in vu:
             vu["appelé"] = True
-            return _appel("deleteMeal")
+            return _appel("localFiles")
         return {"message": {"content": "compris."}}
 
     with patch("src.jarvis.memory.core.format_warm_profile_block", return_value=""), \
@@ -61,16 +61,16 @@ def _tour(resultat, capsys=None):
          patch("src.jarvis.reply.engine.extract_text_from_response",
                side_effect=["", "compris."]), \
          patch("src.jarvis.reply.engine.chat_with_messages", side_effect=_capture), \
-         patch("src.jarvis.reply.engine.select_tools", return_value=["deleteMeal"]):
+         patch("src.jarvis.reply.engine.select_tools", return_value=["localFiles"]):
         run_reply_engine(db=MagicMock(), cfg=_mock_cfg(), tts=None,
-                         text="supprime le repas de midi",
+                         text="supprime le fichier brouillon.txt",
                          dialogue_memory=DialogueMemory())
     return vu.get("messages", [])
 
 
 REFUS = ToolExecutionResult(
     success=False, refused=True,
-    reply_text=('The tool "deleteMeal" was not run: the user set it to jamais. '
+    reply_text=('The tool "localFiles" was not run: the user set it to jamais. '
                 "Tell them that, and do not offer to try again or suggest a way "
                 "around it."),
 )

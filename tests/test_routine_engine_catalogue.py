@@ -164,7 +164,7 @@ def test_an_empty_allow_list_produces_an_empty_schema():
     )
 
     assert generate_tools_json_schema([], None) == []
-    assert "logMeal" not in generate_tools_description([], None)
+    assert "getWeather" not in generate_tools_description([], None)
 
 
 def test_asking_for_nothing_in_particular_still_means_everything():
