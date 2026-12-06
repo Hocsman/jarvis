@@ -23,7 +23,7 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Optional
+from typing import Optional
 
 from ..debug import debug_log
 from ..llm import chat_is_remote, get_llm_backend, get_private_backend

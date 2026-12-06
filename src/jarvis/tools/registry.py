@@ -1,12 +1,9 @@
 from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional, Dict, Any, Tuple, List
-import sys
 import re
-import requests
 import threading
 import time
-from pathlib import Path
 import os
 
 from .builtin.screenshot import ScreenshotTool

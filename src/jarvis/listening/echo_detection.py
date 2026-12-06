@@ -1,7 +1,7 @@
 """Echo detection and suppression logic for preventing TTS feedback."""
 
 import time
-from typing import Optional, List
+from typing import Optional
 import re
 
 from ..debug import debug_log

@@ -1,6 +1,6 @@
 """Fetch meals tool for nutrition tracking."""
 
-from typing import Dict, Any, Optional, List, Callable
+from typing import Dict, Any, Optional, List
 from datetime import datetime, timezone, timedelta
 
 from ....debug import debug_log

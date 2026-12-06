@@ -1,6 +1,6 @@
 """Delete meal tool for nutrition tracking."""
 
-from typing import Dict, Any, Optional, Callable
+from typing import Dict, Any, Optional
 
 from ....debug import debug_log
 from ...base import Tool, ToolContext

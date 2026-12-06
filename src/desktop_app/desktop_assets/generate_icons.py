@@ -64,7 +64,6 @@ def create_icon(color: str, filename: str, size: int = 256) -> None:
 
 
 if __name__ == '__main__':
-    import os
     import sys
     from pathlib import Path
 

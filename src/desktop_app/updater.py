@@ -76,15 +76,6 @@ def _extract_macos_bundle(zip_path: Path, dest_dir: Path) -> None:
         zf.extractall(dest_dir)
 
 
-def _escape_applescript_path(path: Path) -> str:
-    """Escape a path for use in AppleScript POSIX file strings.
-
-    AppleScript POSIX file paths are enclosed in double quotes, so we need to
-    escape backslashes and double quotes.
-    """
-    return str(path).replace("\\", "\\\\").replace('"', '\\"')
-
-
 def _escape_batch_path(path: Path) -> str:
     """Escape a path for use in Windows batch scripts.
 

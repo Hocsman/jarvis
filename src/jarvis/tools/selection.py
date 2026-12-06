@@ -71,12 +71,6 @@ _URL_TOOL = "fetchWebPage"
 # Prevents overly aggressive filtering that would leave the model with nothing useful.
 _MIN_SELECTED = 3
 
-# Maximum number of tools to return from similarity-based strategies. A high
-# cap keeps the prompt small enough that small models (gemma4:e2b) don't drift
-# to their training priors under token pressure. When the top-ranked tool is a
-# clear winner and the rest are noise, we want 3–5 tools, not 29.
-_MAX_SELECTED = 8
-
 # Relative similarity threshold for embedding strategy.
 # A tool is kept when its cosine similarity >= top_score * _RELATIVE_THRESHOLD.
 # This adapts to the actual score distribution rather than using a fixed cutoff

@@ -5489,7 +5489,6 @@ class TestEchoCaughtBeforeBeepAndIntentJudge:
     and before the intent judge is called. This prevents:
     1. False beep on echo (user hears beep then nothing happens)
     2. Intent judge blocking the audio loop for seconds on echo
-    3. Hot window extending indefinitely from repeated echo resets
     """
 
     @patch("builtins.print")

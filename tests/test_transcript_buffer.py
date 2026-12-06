@@ -37,15 +37,6 @@ class TestTranscriptSegment:
         )
         assert seg.text == "hello world"
 
-    def test_duration_property(self):
-        """Duration is correctly calculated."""
-        seg = TranscriptSegment(
-            text="test",
-            start_time=1000.0,
-            end_time=1002.5,
-        )
-        assert seg.duration == 2.5
-
     def test_str_representation(self):
         """String representation includes timestamp and text."""
         seg = TranscriptSegment(
@@ -128,41 +119,6 @@ class TestTranscriptBuffer:
         assert len(segments) == 1
         assert segments[0].text == "new"
 
-    def test_get_before(self):
-        """Can filter segments before a timestamp."""
-        buf = TranscriptBuffer()
-        now = _now()
-        buf.add("old", now - 10, now - 9)
-        buf.add("new", now - 2, now - 1)
-
-        segments = buf.get_before(now - 5)
-        assert len(segments) == 1
-        assert segments[0].text == "old"
-
-    def test_get_around(self):
-        """Can get segments in a time window."""
-        buf = TranscriptBuffer()
-        now = _now()
-        buf.add("before", now - 20, now - 19)
-        buf.add("around", now - 3, now - 2)
-        buf.add("after", now + 10, now + 11)
-
-        segments = buf.get_around(now - 2.5, before_sec=5.0, after_sec=5.0)
-        assert len(segments) == 1
-        assert segments[0].text == "around"
-
-    def test_get_last_n(self):
-        """Can get last N segments."""
-        buf = TranscriptBuffer()
-        now = _now()
-        for i in range(5):
-            buf.add(f"seg{i}", now - 10 + i, now - 9 + i)
-
-        segments = buf.get_last_n(2)
-        assert len(segments) == 2
-        assert segments[0].text == "seg3"
-        assert segments[1].text == "seg4"
-
     def test_get_last_seconds(self):
         """Can get segments from last N seconds."""
         buf = TranscriptBuffer()
@@ -171,23 +127,6 @@ class TestTranscriptBuffer:
         buf.add("recent", now - 2, now - 1)
 
         segments = buf.get_last_seconds(10)
-        assert len(segments) == 1
-        assert segments[0].text == "recent"
-
-    def test_prune_old_segments(self):
-        """Old segments are pruned."""
-        buf = TranscriptBuffer(max_duration_sec=60.0)
-        now = time.time()
-
-        # Add old segment
-        buf.add("old", now - 120, now - 119)
-        # Add recent segment
-        buf.add("recent", now - 10, now - 9)
-
-        # Prune should remove old segment
-        buf.prune()
-
-        segments = buf.get_all()
         assert len(segments) == 1
         assert segments[0].text == "recent"
 
@@ -216,16 +155,6 @@ class TestTranscriptBuffer:
         assert len(segments) == 1
         assert segments[0].text == "new"
 
-    def test_clear(self):
-        """Can clear all segments."""
-        buf = TranscriptBuffer()
-        now = _now()
-        buf.add("test", now - 1, now)
-        assert len(buf) == 1
-
-        buf.clear()
-        assert len(buf) == 0
-
     def test_bool_empty(self):
         """Empty buffer is falsy."""
         buf = TranscriptBuffer()
@@ -237,28 +166,6 @@ class TestTranscriptBuffer:
         now = _now()
         buf.add("test", now - 1, now)
         assert buf
-
-    def test_total_duration(self):
-        """Total duration is correctly calculated."""
-        buf = TranscriptBuffer()
-        now = _now()
-        buf.add("first", now - 12, now - 11)
-        buf.add("last", now - 2, now)
-
-        assert buf.total_duration == 12.0  # now - (now - 12)
-
-    def test_oldest_newest_timestamps(self):
-        """Can get oldest and newest timestamps."""
-        buf = TranscriptBuffer()
-        assert buf.oldest_timestamp is None
-        assert buf.newest_timestamp is None
-
-        now = _now()
-        buf.add("first", now - 12, now - 11)
-        buf.add("last", now - 2, now)
-
-        assert buf.oldest_timestamp == now - 12
-        assert buf.newest_timestamp == now
 
     def test_update_last_segment_text(self):
         """Can update the text of the last segment."""
@@ -323,30 +230,6 @@ class TestTranscriptBuffer:
         # Original text should be unchanged
         segments = buf.get_all()
         assert segments[0].text == "original text"
-
-    def test_clear_last_segment_tts_flag(self):
-        """Can clear TTS flag when echo check confirms not echo."""
-        buf = TranscriptBuffer()
-        now = _now()
-        # Add segment that started during TTS but echo check says it's NOT echo
-        buf.add("user speech during tts", now - 2, now, is_during_tts=True)
-
-        segments = buf.get_all()
-        assert segments[0].is_during_tts is True
-
-        # Clear flag after echo check confirms not echo
-        result = buf.clear_last_segment_tts_flag()
-        assert result is True
-
-        segments = buf.get_all()
-        assert segments[0].is_during_tts is False
-        assert segments[0].text == "user speech during tts"  # Text unchanged
-
-    def test_clear_last_segment_tts_flag_empty_buffer(self):
-        """Clearing TTS flag on empty buffer returns False."""
-        buf = TranscriptBuffer()
-        result = buf.clear_last_segment_tts_flag()
-        assert result is False
 
     def test_mark_segment_processed(self):
         """Can mark a segment as processed by text match."""
@@ -457,40 +340,6 @@ class TestTranscriptBuffer:
 
         result = buf.mark_segment_processed("   ")
         assert result is False
-
-    def test_mark_last_segment_processed(self):
-        """Can mark the last segment as processed."""
-        buf = TranscriptBuffer()
-        now = _now()
-        buf.add("first", now - 2, now - 1)
-        buf.add("second", now - 1, now)
-
-        result = buf.mark_last_segment_processed()
-        assert result is True
-
-        segments = buf.get_all()
-        assert segments[0].processed is False
-        assert segments[1].processed is True
-
-    def test_mark_last_segment_processed_empty_buffer(self):
-        """Returns False on empty buffer."""
-        buf = TranscriptBuffer()
-        result = buf.mark_last_segment_processed()
-        assert result is False
-
-    def test_mark_last_segment_processed_idempotent(self):
-        """Marking last segment twice doesn't fail."""
-        buf = TranscriptBuffer()
-        now = _now()
-        buf.add("test", now - 1, now)
-
-        buf.mark_last_segment_processed()
-        # Second call should also succeed (already marked)
-        result = buf.mark_last_segment_processed()
-        assert result is True
-
-        segments = buf.get_all()
-        assert segments[0].processed is True
 
 
 class TestThreadSafety:

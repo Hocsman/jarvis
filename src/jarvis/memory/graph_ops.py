@@ -48,7 +48,6 @@ from .graph import (
     BRANCH_DIRECTIVES,
     BRANCH_USER,
     BRANCH_WORLD,
-    FIXED_BRANCHES,
     FIXED_BRANCH_IDS,
     GraphMemoryStore,
     MAX_TRAVERSAL_DEPTH,

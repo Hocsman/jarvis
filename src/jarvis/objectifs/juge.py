@@ -31,8 +31,7 @@ it anywhere.
 
 from __future__ import annotations
 
-import json
-from typing import List, Optional
+from typing import Optional
 
 from ..debug import debug_log
 from ..llm import get_private_backend

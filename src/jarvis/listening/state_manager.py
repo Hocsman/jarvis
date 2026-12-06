@@ -294,36 +294,6 @@ class StateManager:
                 self._hot_window_expiry_timer.cancel()
                 self._hot_window_expiry_timer = None
 
-    def reset_hot_window_expiry(self) -> None:
-        """Reset the hot window expiry timer to give the user the full window.
-
-        Called when echo is rejected during the hot window, so the time spent
-        processing echo doesn't eat into the user's actual follow-up window.
-
-        If the hot window already expired while the echo was being transcribed,
-        this reactivates it — the user shouldn't lose their follow-up window
-        just because Whisper was slow to produce the echo transcript.
-        """
-        with self._state_lock:
-            if self._state == ListeningState.HOT_WINDOW:
-                # Still active — just reset the timer
-                self._hot_window_start_time = time.time()
-            elif self._state == ListeningState.WAKE_WORD:
-                # Expired while processing echo — reactivate
-                self._state = ListeningState.HOT_WINDOW
-                self._hot_window_start_time = time.time()
-                debug_log("hot window reactivated (expired during echo processing)", "state")
-                try:
-                    print(f"👂 Listening for follow-up ({int(self.hot_window_seconds)}s)...", flush=True)
-                except Exception:
-                    pass
-            else:
-                # COLLECTING or another active state — don't interfere
-                return
-
-        self._schedule_hot_window_expiry()
-        debug_log(f"hot window expiry reset (echo rejected, restarting {self.hot_window_seconds}s timer)", "state")
-
     def _schedule_hot_window_expiry(self) -> None:
         """Schedule hot window expiry timer.
 

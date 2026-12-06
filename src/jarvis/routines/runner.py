@@ -35,7 +35,7 @@ import json
 import threading
 import time
 from datetime import datetime, timezone
-from typing import Any, Callable, List, Optional
+from typing import Callable, List, Optional
 
 from ..debug import debug_log
 from ..tools.policy import (

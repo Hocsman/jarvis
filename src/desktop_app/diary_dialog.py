@@ -1,12 +1,9 @@
 """Diary update dialog shown during shutdown."""
 
 from __future__ import annotations
-from typing import Optional, List
-from PyQt6.QtWidgets import (
-    QDialog, QVBoxLayout, QLabel, QTextEdit, QProgressBar, QFrame
-)
+from typing import List
+from PyQt6.QtWidgets import QDialog, QVBoxLayout, QLabel, QTextEdit, QProgressBar
 from PyQt6.QtCore import Qt, pyqtSignal, QObject
-from PyQt6.QtGui import QFont
 
 from .themes import JARVIS_THEME_STYLESHEET, COLORS
 

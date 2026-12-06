@@ -29,7 +29,6 @@ CONSOLE_TOKEN = os.environ.pop(CONSOLE_TOKEN_ENV, "")
 force_utf8_console()
 
 from typing import Callable, Optional
-from faster_whisper import WhisperModel
 
 from .config import load_settings
 from .memory.db import Database

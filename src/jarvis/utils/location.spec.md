@@ -65,7 +65,6 @@ Two independent caches exist, each with in-memory and on-disk tiers:
 | `get_location_context(*, config_ip, auto_detect, resolve_cgnat_public_ip, location_cache_minutes)` | `str` | Formatted string like `"Location: London, England, United Kingdom (Europe/London)"` or `"Location: Unknown"`. |
 | `get_detailed_location_info(ip_address, *, config_ip, auto_detect, resolve_cgnat_public_ip, location_cache_minutes)` | `dict` | Extends `get_location_info` with computed `coordinates` and `formatted_address` fields. |
 | `is_location_available()` | `bool` | `True` if geoip2 is importable and the database file exists. |
-| `setup_location_database()` | `bool` | Checks database availability and prints setup instructions if missing. |
 
 ### Privacy Guarantees
 

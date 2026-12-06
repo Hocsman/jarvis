@@ -24,7 +24,7 @@ flag is what keeps these four out of its reach.
 from __future__ import annotations
 
 from datetime import date
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict
 
 from ...debug import debug_log
 from ...objectifs.page import (

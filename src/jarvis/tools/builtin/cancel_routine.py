@@ -19,7 +19,7 @@ wrongly left running costs every morning until someone notices.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from ...debug import debug_log
 from ...routines.runner import payload_of

@@ -90,8 +90,6 @@ def test_a_half_written_file_never_appears(tmp_path):
     from src.jarvis.tools import registry
 
     cfg = SimpleNamespace(memory_dir=str(tmp_path), db_path=str(tmp_path / "t.db"))
-    reel = registry.Path.write_text if hasattr(registry, "Path") else None
-
     with patch("src.jarvis.memory.core.MemoryCore.for_config",
                classmethod(lambda cls, _c: SimpleNamespace(directory=tmp_path))), \
          patch.object(registry, "get_cached_mcp_tools", lambda: {}), \

@@ -3,11 +3,9 @@ High-performance vector store implementation using FAISS for fast vector search.
 This replaces the slow pure Python vector store with a much faster C++ implementation.
 """
 
-import json
 import numpy as np
 from typing import List, Tuple, Optional, Dict, Any
 import sqlite3
-from pathlib import Path
 import threading
 import logging
 
