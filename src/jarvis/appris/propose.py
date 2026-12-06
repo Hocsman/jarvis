@@ -26,7 +26,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass, field
-from typing import List, Optional, Sequence
+from typing import List, Sequence
 
 from ..debug import debug_log
 from ..llm import get_private_backend
@@ -35,7 +35,7 @@ from ..memory.graph import fold_for_search, normalise_fact
 from ..reminders.extract import _reminder_pin, _resolve_reminder_model
 from ..utils import fence
 from ..utils.redact import contains_redaction_placeholder
-from .page import ETAT_RAYEE, SECTION_PROFIL, SECTION_REGLES, render_proposition
+from .page import ETAT_RAYEE, render_proposition
 
 # The window. Ten rows is roughly a fortnight of an ordinary week, and
 # the character cap is what stops one very long day from crowding out the

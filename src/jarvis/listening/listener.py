@@ -13,7 +13,7 @@ import queue
 import sys
 import platform
 from collections import deque
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Optional, TYPE_CHECKING, Any
@@ -25,7 +25,7 @@ from .echo_detection import (
     EchoDetector, carries_a_word_she_did_not_say, her_word, picks_her_words_out,
 )
 from .room_floor import FALLBACK_FLOOR, ROOM_FLOOR_MIN_SECONDS, RoomFloor
-from .state_manager import StateManager, ListeningState
+from .state_manager import StateManager
 from ..utils.audio_lock import open_stream_count, portaudio_lock, unguarded_open
 from .wake_detection import (is_wake_word_detected, extract_query_after_wake,
                              is_stop_command, names_her)
@@ -37,7 +37,6 @@ from .whisper_vad import (
     transcribe as transcribe_faster_whisper,
 )
 from .intent_judge import (
-    IntentJudge,
     IntentJudgment,
     _is_low_power_mode_enabled,
     _ollama_keep_alive_for_power_mode,
@@ -59,7 +58,6 @@ from ..utils.audio_stream import (
     DeviceListUnavailable,
     IndexNamesNoInput,
     InputDeviceNotFound,
-    is_input_format_error,
     open_input_stream,
     refresh_input_devices,
     resolve_input_device,
@@ -1158,8 +1156,8 @@ class VoiceListener(threading.Thread):
 
         # --- Early echo check + early beep ---
         # Check for echo BEFORE starting beep and BEFORE intent judge.
-        # This prevents: false beeps on echo, intent judge blocking the audio
-        # loop for seconds on echo, and hot window extending from echo resets.
+        # This prevents false beeps on echo and the intent judge blocking the
+        # audio loop for seconds on echo.
         if not received_during_tts and not self._is_thinking_tune_active():
             in_hot_window = self.state_manager.was_speech_during_hot_window(
                 utterance_start_time, utterance_end_time

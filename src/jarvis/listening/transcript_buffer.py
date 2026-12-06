@@ -8,9 +8,9 @@ by time ranges.
 
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
-from typing import List, Optional
+from typing import List
 
 from ..debug import debug_log
 
@@ -34,11 +34,6 @@ class TranscriptSegment:
     def __post_init__(self):
         """Normalize text on creation."""
         self.text = self.text.strip()
-
-    @property
-    def duration(self) -> float:
-        """Duration of this segment in seconds."""
-        return self.end_time - self.start_time
 
     def format_timestamp(self) -> str:
         """Format start time as HH:MM:SS for display."""
@@ -126,55 +121,6 @@ class TranscriptBuffer:
         with self._lock:
             return [s for s in self._segments if s.start_time >= timestamp]
 
-    def get_before(self, timestamp: float) -> List[TranscriptSegment]:
-        """Get all segments before a timestamp.
-
-        Args:
-            timestamp: Unix timestamp to filter until
-
-        Returns:
-            List of segments with start_time < timestamp
-        """
-        with self._lock:
-            return [s for s in self._segments if s.start_time < timestamp]
-
-    def get_around(
-        self,
-        timestamp: float,
-        before_sec: float = 5.0,
-        after_sec: float = 2.0,
-    ) -> List[TranscriptSegment]:
-        """Get segments in a time window around a timestamp.
-
-        Args:
-            timestamp: Center timestamp
-            before_sec: Seconds to include before timestamp
-            after_sec: Seconds to include after timestamp
-
-        Returns:
-            List of segments within the time window
-        """
-        start = timestamp - before_sec
-        end = timestamp + after_sec
-
-        with self._lock:
-            return [
-                s for s in self._segments
-                if s.start_time >= start and s.start_time <= end
-            ]
-
-    def get_last_n(self, n: int) -> List[TranscriptSegment]:
-        """Get the last N segments.
-
-        Args:
-            n: Number of segments to return
-
-        Returns:
-            List of the most recent N segments
-        """
-        with self._lock:
-            return list(self._segments[-n:]) if self._segments else []
-
     def get_last_seconds(self, seconds: float) -> List[TranscriptSegment]:
         """Get segments from the last N seconds.
 
@@ -218,26 +164,6 @@ class TranscriptBuffer:
         debug_log(f"transcript buffer: updated last segment from '{old_text[:50]}...' to '{new_text[:50]}...'", "voice")
         return True
 
-    def clear_last_segment_tts_flag(self) -> bool:
-        """Clear the is_during_tts flag on the most recent segment.
-
-        Used when echo detection confirms a segment is NOT echo, even though
-        it started during TTS. This ensures the intent judge sees it as
-        user speech rather than skipping it as potential echo.
-
-        Returns:
-            True if flag was cleared, False if buffer is empty
-        """
-        with self._lock:
-            if not self._segments:
-                return False
-
-            if self._segments[-1].is_during_tts:
-                self._segments[-1].is_during_tts = False
-                debug_log("transcript buffer: cleared TTS flag on last segment (confirmed not echo)", "voice")
-
-        return True
-
     def mark_segment_processed(self, text: str) -> bool:
         """Mark processed the newest unprocessed segment whose words are ``text``.
 
@@ -265,37 +191,6 @@ class TranscriptBuffer:
 
         return False
 
-    def mark_last_segment_processed(self) -> bool:
-        """Mark the most recent segment as processed.
-
-        Returns:
-            True if segment was marked, False if buffer is empty
-        """
-        with self._lock:
-            if not self._segments:
-                return False
-
-            if not self._segments[-1].processed:
-                self._segments[-1].processed = True
-                debug_log(f"transcript buffer: marked last segment as processed: '{self._segments[-1].text[:50]}...'", "voice")
-
-        return True
-
-    def clear(self) -> None:
-        """Clear all segments from the buffer."""
-        with self._lock:
-            self._segments.clear()
-        debug_log("transcript buffer cleared", "voice")
-
-    def prune(self) -> int:
-        """Remove segments older than max_duration_sec.
-
-        Returns:
-            Number of segments removed
-        """
-        with self._lock:
-            return self._prune_locked()
-
     def _prune_locked(self) -> int:
         """Remove old segments (must hold lock).
 
@@ -320,28 +215,3 @@ class TranscriptBuffer:
         """Return number of segments in buffer."""
         with self._lock:
             return len(self._segments)
-
-    def __bool__(self) -> bool:
-        """Return True if buffer has any segments."""
-        with self._lock:
-            return bool(self._segments)
-
-    @property
-    def total_duration(self) -> float:
-        """Total duration of all segments in seconds."""
-        with self._lock:
-            if not self._segments:
-                return 0.0
-            return self._segments[-1].end_time - self._segments[0].start_time
-
-    @property
-    def oldest_timestamp(self) -> Optional[float]:
-        """Timestamp of oldest segment, or None if empty."""
-        with self._lock:
-            return self._segments[0].start_time if self._segments else None
-
-    @property
-    def newest_timestamp(self) -> Optional[float]:
-        """Timestamp of newest segment, or None if empty."""
-        with self._lock:
-            return self._segments[-1].end_time if self._segments else None

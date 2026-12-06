@@ -15,15 +15,14 @@ from typing import Any, Dict, List, Optional
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QWidget,
     QLabel, QLineEdit, QSpinBox, QDoubleSpinBox, QCheckBox,
-    QComboBox, QScrollArea, QGroupBox, QFormLayout, QPushButton,
+    QComboBox, QScrollArea, QFormLayout, QPushButton,
     QMessageBox, QSizePolicy, QListWidget, QListWidgetItem,
-    QStackedWidget, QSplitter, QInputDialog, QFrame,
+    QStackedWidget, QInputDialog, QFrame,
 )
 from PyQt6.QtCore import Qt, QSize
-from PyQt6.QtGui import QFont
 
 from jarvis.config import (
-    get_default_config, load_config,
+    get_default_config,
     default_config_path, _save_json, _load_json,
     SUPPORTED_CHAT_MODELS, SUPPORTED_WHISPER_MODELS, WHISPER_LANGUAGES,
 )

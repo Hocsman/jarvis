@@ -5,9 +5,8 @@ Falls back to this when sqlite-vss is not available.
 
 import json
 import numpy as np
-from typing import List, Tuple, Optional, Dict, Any
+from typing import List, Tuple, Optional, Dict
 import sqlite3
-from pathlib import Path
 import threading
 
 

@@ -43,7 +43,7 @@ class RefreshMCPToolsTool(Tool):
     def run(self, args: Optional[Dict[str, Any]], context: ToolContext) -> ToolExecutionResult:
         """Execute MCP tools refresh."""
         try:
-            from ..registry import refresh_mcp_tools, get_cached_mcp_tools
+            from ..registry import refresh_mcp_tools
 
             context.user_print("🔄 Refreshing MCP tools...")
 

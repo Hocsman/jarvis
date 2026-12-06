@@ -22,7 +22,6 @@ to get wrong.
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 
 from ..debug import debug_log

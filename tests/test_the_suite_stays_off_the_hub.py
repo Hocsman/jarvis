@@ -3,7 +3,7 @@
 The listener fetches its Whisper snapshot before it builds the model, and
 most listener tests stub the model without stubbing the fetch. Left alone,
 that fetch asks the Hugging Face Hub for several gigabytes and stores them in
-the developer's own model cache, on every run of the pre-push hook. The guard
+the developer's own model cache, on every run of the suite. The guard
 in ``conftest.py`` stands between every test and the Hub; these tests hold it
 to that.
 

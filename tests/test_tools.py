@@ -143,7 +143,7 @@ def test_local_files_write_append_delete(tmp_path, tools_unrestricted):
 @pytest.mark.unit
 def test_fetch_web_page_success(monkeypatch, public_dns):
     """Test fetchWebPage tool with a mocked successful response."""
-    import jarvis.tools.registry as tools_mod
+    import jarvis.tools.builtin.fetch_web_page as fetch_mod
     
     # Mock a successful HTTP response
     class MockResponse:
@@ -181,7 +181,7 @@ def test_fetch_web_page_success(monkeypatch, public_dns):
     def mock_requests_get(url, **kwargs):
         return MockResponse()
     
-    monkeypatch.setattr(tools_mod.requests, 'get', mock_requests_get)
+    monkeypatch.setattr(fetch_mod.requests, 'get', mock_requests_get)
     
     db = DummyDB()
     cfg = DummyCfg()

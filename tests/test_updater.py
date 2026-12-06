@@ -28,7 +28,6 @@ from desktop_app.updater import (
     UpdateChannel,
     UpdateStatus,
     ReleaseInfo,
-    _escape_applescript_path,
     _escape_batch_path,
     _escape_shell_path,
 )
@@ -1407,26 +1406,6 @@ class TestInstallUpdateLinux:
 
 class TestPathEscaping:
     """Tests for path escaping functions to prevent script injection."""
-
-    @pytest.mark.unit
-    def test_applescript_escapes_quotes(self):
-        path = Path('/Users/test/"quoted"/app')
-        escaped = _escape_applescript_path(path)
-        assert '\\"' in escaped
-        assert '"quoted"' not in escaped
-
-    @pytest.mark.unit
-    def test_applescript_escapes_backslashes(self):
-        path = Path('/Users/test\\backslash/app')
-        escaped = _escape_applescript_path(path)
-        assert '\\\\' in escaped
-
-    @pytest.mark.unit
-    @pytest.mark.skipif(sys.platform == "win32", reason="Unix path test")
-    def test_applescript_normal_path_unchanged(self):
-        path = Path('/Applications/Jarvis.app')
-        escaped = _escape_applescript_path(path)
-        assert escaped == '/Applications/Jarvis.app'
 
     @pytest.mark.unit
     def test_batch_rejects_percent_sign(self):

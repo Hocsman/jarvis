@@ -5,7 +5,7 @@ import time
 import threading
 from collections import OrderedDict
 from datetime import datetime, timezone
-from typing import Any, Iterator, Optional, List, Sequence, Tuple, Union, Callable
+from typing import Iterator, Optional, List, Sequence, Tuple, Callable
 from .db import Database
 from ..llm import get_embedding_backend, get_llm_backend
 from ..debug import debug_log

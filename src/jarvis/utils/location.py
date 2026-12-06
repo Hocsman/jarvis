@@ -611,26 +611,6 @@ def is_location_available() -> bool:
     return db_path.exists()
 
 
-def setup_location_database() -> bool:
-    """
-    Setup the location database. This will check for the database
-    and provide instructions if it's not available.
-
-    Returns:
-        True if database is available and ready, False otherwise.
-    """
-    if not GEOIP2_AVAILABLE:
-        print("📦 Location library not installed")
-        print()
-        print("   To install the required geoip2 library:")
-        print("   pip install geoip2")
-        print()
-        debug_log("geoip2 library not available", "location")
-        return False
-
-    return _download_geolite2_database()
-
-
 def get_detailed_location_info(
     ip_address: Optional[str] = None,
     *,

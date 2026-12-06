@@ -13,10 +13,8 @@ import os
 import platform
 import webbrowser
 import json
-from pathlib import Path
 from typing import Any, Optional, List, Tuple, Dict
 from dataclasses import dataclass
-from enum import Enum, auto
 
 import requests
 
@@ -103,15 +101,6 @@ def _configured_value(key: str) -> Any:
     if value in (None, ""):
         return get_default_config().get(key)
     return value
-
-
-class SetupStatus(Enum):
-    """Status of a setup check."""
-    PENDING = auto()
-    CHECKING = auto()
-    SUCCESS = auto()
-    FAILED = auto()
-    INSTALLING = auto()
 
 
 @dataclass
@@ -408,10 +397,9 @@ try:
         QRadioButton, QButtonGroup
     )
     from PyQt6.QtCore import Qt, QTimer, pyqtSignal, QThread, QObject
-    from PyQt6.QtGui import QFont, QColor, QPalette, QPixmap, QPainter
 
     from desktop_app.themes import JARVIS_THEME_STYLESHEET, COLORS, _ensure_icons, _ICON_STYLESHEET_TEMPLATE
-    from desktop_app.mcp_catalogue import get_wizard_entries, MCPEntry
+    from desktop_app.mcp_catalogue import get_wizard_entries
 
     # Import location utilities with crash protection for Windows native modules
     try:
