@@ -120,7 +120,7 @@ def _run(text, mock_config, eval_db, eval_dialogue_memory, tmp_path):
                 "Claude Code is still working on chantipay, started 3 min ago."))
         return ToolExecutionResult(success=True, reply_text="OK")
 
-    with patch("jarvis.reply.engine.run_tool_with_retries", side_effect=_runner):
+    with patch("jarvis.reply.engine.run_tool", side_effect=_runner):
         response = run_reply_engine(
             db=eval_db, cfg=mock_config, tts=None, origin="voix", text=text,
             dialogue_memory=eval_dialogue_memory,

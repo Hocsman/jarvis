@@ -116,7 +116,7 @@ def _run(name, tool, *, args=None, confirmation=None, policy_text=None, db=None)
     policy = ToolPolicy.parse(policy_text) if policy_text else ToolPolicy.empty()
     with patch.object(registry, "BUILTIN_TOOLS", {**registry.BUILTIN_TOOLS, name: tool}), \
          patch.object(registry, "load_tool_policy", return_value=policy):
-        return registry.run_tool_with_retries(
+        return registry.run_tool(
             db=db if db is not None else MagicMock(),
             cfg=_Cfg(),
             tool_name=name,
@@ -124,7 +124,6 @@ def _run(name, tool, *, args=None, confirmation=None, policy_text=None, db=None)
             system_prompt="",
             original_prompt="",
             redacted_text="fais-le",
-            max_retries=1,
             origin="voix",
             confirmation=confirmation,
         )

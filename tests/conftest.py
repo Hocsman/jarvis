@@ -797,9 +797,9 @@ def tools_unrestricted(monkeypatch):
     """Run tool calls with the policy gate standing aside.
 
     For tests that exercise what a tool DOES, not whether it is allowed
-    to. Every call goes through ``run_tool_with_retries``, which now
-    consults the user's policy first, so a test about `localFiles`
-    deleting a file would otherwise be a test about the gate refusing it.
+    to. Every call goes through ``run_tool``, which consults the user's
+    policy first, so a test about `localFiles` deleting a file would
+    otherwise be a test about the gate refusing it.
 
     The gate has its own suite in ``test_tool_gate.py``; this fixture
     makes the separation explicit at each call site rather than hiding

@@ -32,7 +32,7 @@ def _tool():
 def _ctx():
     from src.jarvis.tools.base import ToolContext
     return ToolContext(db=MagicMock(), cfg=MagicMock(), system_prompt="",
-                       original_prompt="", redacted_text="", max_retries=0,
+                       original_prompt="", redacted_text="",
                        user_print=lambda *a, **k: None)
 
 

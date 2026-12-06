@@ -151,7 +151,7 @@ def _force_first_call_to(tool_name: str, args: dict):
 
 def _make_tool_runner(capture: ToolCallCapture, responder):
     """Wrap a responder that maps (name, args) -> reply_text into a
-    ``run_tool_with_retries`` replacement."""
+    ``run_tool`` replacement."""
 
     from jarvis.tools.types import ToolExecutionResult
 
@@ -194,7 +194,7 @@ class TestTerminalOnSuccessfulToolUse:
         runner = _make_tool_runner(capture, _respond)
 
         with patch("jarvis.reply.engine.select_tools", side_effect=router), \
-             patch("jarvis.reply.engine.run_tool_with_retries", side_effect=runner), \
+             patch("jarvis.reply.engine.run_tool", side_effect=runner), \
              patch(
                  "jarvis.reply.engine.get_location_context_with_timezone",
                  return_value=("Location: Paris, France", None),
@@ -267,7 +267,7 @@ class TestTerminalOnHonestCantDo:
         runner = _make_tool_runner(capture, _respond)
 
         with patch("jarvis.reply.engine.select_tools", side_effect=router), \
-             patch("jarvis.reply.engine.run_tool_with_retries", side_effect=runner), \
+             patch("jarvis.reply.engine.run_tool", side_effect=runner), \
              patch(
                  "jarvis.reply.engine.get_location_context_with_timezone",
                  return_value=("Location: London, UK", None),
@@ -366,7 +366,7 @@ class TestMaxTurnDigestCaveat:
             }
 
         with patch("jarvis.reply.engine.select_tools", side_effect=router), \
-             patch("jarvis.reply.engine.run_tool_with_retries", side_effect=runner), \
+             patch("jarvis.reply.engine.run_tool", side_effect=runner), \
              patch(
                  "jarvis.reply.engine.get_location_context_with_timezone",
                  return_value=("Location: London, UK", None),
@@ -441,7 +441,7 @@ class TestToolSearchToolEscapeHatch:
         runner = _make_tool_runner(capture, _respond)
 
         with patch("jarvis.reply.engine.select_tools", side_effect=router), \
-             patch("jarvis.reply.engine.run_tool_with_retries", side_effect=runner), \
+             patch("jarvis.reply.engine.run_tool", side_effect=runner), \
              patch(
                  "jarvis.reply.engine.get_location_context_with_timezone",
                  return_value=("Location: Kensington, UK", None),
@@ -562,7 +562,7 @@ class TestRefusalNamesTheWayOut:
         runner = _make_tool_runner(capture, _respond)
 
         with patch("jarvis.reply.engine.select_tools", side_effect=router), \
-             patch("jarvis.reply.engine.run_tool_with_retries", side_effect=runner), \
+             patch("jarvis.reply.engine.run_tool", side_effect=runner), \
              patch("jarvis.reply.engine.chat_with_messages",
                    side_effect=_force_first_call_to(
                        "getWeather", {"location": "Bagneux, France"})), \
@@ -626,7 +626,7 @@ class TestComplexMultiTurnMultiTool:
         runner = _make_tool_runner(capture, _respond)
 
         with patch("jarvis.reply.engine.select_tools", side_effect=router), \
-             patch("jarvis.reply.engine.run_tool_with_retries", side_effect=runner), \
+             patch("jarvis.reply.engine.run_tool", side_effect=runner), \
              patch(
                  "jarvis.reply.engine.get_location_context_with_timezone",
                  return_value=("Location: London, UK", None),
@@ -688,7 +688,7 @@ class TestComplexMultiTurnMultiTool:
         runner = _make_tool_runner(capture, _respond)
 
         with patch("jarvis.reply.engine.select_tools", side_effect=router), \
-             patch("jarvis.reply.engine.run_tool_with_retries", side_effect=runner), \
+             patch("jarvis.reply.engine.run_tool", side_effect=runner), \
              patch(
                  "jarvis.reply.engine.get_location_context_with_timezone",
                  return_value=("Location: London, UK", None),
@@ -755,7 +755,7 @@ class TestComplexMultiTurnMultiTool:
         runner = _make_tool_runner(capture, _respond)
 
         with patch("jarvis.reply.engine.select_tools", side_effect=router), \
-             patch("jarvis.reply.engine.run_tool_with_retries", side_effect=runner), \
+             patch("jarvis.reply.engine.run_tool", side_effect=runner), \
              patch(
                  "jarvis.reply.engine.get_location_context_with_timezone",
                  return_value=("Location: London, UK", None),
@@ -838,7 +838,7 @@ class TestComplexMultiTurnMultiTool:
         runner = _make_tool_runner(capture, _respond)
 
         with patch("jarvis.reply.engine.select_tools", side_effect=router), \
-             patch("jarvis.reply.engine.run_tool_with_retries", side_effect=runner), \
+             patch("jarvis.reply.engine.run_tool", side_effect=runner), \
              patch(
                  "jarvis.reply.engine.get_location_context_with_timezone",
                  return_value=("Location: London, UK", None),
@@ -900,7 +900,7 @@ class TestComplexMultiTurnMultiTool:
         runner = _make_tool_runner(capture, _respond)
 
         with patch("jarvis.reply.engine.select_tools", side_effect=router), \
-             patch("jarvis.reply.engine.run_tool_with_retries", side_effect=runner), \
+             patch("jarvis.reply.engine.run_tool", side_effect=runner), \
              patch(
                  "jarvis.reply.engine.get_location_context_with_timezone",
                  return_value=("Location: London, UK", None),

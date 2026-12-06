@@ -261,7 +261,7 @@ def test_the_answer_written_after_a_tool_is_announced_as_generating(mock_config,
         return {"message": {"content": "Il fait beau.", "role": "assistant"}}
 
     with patch("jarvis.reply.engine.plan_query", return_value=[]), \
-         patch("jarvis.reply.engine.run_tool_with_retries",
+         patch("jarvis.reply.engine.run_tool",
                return_value=ToolExecutionResult(success=True, reply_text="20C sunny")), \
          patch("jarvis.reply.engine.chat_with_messages", side_effect=fake_chat), \
          patch("jarvis.reply.engine.extract_search_params_for_memory", return_value={"keywords": []}), \

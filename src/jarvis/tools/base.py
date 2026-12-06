@@ -19,7 +19,6 @@ class ToolContext:
         system_prompt: str,
         original_prompt: str,
         redacted_text: str,
-        max_retries: int,
         user_print: Callable[[str], None],
         language: Optional[str] = None,
         origin: Optional[str] = None,
@@ -29,7 +28,6 @@ class ToolContext:
         self.system_prompt = system_prompt
         self.original_prompt = original_prompt
         self.redacted_text = redacted_text
-        self.max_retries = max_retries
         self.user_print = user_print
         # ISO-639-1 code of the language Whisper auto-detected for the current
         # utterance (e.g. "en", "tr", "de"). None when the tool is invoked
@@ -55,7 +53,7 @@ class Tool(ABC):
         - Keep helper functions module-level only when they provide clear reuse (e.g. the
             weather tool's place extractor, which tests patch). Otherwise inline.
         - `run` receives validated args (per schema) and a `ToolContext` giving access to db, cfg,
-            prompts, redacted_text, retry allowance, and a user_print callable.
+            prompts, redacted_text, language, origin, and a user_print callable.
     """
 
     # Whether running this writes Yuba's own state — the core files, the
@@ -190,7 +188,6 @@ class Tool(ABC):
         system_prompt: str,
         original_prompt: str,
         redacted_text: str,
-        max_retries: int,
         user_print: Callable[[str], None],
         language: Optional[str] = None,
         origin: Optional[str] = None,
@@ -206,7 +203,6 @@ class Tool(ABC):
             system_prompt=system_prompt,
             original_prompt=original_prompt,
             redacted_text=redacted_text,
-            max_retries=max_retries,
             user_print=user_print,
             language=language,
             origin=origin,

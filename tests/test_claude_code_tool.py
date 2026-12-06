@@ -42,7 +42,7 @@ def _run(cfg, origin="voix", **args):
 
     context = ToolContext(
         db=None, cfg=cfg, system_prompt="", original_prompt="",
-        redacted_text="", max_retries=1, user_print=lambda _m: None,
+        redacted_text="", user_print=lambda _m: None,
         origin=origin,
     )
     return ClaudeCodeTool().run(args, context)

@@ -96,7 +96,7 @@ def _run(*, cfg, text, chat, tools, plan=(), memory=None, scope=None,
     patches += [
         patch("src.jarvis.reply.engine.plan_query", return_value=list(plan)),
         patch("src.jarvis.reply.engine.chat_with_messages", side_effect=_chat),
-        patch("src.jarvis.reply.engine.run_tool_with_retries", side_effect=_tool),
+        patch("src.jarvis.reply.engine.run_tool", side_effect=_tool),
     ]
     for p in patches:
         p.start()

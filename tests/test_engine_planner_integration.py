@@ -56,7 +56,7 @@ def test_plan_injects_action_plan_block_into_system_message(
         "Reply to the user with the combined findings.",
     ]
 
-    with patch.object(engine_mod, "run_tool_with_retries", side_effect=fake_tool_runner), \
+    with patch.object(engine_mod, "run_tool", side_effect=fake_tool_runner), \
          patch.object(engine_mod, "chat_with_messages", side_effect=fake_chat), \
          patch.object(engine_mod, "select_tools", return_value=["webSearch", "stop"]), \
          patch.object(
@@ -136,7 +136,7 @@ def test_small_model_direct_execs_planned_tools_without_chat_llm(
         except StopIteration:
             return None
 
-    with patch.object(engine_mod, "run_tool_with_retries", side_effect=fake_tool_runner), \
+    with patch.object(engine_mod, "run_tool", side_effect=fake_tool_runner), \
          patch.object(engine_mod, "chat_with_messages", side_effect=fake_chat), \
          patch.object(engine_mod, "select_tools", return_value=["webSearch", "stop"]), \
          patch.object(
@@ -201,7 +201,7 @@ def test_small_model_direct_execs_single_step_tool_plan(
     def fake_resolve(*args, **kwargs):
         return ("getWeather", {"location": "Paris"})
 
-    with patch.object(engine_mod, "run_tool_with_retries", side_effect=fake_tool_runner), \
+    with patch.object(engine_mod, "run_tool", side_effect=fake_tool_runner), \
          patch.object(engine_mod, "chat_with_messages", side_effect=fake_chat), \
          patch.object(engine_mod, "select_tools", return_value=["getWeather", "stop"]), \
          patch.object(
@@ -253,7 +253,7 @@ def test_small_model_skips_direct_exec_for_single_step_reply_plan(
 
     plan = ["Reply to the user."]
 
-    with patch.object(engine_mod, "run_tool_with_retries", side_effect=fake_tool_runner), \
+    with patch.object(engine_mod, "run_tool", side_effect=fake_tool_runner), \
          patch.object(engine_mod, "chat_with_messages", side_effect=fake_chat), \
          patch.object(engine_mod, "select_tools", return_value=["getWeather", "stop"]), \
          patch.object(
@@ -297,7 +297,7 @@ def test_empty_plan_falls_through_to_existing_behaviour(
 
     with patch.object(
         engine_mod,
-        "run_tool_with_retries",
+        "run_tool",
         return_value=ToolExecutionResult(success=True, reply_text="ok", error_message=None),
     ), \
          patch.object(engine_mod, "chat_with_messages", side_effect=fake_chat), \
@@ -361,7 +361,7 @@ def test_resolver_failure_on_tool_step_falls_back_to_chat(
         "Reply to the user with the combined findings.",
     ]
 
-    with patch.object(engine_mod, "run_tool_with_retries", side_effect=fake_tool_runner), \
+    with patch.object(engine_mod, "run_tool", side_effect=fake_tool_runner), \
          patch.object(engine_mod, "chat_with_messages", side_effect=fake_chat), \
          patch.object(engine_mod, "select_tools", return_value=["webSearch", "stop"]), \
          patch.object(
@@ -419,7 +419,7 @@ def test_paraphrased_plan_falls_back_to_tool_router(
         "Reply to the user with the combined findings.",
     ]
 
-    with patch.object(engine_mod, "run_tool_with_retries", side_effect=fake_tool_runner), \
+    with patch.object(engine_mod, "run_tool", side_effect=fake_tool_runner), \
          patch.object(engine_mod, "chat_with_messages", side_effect=fake_chat), \
          patch.object(engine_mod, "select_tools", side_effect=fake_select_tools), \
          patch.object(
@@ -473,7 +473,7 @@ def test_paraphrased_plan_skips_direct_exec_for_small_models(
         "Reply to the user with the combined findings.",
     ]
 
-    with patch.object(engine_mod, "run_tool_with_retries", side_effect=fake_tool_runner), \
+    with patch.object(engine_mod, "run_tool", side_effect=fake_tool_runner), \
          patch.object(engine_mod, "chat_with_messages", side_effect=fake_chat), \
          patch.object(engine_mod, "select_tools", return_value=["getWeather", "stop"]), \
          patch.object(
@@ -535,7 +535,7 @@ def test_router_always_runs_and_plan_tools_are_unioned(
         "Reply to the user with the combined findings.",
     ]
 
-    with patch.object(engine_mod, "run_tool_with_retries", side_effect=fake_tool_runner), \
+    with patch.object(engine_mod, "run_tool", side_effect=fake_tool_runner), \
          patch.object(engine_mod, "chat_with_messages", side_effect=fake_chat), \
          patch.object(engine_mod, "select_tools", side_effect=fake_select_tools), \
          patch.object(
@@ -617,7 +617,7 @@ def test_direct_exec_fires_despite_prior_query_tool_carryover(
         "Reply to the user with the combined findings.",
     ]
 
-    with patch.object(engine_mod, "run_tool_with_retries", side_effect=fake_tool_runner), \
+    with patch.object(engine_mod, "run_tool", side_effect=fake_tool_runner), \
          patch.object(engine_mod, "chat_with_messages", side_effect=fake_chat), \
          patch.object(engine_mod, "select_tools", return_value=["getWeather", "stop"]), \
          patch.object(
@@ -686,7 +686,7 @@ def test_direct_exec_resolver_receives_the_memory_digest(
          patch.object(engine_mod, "digest_memory_for_query",
                       return_value="The user lives in Manchester."), \
          patch.object(engine_mod, "_resolve_plan_step", side_effect=fake_resolve), \
-         patch.object(engine_mod, "run_tool_with_retries",
+         patch.object(engine_mod, "run_tool",
                       return_value=ToolExecutionResult(success=True, reply_text="OK")), \
          patch.object(engine_mod, "chat_with_messages",
                       return_value=_assistant_content("Bundobust in Manchester.")):
@@ -739,7 +739,7 @@ def test_direct_exec_resolver_gets_empty_memory_when_nothing_recalled(
          patch("jarvis.memory.graph.GraphMemoryStore",
                return_value=fake_graph_store), \
          patch.object(engine_mod, "_resolve_plan_step", side_effect=fake_resolve), \
-         patch.object(engine_mod, "run_tool_with_retries",
+         patch.object(engine_mod, "run_tool",
                       return_value=ToolExecutionResult(success=True, reply_text="OK")), \
          patch.object(engine_mod, "chat_with_messages",
                       return_value=_assistant_content("Brandon Cronenberg.")):

@@ -400,10 +400,10 @@ def generate_tools_description(allowed_tools: Optional[List[str]] = None, mcp_to
 
 # ── Policy gate ──────────────────────────────────────────────────────
 #
-# Every tool call in the process passes through ``run_tool_with_retries``:
-# the planner's direct execution and the agentic loop both land here. The
-# gate lives at that single point rather than at either call site, so a
-# future third caller cannot bypass it by construction.
+# Every tool call in the process passes through ``run_tool``: the
+# planner's direct execution, the agentic loop and the turn that runs an
+# approved call all land here. The gate lives at that single point rather
+# than at any call site, so no caller can bypass it by construction.
 
 _POLICY_CACHE: Dict[str, Any] = {"stamp": None, "policy": None}
 
@@ -746,7 +746,7 @@ def _log_action(
         debug_log(f"action log write skipped: {e}", "tools")
 
 
-def run_tool_with_retries(
+def run_tool(
     db,
     cfg: Settings,
     tool_name: str,
@@ -754,7 +754,6 @@ def run_tool_with_retries(
     system_prompt: str,
     original_prompt: str,
     redacted_text: str,
-    max_retries: int = 1,
     language: Optional[str] = None,
     origin: Optional[str] = None,
     confirmation: Optional["Confirmation"] = None,
@@ -762,31 +761,31 @@ def run_tool_with_retries(
 ) -> ToolExecutionResult:
     """Run one tool, subject to the user's policy, and record what happened.
 
-    ``origin`` labels the ledger row with what set this call going —
-    ``"voix"``, ``"chat"``, and later the routines that run unattended.
-    Passed rather than read from ambient state because those routines run
-    on their own threads while the user is mid-conversation, and a shared
-    slot would label their rows with whoever spoke last. None is the
-    honest value when nothing said.
+    ``origin`` labels the ledger row with what set this call going:
+    ``"voix"``, ``"chat"`` or ``"routine"``. Passed rather than read from
+    ambient state because routines run on their own threads while the
+    user is mid-conversation, and a shared slot would label their rows
+    with whoever spoke last. None is the honest value when nothing said.
 
     ``confirmation`` is a channel the gate can raise a question on, and
     the user's answer to a question raised on an earlier turn. Threaded
-    in rather than reached for: without one the gate refuses exactly as
-    it does today, because a gate that found a channel lying around
-    would ask on behalf of code with no way to show the question.
+    in rather than reached for: without one the gate refuses, because a
+    gate that found a channel lying around would ask on behalf of code
+    with no way to show the question.
 
     ``scope`` says this call is running unattended, inside one routine's
     envelope. It narrows what is allowed and never widens it, and its
-    absence changes nothing at all — an attended turn sees exactly the
-    behaviour it saw before routines existed.
+    absence changes nothing: an attended turn is gated by the policy
+    alone.
     """
     # Normalize tool name to canonical camelCase
     raw_name = (tool_name or "").strip()
     name = raw_name
 
     # The gate, before anything runs. Placed here and not at the call
-    # sites because this is the only funnel: both the planner's direct
-    # execution and the agentic loop arrive through it.
+    # sites because this is the only funnel: the planner's direct
+    # execution, the agentic loop and the turn that runs an approved call
+    # all arrive through it.
     from .policy import (
         FREE, NEVER, OUTCOME_ASKED, OUTCOME_FAILED, OUTCOME_OK,
         OUTCOME_OUT_OF_SCOPE, OUTCOME_REFUSED, RISK_READ, resolve_risk,
@@ -850,8 +849,8 @@ def run_tool_with_retries(
             debug_log(f"    🚪 approved {name} ({request_id})", "tools")
 
         elif confirmation is None:
-            # Nothing can ask. Today's refusal, which is what keeps every
-            # caller that predates this parameter safe by default.
+            # Nothing can ask, so the call is refused: a caller that
+            # passes no channel is safe by default.
             _log_action(
                 db, tool=name, args=tool_args, risk=risk, verdict=verdict,
                 outcome=OUTCOME_REFUSED, query=redacted_text, origin=origin,
@@ -938,7 +937,6 @@ def run_tool_with_retries(
                 system_prompt=system_prompt,
                 original_prompt=original_prompt,
                 redacted_text=redacted_text,
-                max_retries=max_retries,
                 user_print=_user_print,
                 language=language,
                 origin=origin,

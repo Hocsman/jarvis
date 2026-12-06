@@ -326,7 +326,7 @@ def approved_turn(cfg, *, request: str, tool: str, args: dict, door: str, result
         if tool_name == "toolSearchTool":
             return BUILTIN_TOOLS[tool_name].run(tool_args or {}, ToolContext(
                 db=db, cfg=cfg, system_prompt="", original_prompt="",
-                redacted_text="", max_retries=1, user_print=lambda _m: None,
+                redacted_text="", user_print=lambda _m: None,
                 origin="voix",
             ))
         return ToolExecutionResult(success=False, reply_text="This tool is not available.")
@@ -346,7 +346,7 @@ def approved_turn(cfg, *, request: str, tool: str, args: dict, door: str, result
 
     db = Database(":memory:", sqlite_vss_path=None)
     try:
-        with patch("jarvis.reply.engine.run_tool_with_retries", side_effect=_runner):
+        with patch("jarvis.reply.engine.run_tool", side_effect=_runner):
             if door == VOICE:
                 with patch("jarvis.reply.engine.read_approval", return_value=GRANTED):
                     reply = run_reply_engine(

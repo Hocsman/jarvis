@@ -138,7 +138,7 @@ def _one_run(cfg, db, memory) -> dict:
     console = io.StringIO()
     with patch("jarvis.tools.registry.get_cached_mcp_tools",
                return_value={_TOOL: spec}), \
-         patch("jarvis.reply.engine.run_tool_with_retries", side_effect=_tool), \
+         patch("jarvis.reply.engine.run_tool", side_effect=_tool), \
          patch("jarvis.reply.engine.plan_query", return_value=list(_PLAN)), \
          patch("jarvis.reply.engine.digest_loop_for_max_turns", side_effect=_digest), \
          patch("jarvis.reply.engine.extract_search_params_for_memory",
@@ -286,7 +286,7 @@ def _one_reply(cfg, db, question, tool, outcome) -> dict:
 
     console = io.StringIO()
     with patch("jarvis.reply.engine.select_tools", return_value=[tool, "stop"]), \
-         patch("jarvis.reply.engine.run_tool_with_retries", side_effect=_tool), \
+         patch("jarvis.reply.engine.run_tool", side_effect=_tool), \
          patch("jarvis.reply.engine.digest_loop_for_max_turns", side_effect=_digest), \
          patch("jarvis.reply.engine.get_location_context_with_timezone",
                return_value=("Location: Corvane", None)), \

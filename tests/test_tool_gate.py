@@ -1,9 +1,9 @@
 """The gate at the single tool-execution funnel.
 
-`run_tool_with_retries` is the only place a tool runs: the planner's
-direct execution and the agentic loop both come through it. One insertion
-covers both, which is the whole reason the gate lives here rather than at
-either call site.
+`run_tool` is the only place a tool runs: the planner's direct
+execution, the agentic loop and the turn that runs an approved call all
+come through it. One insertion covers all three, which is the whole
+reason the gate lives here rather than at any call site.
 
 What is pinned: a free tool runs untouched, anything else does not run at
 all, and refusing is a distinct outcome from failing. That last one
@@ -32,7 +32,7 @@ def _run(tool_name, args=None, policy_text=None, **kw):
 
     policy = ToolPolicy.parse(policy_text) if policy_text is not None else ToolPolicy.empty()
     with patch.object(registry, "load_tool_policy", return_value=policy):
-        return registry.run_tool_with_retries(
+        return registry.run_tool(
             db=MagicMock(),
             cfg=kw.pop("cfg", _Cfg()),
             tool_name=tool_name,
@@ -40,7 +40,6 @@ def _run(tool_name, args=None, policy_text=None, **kw):
             system_prompt="",
             original_prompt="",
             redacted_text="",
-            max_retries=1,
             **kw,
         )
 

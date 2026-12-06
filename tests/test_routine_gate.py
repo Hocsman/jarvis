@@ -80,11 +80,11 @@ def _run(tool, *, scope, args=None, policy_text=None, db=None):
     with patch.object(registry, "BUILTIN_TOOLS",
                       {**registry.BUILTIN_TOOLS, tool.name: tool}), \
          patch.object(registry, "load_tool_policy", return_value=policy):
-        return registry.run_tool_with_retries(
+        return registry.run_tool(
             db=db if db is not None else MagicMock(), cfg=_Cfg(),
             tool_name=tool.name, tool_args=args if args is not None else {},
             system_prompt="", original_prompt="", redacted_text="",
-            max_retries=1, origin="routine", scope=scope,
+            origin="routine", scope=scope,
         )
 
 
@@ -264,10 +264,10 @@ def test_an_attended_turn_is_untouched(risk, writes, policy):
     with patch.object(registry, "BUILTIN_TOOLS",
                       {**registry.BUILTIN_TOOLS, "anything": tool}), \
          patch.object(registry, "load_tool_policy", return_value=ToolPolicy.empty()):
-        registry.run_tool_with_retries(
+        registry.run_tool(
             db=MagicMock(), cfg=_Cfg(), tool_name="anything", tool_args={},
             system_prompt="", original_prompt="", redacted_text="",
-            max_retries=1, origin="voix",
+            origin="voix",
         )
 
     # `lecture` runs; anything else is refused for want of a channel —

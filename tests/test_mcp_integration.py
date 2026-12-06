@@ -51,7 +51,7 @@ def test_mcp_tools_integrated_with_reply_engine():
 @pytest.mark.integration 
 def test_mcp_tool_execution_in_context(tools_unrestricted):
     """Test MCP tool execution with proper context and error handling."""
-    from jarvis.tools.registry import run_tool_with_retries, ToolExecutionResult
+    from jarvis.tools.registry import run_tool, ToolExecutionResult
     
     class MockDB:
         pass
@@ -70,7 +70,7 @@ def test_mcp_tool_execution_in_context(tools_unrestricted):
             return {"text": f"Executed {tool_name} on {server_name}", "isError": False}
     
     with patch('jarvis.tools.registry.MCPClient', FakeMCPClient):
-        result = run_tool_with_retries(
+        result = run_tool(
             db=MockDB(),
             cfg=MockConfig(),
             tool_name="test-server__example_tool",
@@ -78,7 +78,6 @@ def test_mcp_tool_execution_in_context(tools_unrestricted):
             system_prompt="test",
             original_prompt="test",
             redacted_text="test",
-            max_retries=0
         )
         
         assert result.success is True
@@ -88,7 +87,7 @@ def test_mcp_tool_execution_in_context(tools_unrestricted):
 @pytest.mark.integration
 def test_mcp_error_handling_in_context(tools_unrestricted):
     """Test that MCP errors are properly handled in execution context."""
-    from jarvis.tools.registry import run_tool_with_retries
+    from jarvis.tools.registry import run_tool
     
     class MockDB:
         pass
@@ -107,7 +106,7 @@ def test_mcp_error_handling_in_context(tools_unrestricted):
             return {"text": "Tool failed", "isError": True}
     
     with patch('jarvis.tools.registry.MCPClient', FailingMCPClient):
-        result = run_tool_with_retries(
+        result = run_tool(
             db=MockDB(),
             cfg=MockConfig(),
             tool_name="test-server__failing_tool",
@@ -115,7 +114,6 @@ def test_mcp_error_handling_in_context(tools_unrestricted):
             system_prompt="test",
             original_prompt="test", 
             redacted_text="test",
-            max_retries=0
         )
         
         assert result.success is False
@@ -125,7 +123,7 @@ def test_mcp_error_handling_in_context(tools_unrestricted):
 @pytest.mark.integration
 def test_mcp_empty_error_handled_with_fallback_message(tools_unrestricted):
     """When MCP tool fails with empty or None text, error_message must not be empty or None."""
-    from jarvis.tools.registry import run_tool_with_retries
+    from jarvis.tools.registry import run_tool
 
     class MockDB:
         pass
@@ -143,7 +141,7 @@ def test_mcp_empty_error_handled_with_fallback_message(tools_unrestricted):
             return {"text": "", "isError": True}
 
     with patch('jarvis.tools.registry.MCPClient', EmptyErrorMCPClient):
-        result = run_tool_with_retries(
+        result = run_tool(
             db=MockDB(),
             cfg=MockConfig(),
             tool_name="test-server__failing_tool",
@@ -151,7 +149,6 @@ def test_mcp_empty_error_handled_with_fallback_message(tools_unrestricted):
             system_prompt="test",
             original_prompt="test",
             redacted_text="test",
-            max_retries=0,
         )
 
         assert result.success is False

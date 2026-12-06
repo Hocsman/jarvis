@@ -103,7 +103,7 @@ def _run_weather_query(mock_config, eval_db, eval_dialogue_memory, query: str):
         'jarvis.utils.location.get_location_info',
         return_value={"city": "Hackney", "region": "England", "country": "UK"},
     ), patch(
-        'jarvis.reply.engine.run_tool_with_retries',
+        'jarvis.reply.engine.run_tool',
         side_effect=create_mock_tool_run(capture, {
             "getWeather": weather_payload,
         }),

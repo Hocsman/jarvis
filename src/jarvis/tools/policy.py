@@ -1,7 +1,7 @@
 """
 🚪 Tool policy — what the assistant may do, and what it must ask about.
 
-Every tool call in the process funnels through ``run_tool_with_retries``.
+Every tool call in the process funnels through ``run_tool``.
 This module decides, deterministically, what happens there: a risk level
 for the tool about to run, and a verdict the user controls from a file
 they can read.

@@ -45,7 +45,7 @@ def _mock_cfg():
 @pytest.mark.unit
 @patch("src.jarvis.reply.engine.plan_query", return_value=[])
 @patch("src.jarvis.reply.engine.extract_search_params_for_memory", return_value={})
-@patch("src.jarvis.reply.engine.run_tool_with_retries")
+@patch("src.jarvis.reply.engine.run_tool")
 @patch("src.jarvis.reply.engine.extract_text_from_response")
 @patch("src.jarvis.reply.engine.chat_with_messages")
 def test_tool_carryover_makes_prior_result_visible_to_next_turn(
@@ -114,7 +114,7 @@ def test_tool_carryover_makes_prior_result_visible_to_next_turn(
 @pytest.mark.unit
 @patch("src.jarvis.reply.engine.plan_query", return_value=[])
 @patch("src.jarvis.reply.engine.extract_search_params_for_memory", return_value={})
-@patch("src.jarvis.reply.engine.run_tool_with_retries")
+@patch("src.jarvis.reply.engine.run_tool")
 @patch("src.jarvis.reply.engine.extract_text_from_response")
 @patch("src.jarvis.reply.engine.chat_with_messages")
 def test_stop_signal_clears_tool_carryover(
@@ -164,7 +164,7 @@ def test_stop_signal_clears_tool_carryover(
 @pytest.mark.unit
 @patch("src.jarvis.reply.engine.plan_query", return_value=[])
 @patch("src.jarvis.reply.engine.extract_search_params_for_memory", return_value={})
-@patch("src.jarvis.reply.engine.run_tool_with_retries")
+@patch("src.jarvis.reply.engine.run_tool")
 @patch("src.jarvis.reply.engine.extract_text_from_response")
 @patch("src.jarvis.reply.engine.chat_with_messages")
 def test_tool_carryover_text_tool_mode(

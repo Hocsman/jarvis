@@ -93,7 +93,7 @@ def test_loop_merges_toolsearchtool_results_into_allowlist(
         except StopIteration:
             return _assistant_content("Done.")
 
-    with patch.object(engine_mod, "run_tool_with_retries", side_effect=fake_tool_runner), \
+    with patch.object(engine_mod, "run_tool", side_effect=fake_tool_runner), \
          patch.object(engine_mod, "chat_with_messages", side_effect=fake_chat), \
          patch.object(engine_mod, "select_tools", return_value=["webSearch", "stop"]), \
          patch.object(
@@ -221,7 +221,7 @@ def test_schema_regenerated_after_toolsearchtool_merge(
         except StopIteration:
             return _assistant_content("done")
 
-    with patch.object(engine_mod, "run_tool_with_retries", side_effect=fake_tool_runner), \
+    with patch.object(engine_mod, "run_tool", side_effect=fake_tool_runner), \
          patch.object(engine_mod, "chat_with_messages", side_effect=fake_chat), \
          patch.object(engine_mod, "select_tools", return_value=["webSearch", "stop"]), \
          patch.object(
@@ -293,7 +293,7 @@ def test_tool_search_max_calls_cap(mock_config, db, dialogue_memory):
         except StopIteration:
             return _assistant_content("done")
 
-    with patch.object(engine_mod, "run_tool_with_retries", side_effect=fake_tool_runner), \
+    with patch.object(engine_mod, "run_tool", side_effect=fake_tool_runner), \
          patch.object(engine_mod, "chat_with_messages", side_effect=fake_chat), \
          patch.object(engine_mod, "select_tools", return_value=["webSearch", "stop"]), \
          patch.object(
@@ -347,7 +347,7 @@ def test_max_turns_produces_digest(mock_config, db, dialogue_memory):
         return "Couldn't finish: I was still working through the request."
 
     with patch.object(engine_mod, "chat_with_messages", side_effect=fake_chat), \
-         patch.object(engine_mod, "run_tool_with_retries", side_effect=fake_tool_runner), \
+         patch.object(engine_mod, "run_tool", side_effect=fake_tool_runner), \
          patch.object(
              engine_mod, "select_tools", return_value=["toolSearchTool", "stop"]
          ), \
@@ -398,7 +398,7 @@ def test_max_turns_digest_failure_falls_back_to_generic_error(
         )
 
     with patch.object(engine_mod, "chat_with_messages", side_effect=fake_chat), \
-         patch.object(engine_mod, "run_tool_with_retries", side_effect=fake_tool_runner), \
+         patch.object(engine_mod, "run_tool", side_effect=fake_tool_runner), \
          patch.object(
              engine_mod, "select_tools", return_value=["toolSearchTool", "stop"]
          ), \
@@ -469,7 +469,7 @@ def test_toolsearchtool_empty_result_does_not_register_sentence_as_tool(
         except StopIteration:
             return _assistant_content("done")
 
-    with patch.object(engine_mod, "run_tool_with_retries", side_effect=fake_tool_runner), \
+    with patch.object(engine_mod, "run_tool", side_effect=fake_tool_runner), \
          patch.object(engine_mod, "chat_with_messages", side_effect=fake_chat), \
          patch.object(engine_mod, "select_tools", return_value=["stop"]), \
          patch.object(

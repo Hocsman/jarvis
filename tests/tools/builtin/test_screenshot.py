@@ -626,10 +626,10 @@ def _through_the_gate(monkeypatch, policy_text=""):
         lambda cfg: ToolPolicy.parse(policy_text) if policy_text else ToolPolicy.empty(),
     )
     cfg = Mock(mcps={}, voice_debug=False, db_path="/nowhere/jarvis.db")
-    result = registry.run_tool_with_retries(
+    result = registry.run_tool(
         db=Mock(), cfg=cfg, tool_name="screenshot", tool_args={},
         system_prompt="", original_prompt="", redacted_text="",
-        max_retries=1, origin="voix",
+        origin="voix",
     )
     return result, captures
 

@@ -143,7 +143,7 @@ class TestReplyEngineDialogueMemory:
     
     @patch('src.jarvis.reply.engine.chat_with_messages')
     @patch('src.jarvis.reply.engine.extract_text_from_response')
-    @patch('src.jarvis.reply.engine.run_tool_with_retries')
+    @patch('src.jarvis.reply.engine.run_tool')
     def test_dialogue_memory_filters_tool_calls(self, mock_tool, mock_extract, mock_chat):
         """Test that JSON tool calls are filtered from dialogue memory."""
         # Mock dependencies

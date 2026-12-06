@@ -195,10 +195,10 @@ def _run(name, tool, args, confirmation, db):
     with patch.object(registry, "BUILTIN_TOOLS",
                       {**registry.BUILTIN_TOOLS, name: tool}), \
          patch.object(registry, "load_tool_policy", return_value=ToolPolicy.empty()):
-        return registry.run_tool_with_retries(
+        return registry.run_tool(
             db=db, cfg=_Cfg(), tool_name=name, tool_args=args,
             system_prompt="", original_prompt="", redacted_text="fais-le",
-            max_retries=1, origin="voix", confirmation=confirmation,
+            origin="voix", confirmation=confirmation,
         )
 
 

@@ -406,7 +406,7 @@ def _turn(turn_cfg, mcp, case: Case, *, block: str, router_answer: str) -> Turn:
         if tool_name in ("toolSearchTool", dl.TOOL_NAME):
             return BUILTIN_TOOLS[tool_name].run(args, ToolContext(
                 db=db, cfg=cfg, system_prompt="", original_prompt="",
-                redacted_text="", max_retries=1, user_print=lambda _m: None,
+                redacted_text="", user_print=lambda _m: None,
                 origin="voix",
             ))
         if tool_name == PAGE_TOOL and read:
@@ -419,7 +419,7 @@ def _turn(turn_cfg, mcp, case: Case, *, block: str, router_answer: str) -> Turn:
              patch.object(dl.DELEGATIONS, "start", new=_start), \
              patch("jarvis.reply.engine.select_tools", side_effect=_pre_loop(router_answer)), \
              patch("jarvis.tools.registry.get_cached_mcp_tools", return_value=mcp), \
-             patch("jarvis.reply.engine.run_tool_with_retries", side_effect=_runner):
+             patch("jarvis.reply.engine.run_tool", side_effect=_runner):
             reply = run_reply_engine(
                 db=db, cfg=turn_cfg, tts=None, origin="voix", text=case.sentence,
                 dialogue_memory=DialogueMemory(inactivity_timeout=300),
