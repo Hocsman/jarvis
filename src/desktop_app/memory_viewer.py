@@ -910,6 +910,14 @@ def graph_get_all_nodes() -> Response:
         root_id = request.args.get("root", "root")
         max_depth = _bounded_int_param("max_depth", 10, 1, 20)
         data = store.get_graph_data(root_id, max_depth=max_depth)
+        if root_id == "root":
+            hidden = _hidden_superseded_ids(store, max_depth)
+            if hidden:
+                data["nodes"] = [n for n in data["nodes"] if n["id"] not in hidden]
+                data["edges"] = [
+                    e for e in data["edges"]
+                    if e["source"] not in hidden and e["target"] not in hidden
+                ]
         return jsonify(data)
     except Exception as e:
         return jsonify({"error": str(e)}), 500
@@ -942,6 +950,33 @@ def _hide_superseded_branches(tree: dict) -> dict:
         or _subtree_holds_data(child)
     ]
     return tree
+
+
+def _collect_ids(subtree: dict, into: set[str]) -> None:
+    node_id = (subtree.get("node") or {}).get("id")
+    if node_id:
+        into.add(node_id)
+    for child in subtree.get("children") or []:
+        _collect_ids(child, into)
+
+
+def _hidden_superseded_ids(store, max_depth: int) -> set[str]:
+    """Ids the canvas leaves out so it shows the same branches as the tree.
+
+    Each superseded branch directly under the root that holds no text,
+    with everything under it. The subtree is read to the same depth the
+    tree route reads it from the root, so both views judge a branch on
+    the same nodes.
+    """
+    hidden: set[str] = set()
+    for branch_id in _SUPERSEDED_BRANCHES:
+        node = store.get_node(branch_id)
+        if node is None or node.parent_id != "root":
+            continue
+        subtree = store.get_subtree(branch_id, max_depth=max_depth - 1)
+        if not _subtree_holds_data(subtree):
+            _collect_ids(subtree, hidden)
+    return hidden
 
 
 @app.route("/api/graph/tree")

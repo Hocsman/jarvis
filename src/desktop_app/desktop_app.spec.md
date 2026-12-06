@@ -462,7 +462,7 @@ Eight tabs: **Diary** (conversation summaries), **Core**, **Activity**, **Rappel
 
 The Core tab is the surface for the user's own memory files (see `src/jarvis/memory/core.spec.md`). Each file shows its entries as the assistant reads them, retired ones struck through with the date and reason still legible, and its path so it can be found outside the app. Editing swaps to the raw Markdown and saves it back byte for byte: the file belongs to the user, and an editor that reformats what they typed, or drops a line its parser did not recognise, is one they stop trusting with the thing it holds.
 
-The Knowledge tab hides the `user` and `directives` branches once they are empty. The core took them over, so a tab whose contents reach replies must not invite corrections to a line nothing consults. They stay visible while they still hold text, which is the window before the daemon next starts and hands it over.
+The Knowledge tab hides the `user` and `directives` branches once they are empty. The core took them over, so a tab whose contents reach replies must not invite corrections to a line nothing consults. They stay visible while they still hold text, which is the window before the daemon next starts and hands it over. The tree and the canvas apply the same rule, each through its own route (`/api/graph/tree` and `/api/graph/nodes`): a branch is judged on its own text and on everything under it, an empty node under a hidden branch goes with it, and the canvas draws no edge to a node it left out. Only the view from the root hides them: a branch asked for by its own id is returned as it is.
 
 ## Error Handling
 

@@ -199,6 +199,79 @@ class TestKnowledgeTabHidesInertBranches:
 
         assert "user" in self._branch_names()
 
+    # The canvas beside the tree is fed by its own route. It has to leave
+    # out the same branches, or the picture contradicts the list next to it.
+
+    def _canvas(self, query=""):
+        data = self.client.get(f"/api/graph/nodes{query}").get_json()
+        ids = {node["id"] for node in data["nodes"]}
+        edges = {(edge["source"], edge["target"]) for edge in data["edges"]}
+        return ids, edges
+
+    def _canvas_branch_names(self):
+        _, edges = self._canvas()
+        return {target for source, target in edges if source == "root"}
+
+    def test_the_canvas_leaves_out_the_emptied_branches(self):
+        ids, edges = self._canvas()
+
+        assert "user" not in ids
+        assert "directives" not in ids
+        assert {"root", "world"} <= ids
+        assert ("root", "world") in edges
+
+    def test_the_canvas_draws_no_edge_to_a_node_it_left_out(self):
+        self.store.create_node(name="Empty", description="Nothing yet", parent_id="directives")
+
+        ids, edges = self._canvas()
+
+        for source, target in edges:
+            assert source in ids
+            assert target in ids
+
+    def test_an_empty_node_under_an_emptied_branch_goes_with_it(self):
+        child = self.store.create_node(name="Empty", description="Nothing yet", parent_id="user")
+
+        ids, edges = self._canvas()
+
+        assert "user" not in ids
+        assert child.id not in ids
+        assert not any(child.id in edge or "user" in edge for edge in edges)
+
+    def test_the_canvas_keeps_a_branch_still_holding_something(self):
+        self.store.update_node("user", data="Il préfère le thé vert au café.")
+
+        ids, edges = self._canvas()
+
+        assert "user" in ids
+        assert ("root", "user") in edges
+        assert "directives" not in ids
+
+    def test_content_nested_under_the_branch_keeps_it_on_the_canvas(self):
+        child = self.store.create_node(
+            name="Routine", description="Mornings", data="Il marche une heure le matin.",
+            parent_id="directives",
+        )
+
+        ids, edges = self._canvas()
+
+        assert {"directives", child.id} <= ids
+        assert ("root", "directives") in edges
+        assert ("directives", child.id) in edges
+
+    def test_the_canvas_and_the_tree_show_the_same_branches(self):
+        assert self._canvas_branch_names() == set(self._branch_names())
+
+        self.store.update_node("directives", data="Il collectionne les cartes postales anciennes.")
+
+        assert self._canvas_branch_names() == set(self._branch_names())
+
+    def test_a_branch_asked_for_by_name_is_still_drawn(self):
+        """Only the view from the root hides them, as the tree route does."""
+        ids, _ = self._canvas("?root=user")
+
+        assert ids == {"user"}
+
 
 @pytest.mark.unit
 @pytest.mark.skipif(not _HAS_FLASK, reason="Flask not available")

@@ -202,9 +202,9 @@ def _seed(db_path: Path) -> str:
             for child in children:
                 add(node_id, *child)
         # A plausible history of use, so the detail panel is not all zeros.
-        # The canvas orders siblings by access score, so World also gets
-        # one: ahead of the empty User and Directives it is laid out first,
-        # and its children fan out where their labels stay apart.
+        # World gets one too: the canvas sizes a node by its accesses, so
+        # the hub of the picture is drawn at full size. The empty User and
+        # Directives branches are hidden on the canvas as in the tree.
         history += [(40, now.isoformat(), "root"), (40, now.isoformat(), "world")]
         store.conn.executemany(
             "UPDATE memory_nodes SET access_count = ?, last_accessed = ? WHERE id = ?",
