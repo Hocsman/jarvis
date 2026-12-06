@@ -593,6 +593,13 @@ digest at 18:00 is not, and a routine that keeps arriving at the wrong
 time is one the user learns to ignore. A skipped occurrence still
 advances the row and still gets a journal line, because a missing page
 reads as "it never fired" and sends the user to look at the schedule.
+Late is judged on the newest occurrence, not only on the one the row
+sits on. Back after days switched off, the row still holds the
+occurrence it was last moved to, long past its window, while the newest
+one may be inside it: a 07:00 routine found at 09:00. That one runs, as
+any late run does, and the old occurrence gets no line of its own: the
+day's page holds the run, and a "too late" line beside it would read as
+that run having been dropped.
 
 **A run it cannot start is not a run it drops.** A query in flight, or
 the runner's slot taken, leaves the row exactly where it was, so the next

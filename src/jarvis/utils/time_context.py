@@ -155,14 +155,18 @@ def now_in(tz_name: str) -> datetime:
     With no zone, the machine's own clock — the same fallback
     `to_utc_iso` makes, so the pair stays symmetrical.
     """
+    return reading_in(datetime.now(timezone.utc), tz_name)
+
+
+def reading_in(instant: datetime, tz_name: str) -> datetime:
+    """The wall clock a zone read at ``instant``, naive: `now_in` for a
+    moment other than now. ``instant`` must be timezone-aware."""
     if tz_name and ZoneInfo is not None:
         try:
-            return datetime.now(timezone.utc).astimezone(
-                ZoneInfo(tz_name)
-            ).replace(tzinfo=None)
+            return instant.astimezone(ZoneInfo(tz_name)).replace(tzinfo=None)
         except Exception:
             pass
-    return datetime.now()
+    return instant.astimezone().replace(tzinfo=None)
 
 
 def local_timezone_name() -> str:

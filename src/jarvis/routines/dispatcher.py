@@ -11,7 +11,9 @@ Three decisions live here, and each leans the same way.
 **Late is not missed.** A digest two hours late is still the thing that
 was asked for; the same digest at 18:00 is not. Past the window the
 occurrence is skipped and the row moves on, because a routine that keeps
-arriving at the wrong time is one the user learns to ignore.
+arriving at the wrong time is one the user learns to ignore. Back after
+days switched off, the row sits on an occurrence long past while the
+newest one may still be inside its window: that one runs.
 
 **A run it cannot start is not a run it drops.** Busy, or a run already
 in flight, leaves the row exactly where it was, so the next tick finds it
@@ -28,13 +30,13 @@ in December.
 from __future__ import annotations
 
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
 from ..debug import debug_log
 from ..tools.policy import FREE, OUTCOME_EXPIRED, OUTCOME_REFUSED, RISK_READ
 from .journal import Entree, append_run
-from .recurrence import RUN, Regle, next_occurrence, should_run
+from .recurrence import RUN, Regle, next_occurrence, should_run, staleness_window
 from .runner import LEDGER_PREFIX, ORIGIN, payload_of
 
 
@@ -130,12 +132,16 @@ class RoutineDispatcher:
             )
             return
 
-        if should_run(
-            str(row.get("due_utc") or ""), now, regle,
-            cap=float(getattr(self._cfg, "routine_late_grace_sec", 14400.0)),
-        ) != RUN:
-            self._pass_over(row, regle, nom)
-            return
+        cap_sec = float(getattr(self._cfg, "routine_late_grace_sec", 14400.0))
+        if should_run(str(row.get("due_utc") or ""), now, regle, cap=cap_sec) != RUN:
+            if not _newest_still_owed(regle, str(row.get("tz") or ""), now, cap_sec):
+                self._pass_over(row, regle, nom)
+                return
+            # Back after days switched off: the row still sits on the
+            # occurrence it was last moved to, long past, but the newest
+            # one is inside its window. That one runs. The row stays
+            # where it is until the runner moves it on, as for any run.
+            debug_log(f"routine {nom}: newest occurrence still owed", "tools")
 
         if self._busy():
             # Not about deadlock — the runner never holds the query lock.
@@ -216,3 +222,22 @@ class RoutineDispatcher:
             debug_log(f"routine not advanced: {e}", "tools")
             return False
         return True
+
+
+def _newest_still_owed(regle: Regle, tz: str, now: str, cap_sec: float) -> bool:
+    """Whether an occurrence falls inside the window ending now.
+
+    The window is never longer than a period, so at most one does: the
+    first one after the window opened.
+    """
+    from ..utils.time_context import reading_in, to_utc_iso
+
+    try:
+        opened = datetime.fromisoformat(now) - timedelta(
+            seconds=staleness_window(regle, cap_sec),
+        )
+        newest = next_occurrence(regle, reading_in(opened, tz), tz)
+        return should_run(to_utc_iso(newest, tz), now, regle, cap=cap_sec) == RUN
+    except Exception as e:
+        debug_log(f"routine newest occurrence not placed: {e}", "tools")
+        return False

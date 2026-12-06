@@ -28,6 +28,7 @@ from __future__ import annotations
 import json
 import time
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -93,11 +94,16 @@ def db(tmp_path):
 
 def _add(db, *, nom="matin", minutes_late=1.0, regle=None, steriles=0,
          texte="résume-moi mes mails"):
+    """A routine row sitting on one of its own occurrences, as a real one
+    always does: the rule names the wall-clock time of the due instant."""
     due = datetime.now(timezone.utc) - timedelta(minutes=minutes_late)
+    if regle is None:
+        local = due.astimezone(ZoneInfo("Europe/Paris"))
+        regle = Regle(kind="daily", hour=local.hour, minute=local.minute,
+                      weekday=None)
     payload = {
         "nom": nom,
-        "regle": (regle or Regle(kind="daily", hour=7, minute=0,
-                                 weekday=None)).to_json(),
+        "regle": regle.to_json(),
     }
     if steriles:
         payload["steriles"] = steriles
@@ -208,6 +214,65 @@ def test_a_late_but_still_useful_morning_runs(db, cfg):
 
     _dispatcher(db, cfg, runner).tick()
 
+    assert len(runner.submitted) == 1
+
+
+# ── Back after days switched off ──────────────────────────────────────
+#
+# The row still sits on the last occurrence it was moved to, days ago.
+# That one is long past its window, but the newest occurrence may not be.
+
+
+_DAYS_OFF = 3 * 24 * 60
+
+
+def _due(row) -> datetime:
+    return datetime.fromisoformat(row["due_utc"])
+
+
+def test_back_after_days_off_todays_occurrence_still_in_its_window_runs(db, cfg):
+    """Switched off since Monday, started again at 09:00 for a 07:00
+    routine. Monday's run is noise by now; today's, two hours late, is
+    exactly what "late is not missed" promises."""
+    runner = _Runner()
+    _add(db, minutes_late=_DAYS_OFF + 120)
+
+    _dispatcher(db, cfg, runner).tick()
+
+    assert len(runner.submitted) == 1
+
+
+def test_back_after_days_off_the_run_is_not_announced_as_too_late(db, cfg):
+    """The page for today holds today's run. A line saying the routine
+    came too late, beside it, would read as today's having been dropped."""
+    runner = _Runner()
+    _add(db, minutes_late=_DAYS_OFF + 120)
+
+    _dispatcher(db, cfg, runner).tick()
+
+    assert "matin" not in read_day(cfg, datetime.now())
+
+
+def test_back_after_days_off_an_occurrence_past_its_window_does_not_run(db, cfg):
+    runner = _Runner()
+    rid = _add(db, minutes_late=_DAYS_OFF + 6 * 60)
+
+    _dispatcher(db, cfg, runner).tick()
+
+    assert runner.submitted == []
+    assert _due(_row(db, rid)) > datetime.now(timezone.utc)
+
+
+def test_back_after_days_off_with_the_user_mid_query_todays_run_waits(db, cfg):
+    """A run it cannot start is not a run it drops: the row waits on
+    today's occurrence and the next free tick runs it."""
+    runner = _Runner()
+    _add(db, minutes_late=_DAYS_OFF + 120)
+
+    _dispatcher(db, cfg, runner, busy=True).tick()
+    assert runner.submitted == []
+
+    _dispatcher(db, cfg, runner).tick()
     assert len(runner.submitted) == 1
 
 
