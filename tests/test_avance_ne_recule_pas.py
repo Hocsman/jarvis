@@ -61,6 +61,26 @@ def test_with_no_zone_it_reads_the_machine():
     assert abs((now_in("") - datetime.now()).total_seconds()) < 5
 
 
+@pytest.mark.parametrize("zone", [PARIS, "America/New_York", "", "Nowhere/At_All"])
+def test_any_instant_read_in_a_zone_comes_back_to_itself(zone):
+    """Every half hour of a year, clock changes included. In the hour a
+    clock repeats, the same reading names two instants; the one read
+    must be the one `to_utc_iso` brings back, or an occurrence computed
+    from it lands an hour early, in the past. With no zone, or one that
+    does not exist, both sides read the machine's clock."""
+    from src.jarvis.utils.time_context import reading_in, to_utc_iso
+
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    wrong = []
+    for half_hours in range(365 * 48):
+        instant = start + timedelta(minutes=30 * half_hours)
+        back = datetime.fromisoformat(to_utc_iso(reading_in(instant, zone), zone))
+        if back != instant:
+            wrong.append(instant.isoformat())
+
+    assert wrong == []
+
+
 # ── The row must move forward ──────────────────────────────────────────
 
 

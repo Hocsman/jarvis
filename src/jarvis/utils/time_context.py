@@ -151,18 +151,26 @@ def now_in(tz_name: str) -> datetime:
     occurrence computed from one zone's clock and then stored under
     another zone's name belongs to neither, and can land behind the run
     that produced it.
+    """
+    return reading_in(datetime.now(timezone.utc), tz_name)
 
-    With no zone, the machine's own clock — the same fallback
-    `to_utc_iso` makes, so the pair stays symmetrical.
+
+def reading_in(instant: datetime, tz_name: str) -> datetime:
+    """The wall clock a zone read at ``instant``, naive: `now_in` for a
+    moment other than now. ``instant`` must be timezone-aware.
+
+    With no zone, or one that cannot be found, the machine's own clock:
+    the same fallback `to_utc_iso` makes, so the pair stays symmetrical.
+    In the hour a clock change repeats, the reading keeps which pass it
+    is (`fold`), so `to_utc_iso` brings it back to the same instant
+    rather than an hour earlier.
     """
     if tz_name and ZoneInfo is not None:
         try:
-            return datetime.now(timezone.utc).astimezone(
-                ZoneInfo(tz_name)
-            ).replace(tzinfo=None)
+            return instant.astimezone(ZoneInfo(tz_name)).replace(tzinfo=None)
         except Exception:
             pass
-    return datetime.now()
+    return datetime.fromtimestamp(instant.timestamp())
 
 
 def local_timezone_name() -> str:
