@@ -53,7 +53,7 @@ class _Tool:
 def _catalogue():
     return {
         "getWeather": _Tool("getWeather", "Get current weather conditions."),
-        "fetchMeals": _Tool("fetchMeals", "Retrieve meals from the database."),
+        "getTime": _Tool("getTime", "Tell the time in a city or timezone."),
         "stop": _Tool("stop", "End the current conversation."),
     }
 
@@ -293,7 +293,7 @@ def test_a_router_that_never_answers_is_given_up_on_at_its_deadline():
     # The keyword strategy answered: it narrows on the query, it does not
     # hand the model the whole catalogue.
     assert "getWeather" in selected
-    assert "fetchMeals" not in selected
+    assert "getTime" not in selected
 
 
 # ── 4. A pick that came from the fallback is not remembered ───────────

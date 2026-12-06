@@ -12,10 +12,9 @@ anything the model had said could have been written to `world` labelled
 content for an unrelated reason: the conversation was about her own
 capabilities.
 
-The same hole covers `remember`, `forget`, `logMeal`, `setReminder`,
-`setGoal` — those write. And `fetchMeals`, `listGoals`,
-`reviewLearnings`, `readAgenda` — those read *his* data, which is not
-the world.
+The same hole covers `remember`, `forget`, `setReminder`, `setGoal` —
+those write. And `listGoals`, `reviewLearnings`, `readAgenda` — those
+read *his* data, which is not the world.
 
 Which is the very error the rule exists to prevent, committed inside the
 fix against it: treating "a tool ran" as "something was learned".
@@ -65,10 +64,9 @@ def test_an_mcp_tool_counts():
     "refreshMCPTools",  # recharge un catalogue
     "stopClaudeCode",   # arrête un travail ; le rapport qu'il porte vient du travail
     "remember", "forget",                      # écrivent le noyau
-    "logMeal", "deleteMeal",                   # écrivent
     "setReminder", "setRoutine", "cancelRoutine",
     "setGoal", "noteGoal", "closeGoal",
-    "fetchMeals", "listGoals", "reviewLearnings", "readAgenda",  # lisent ses données
+    "listGoals", "reviewLearnings", "readAgenda",  # lisent ses données
 ])
 def test_a_tool_that_writes_or_reads_his_own_data_does_not_count(nom):
     assert lookup_tools([nom]) == []

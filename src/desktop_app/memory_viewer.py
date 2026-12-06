@@ -373,52 +373,6 @@ def get_topics() -> Response:
         return jsonify({"error": str(e), "topics": []}), 500
 
 
-@app.route("/api/meals")
-def get_meals() -> Response:
-    """
-    Get meal logs with optional date filtering.
-
-    Query params:
-    - from_date: Start date (YYYY-MM-DD)
-    - to_date: End date (YYYY-MM-DD)
-    - limit: Max results (default 100)
-    """
-    conn = get_db()
-    cur = conn.cursor()
-
-    from_date = request.args.get("from_date", "").strip()
-    to_date = request.args.get("to_date", "").strip()
-    limit = _bounded_int_param("limit", 100, 1, 500)
-
-    params: list[Any] = []
-    conditions: list[str] = []
-
-    if from_date:
-        conditions.append("date(ts_utc) >= ?")
-        params.append(from_date)
-
-    if to_date:
-        conditions.append("date(ts_utc) <= ?")
-        params.append(to_date)
-
-    where_clause = " AND ".join(conditions) if conditions else "1=1"
-
-    query = f"""
-        SELECT * FROM meals
-        WHERE {where_clause}
-        ORDER BY ts_utc DESC
-        LIMIT ?
-    """
-    params.append(limit)
-
-    try:
-        rows = cur.execute(query, params).fetchall()
-        meals = [row_to_dict(row) for row in rows]
-        return jsonify({"meals": meals, "count": len(meals)})
-    except Exception as e:
-        return jsonify({"error": str(e), "meals": [], "count": 0}), 500
-
-
 @app.route("/api/stats")
 def get_stats() -> Response:
     """Get memory statistics."""
@@ -444,15 +398,11 @@ def get_stats() -> Response:
             LIMIT 12
         """).fetchall()
 
-        # Total meals
-        total_meals = cur.execute("SELECT COUNT(*) as count FROM meals").fetchone()["count"]
-
         return jsonify({
             "total_memories": total_memories,
             "earliest_date": date_range["earliest"],
             "latest_date": date_range["latest"],
             "monthly_stats": [row_to_dict(row) for row in monthly_stats],
-            "total_meals": total_meals
         })
     except Exception as e:
         return jsonify({"error": str(e)}), 500
@@ -496,24 +446,6 @@ def delete_memory(memory_id: int) -> Response:
             return jsonify({"success": True, "message": "Memory deleted"})
         else:
             return jsonify({"error": "Memory not found"}), 404
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-
-
-@app.route("/api/meal/<int:meal_id>", methods=["DELETE"])
-def delete_meal(meal_id: int) -> Response:
-    """Delete a meal by ID."""
-    conn = get_db()
-    cur = conn.cursor()
-
-    try:
-        cur.execute("DELETE FROM meals WHERE id = ?", (meal_id,))
-        conn.commit()
-
-        if cur.rowcount > 0:
-            return jsonify({"success": True, "message": "Meal deleted"})
-        else:
-            return jsonify({"error": "Meal not found"}), 404
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -2245,23 +2177,6 @@ def index() -> str:
             to { transform: rotate(360deg); }
         }
 
-        /* Inline filters (for meals date range) */
-        .inline-filters {
-            display: flex;
-            align-items: center;
-            gap: 0.75rem;
-            margin-bottom: 1.5rem;
-        }
-
-        .inline-filter-label {
-            font-size: 0.85rem;
-        }
-
-        .inline-filter-sep {
-            color: var(--text-muted);
-            font-size: 0.85rem;
-        }
-
         /* Tabs */
         .tabs {
             display: flex;
@@ -2291,77 +2206,6 @@ def index() -> str:
             background: var(--accent-glow);
             border-color: var(--accent-primary);
             color: var(--accent-secondary);
-        }
-
-        /* Meal cards */
-        .meal-card {
-            background: var(--bg-card);
-            border: 1px solid var(--border-color);
-            border-radius: var(--radius-lg);
-            padding: 1.25rem;
-            display: grid;
-            grid-template-columns: 1fr auto;
-            gap: 1rem;
-            align-items: center;
-            transition: all 0.2s ease;
-        }
-
-        .meal-card:hover {
-            border-color: var(--border-glow);
-        }
-
-        .meal-header {
-            display: flex;
-            align-items: flex-start;
-            justify-content: space-between;
-            gap: 0.75rem;
-        }
-
-        .meal-info h3 {
-            font-size: 1rem;
-            font-weight: 500;
-            margin-bottom: 0.25rem;
-        }
-
-        .meal-delete {
-            opacity: 0;
-            transition: opacity 0.15s ease;
-            flex-shrink: 0;
-        }
-
-        .meal-card:hover .meal-delete {
-            opacity: 1;
-        }
-
-        .meal-time {
-            font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
-            font-size: 0.8rem;
-            color: var(--text-muted);
-        }
-
-        .meal-macros {
-            display: flex;
-            gap: 0.75rem;
-        }
-
-        .macro {
-            text-align: center;
-            padding: 0.5rem 0.75rem;
-            background: var(--bg-tertiary);
-            border-radius: var(--radius-sm);
-        }
-
-        .macro-value {
-            font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
-            font-weight: 600;
-            font-size: 1rem;
-            color: var(--accent-secondary);
-        }
-
-        .macro-label {
-            font-size: 0.7rem;
-            color: var(--text-muted);
-            text-transform: uppercase;
         }
 
         /* Responsive */
@@ -2989,11 +2833,6 @@ def index() -> str:
                     <span class="value" id="stats-nodes">-</span>
                     <span>nodes</span>
                 </div>
-                <div class="stat-badge">
-                    <span>🍽️</span>
-                    <span class="value" id="stats-meals">-</span>
-                    <span>meals</span>
-                </div>
             </div>
         </div>
     </header>
@@ -3023,9 +2862,6 @@ def index() -> str:
             </button>
             <button class="tab" data-tab="graph">
                 <span>🧠</span> Knowledge
-            </button>
-            <button class="tab" data-tab="meals">
-                <span>🍽️</span> Meals
             </button>
         </div>
 
@@ -3241,18 +3077,6 @@ def index() -> str:
                     <div class="loading"><div class="spinner"></div></div>
                 </div>
             </div>
-
-            <div id="meals-content" class="tab-pane" style="display: none;">
-                <div class="inline-filters">
-                    <span class="inline-filter-label">📅</span>
-                    <input type="date" class="date-input" id="meals-from-date" placeholder="From" />
-                    <span class="inline-filter-sep">→</span>
-                    <input type="date" class="date-input" id="meals-to-date" placeholder="To" />
-                </div>
-                <div class="memory-list">
-                    <div class="loading"><div class="spinner"></div></div>
-                </div>
-            </div>
         </div>
     </main>
 
@@ -3317,11 +3141,8 @@ _VIEWER_SCRIPT = """        // Every write the page sends carries the launch tok
         const searchInput = document.getElementById('search-input');
         const fromDateInput = document.getElementById('from-date');
         const toDateInput = document.getElementById('to-date');
-        const mealsFromDateInput = document.getElementById('meals-from-date');
-        const mealsToDateInput = document.getElementById('meals-to-date');
         const topicsCloud = document.getElementById('topics-cloud');
         const memoriesPane = document.getElementById('memories-content');
-        const mealsPane = document.getElementById('meals-content');
         const graphContent = document.getElementById('graph-content');
         const corePane = document.getElementById('core-content');
         const activityPane = document.getElementById('activity-content');
@@ -3330,7 +3151,6 @@ _VIEWER_SCRIPT = """        // Every write the page sends carries the launch tok
         const objectifsPane = document.getElementById('objectifs-content');
         const apprisPane = document.getElementById('appris-content');
         const memoriesContent = memoriesPane.querySelector('.memory-list');
-        const mealsContent = mealsPane.querySelector('.memory-list');
         const tabs = document.querySelectorAll('.tab');
 
         // Shared utilities
@@ -3425,15 +3245,6 @@ _VIEWER_SCRIPT = """        // Every write the page sends carries the launch tok
             return response.json();
         }
 
-        async function fetchMeals() {
-            const params = new URLSearchParams();
-            if (fromDate) params.set('from_date', fromDate);
-            if (toDate) params.set('to_date', toDate);
-
-            const response = await fetch('/api/meals?' + params);
-            return response.json();
-        }
-
         async function fetchStats() {
             const response = await fetch('/api/stats');
             return response.json();
@@ -3441,11 +3252,6 @@ _VIEWER_SCRIPT = """        // Every write the page sends carries the launch tok
 
         async function deleteMemory(id) {
             const response = await fetch('/api/memory/' + encodeURIComponent(id), { method: 'DELETE' });
-            return response.json();
-        }
-
-        async function deleteMeal(id) {
-            const response = await fetch('/api/meal/' + encodeURIComponent(id), { method: 'DELETE' });
             return response.json();
         }
 
@@ -3551,77 +3357,6 @@ _VIEWER_SCRIPT = """        // Every write the page sends carries the launch tok
             }
         });
 
-        function renderMeals(meals) {
-            if (!meals.length) {
-                mealsContent.innerHTML = `
-                    <div class="empty-state">
-                        <div class="empty-icon">🍽️</div>
-                        <div class="empty-title">No meals logged</div>
-                        <p>Meal tracking data will appear here</p>
-                    </div>
-                `;
-                return;
-            }
-
-            replaceContent(mealsContent, meals.map(meal => {
-                const card = elementFrom(`
-                    <div class="meal-card">
-                        <div class="meal-info">
-                            <div class="meal-header">
-                                <h3>${escapeHtml(meal.description)}</h3>
-                                <button class="action-btn delete meal-delete" data-action="delete-meal" title="Delete meal">🗑️</button>
-                            </div>
-                            <div class="meal-time">${new Date(meal.ts_utc).toLocaleString()}</div>
-                        </div>
-                        <div class="meal-macros">
-                            ${meal.calories_kcal ? `
-                                <div class="macro">
-                                    <div class="macro-value">${Math.round(meal.calories_kcal)}</div>
-                                    <div class="macro-label">kcal</div>
-                                </div>
-                            ` : ''}
-                            ${meal.protein_g ? `
-                                <div class="macro">
-                                    <div class="macro-value">${Math.round(meal.protein_g)}g</div>
-                                    <div class="macro-label">protein</div>
-                                </div>
-                            ` : ''}
-                            ${meal.carbs_g ? `
-                                <div class="macro">
-                                    <div class="macro-value">${Math.round(meal.carbs_g)}g</div>
-                                    <div class="macro-label">carbs</div>
-                                </div>
-                            ` : ''}
-                            ${meal.fat_g ? `
-                                <div class="macro">
-                                    <div class="macro-value">${Math.round(meal.fat_g)}g</div>
-                                    <div class="macro-label">fat</div>
-                                </div>
-                            ` : ''}
-                        </div>
-                    </div>
-                `);
-                card.dataset.id = meal.id;
-                return card;
-            }));
-        }
-
-        registerAction('delete-meal', async (trigger) => {
-            const card = trigger.closest('.meal-card');
-            const id = card.dataset.id;
-
-            if (confirm('Delete this meal?')) {
-                const result = await deleteMeal(id);
-                if (result.success) {
-                    card.remove();
-                    showToast('Meal deleted', 'success');
-                    loadStats();
-                } else {
-                    showToast('Failed to delete meal', 'error');
-                }
-            }
-        });
-
         function showToast(message, type = 'success') {
             const toast = document.createElement('div');
             toast.className = `toast ${type}`;
@@ -3645,16 +3380,6 @@ _VIEWER_SCRIPT = """        // Every write the page sends carries the launch tok
             }
         }
 
-        async function loadMeals() {
-            mealsContent.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
-            try {
-                const { meals } = await fetchMeals();
-                renderMeals(meals);
-            } catch (e) {
-                mealsContent.innerHTML = '<div class="empty-state"><div class="empty-icon">⚠️</div><div class="empty-title">Failed to load meals</div></div>';
-            }
-        }
-
         async function loadTopics() {
             try {
                 const { topics } = await fetchTopics();
@@ -3672,7 +3397,6 @@ _VIEWER_SCRIPT = """        // Every write the page sends carries the launch tok
                 const stats = await fetchStats();
                 totalMemories = stats.total_memories || 0;
                 document.getElementById('stats-memories').textContent = totalMemories;
-                document.getElementById('stats-meals').textContent = stats.total_meals || 0;
             } catch (e) {}
 
             // Load graph stats separately
@@ -3700,26 +3424,12 @@ _VIEWER_SCRIPT = """        // Every write the page sends carries the launch tok
 
         fromDateInput.addEventListener('change', (e) => {
             fromDate = e.target.value;
-            mealsFromDateInput.value = fromDate;
             loadMemories();
         });
 
         toDateInput.addEventListener('change', (e) => {
             toDate = e.target.value;
-            mealsToDateInput.value = toDate;
             loadMemories();
-        });
-
-        mealsFromDateInput.addEventListener('change', (e) => {
-            fromDate = e.target.value;
-            fromDateInput.value = fromDate;
-            loadMeals();
-        });
-
-        mealsToDateInput.addEventListener('change', (e) => {
-            toDate = e.target.value;
-            toDateInput.value = toDate;
-            loadMeals();
         });
 
         // ── Core tab ────────────────────────────────────────────────
@@ -4251,7 +3961,6 @@ _VIEWER_SCRIPT = """        // Every write the page sends carries the launch tok
             // Hide all panes
             memoriesPane.style.display = 'none';
             graphContent.style.display = 'none';
-            mealsPane.style.display = 'none';
             corePane.style.display = 'none';
             activityPane.style.display = 'none';
             rappelsPane.style.display = 'none';
@@ -4284,9 +3993,6 @@ _VIEWER_SCRIPT = """        // Every write the page sends carries the launch tok
             } else if (currentTab === 'graph') {
                 graphContent.style.display = '';
                 initGraph();
-            } else {
-                mealsPane.style.display = '';
-                loadMeals();
             }
         }
 

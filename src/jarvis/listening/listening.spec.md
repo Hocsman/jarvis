@@ -259,7 +259,7 @@ Before the listener announces "Listening!", it pre-loads every model the first e
 🎙️  Listening! Try:
       "How's the weather, Jarvis?"          ← when location is known
       "How's the weather in [your city], Jarvis?"  ← when location is disabled or not configured
-      "I just ate a Big Mac, Jarvis."
+      "Remind me in twenty minutes to take the bread out, Jarvis."
       "What are you thinking, Jarvis?"
       "What do you know about me, Jarvis?"
 ```

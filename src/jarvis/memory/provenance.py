@@ -51,11 +51,11 @@ _NOT_A_LOOKUP = frozenset({
     # control
     "stop", "toolSearchTool", "refreshMCPTools", "stopClaudeCode",
     # writes
-    "remember", "forget", "logMeal", "deleteMeal",
+    "remember", "forget",
     "setReminder", "setRoutine", "cancelRoutine",
     "setGoal", "noteGoal", "closeGoal",
     # read his own records, which are not the world
-    "fetchMeals", "listGoals", "reviewLearnings", "readAgenda",
+    "listGoals", "reviewLearnings", "readAgenda",
 })
 
 

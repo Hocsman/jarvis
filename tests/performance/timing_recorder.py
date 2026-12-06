@@ -64,8 +64,6 @@ _CALLER_TO_CONTEXT: dict[str, str] = {
     "_llm_pick_best_child": "graph_best_child",
     # Context 13 — tool-specific LLM calls
     "_extract_place_from_user_text": "tool_weather",
-    "extract_and_log_meal": "tool_nutrition",
-    "generate_followups_for_meal": "tool_nutrition",
     # Context 15 — reading a spoken approval
     "read_approval": "confirmation_judge",
     # Context 16 — turning a spoken time into an instant

@@ -45,7 +45,7 @@ def _message(refuse: str, allowed: list[str]) -> str:
     return _unavailable_tool_message(refuse, allowed)
 
 
-LONGUE = ["webSearch", "fetchWebPage", "remember", "logMeal", "forget",
+LONGUE = ["webSearch", "fetchWebPage", "remember", "readAgenda", "forget",
           "stop", "toolSearchTool"]
 
 

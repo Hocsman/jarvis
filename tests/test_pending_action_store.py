@@ -65,7 +65,7 @@ def test_a_second_distinct_question_is_refused(dm):
     first = _action(dm, tool="localFiles")
     dm.raise_pending(first)
 
-    assert dm.raise_pending(_action(dm, tool="deleteMeal")) is None
+    assert dm.raise_pending(_action(dm, tool="setRoutine")) is None
     assert dm.peek_pending() is first
 
 

@@ -62,13 +62,6 @@ Saturday: Heavy rain, 10°C, 90% rain
 Sunday: Showers, 11°C, 50% rain
 """
 
-MOCK_NUTRITION_DATA = """Today's nutrition (so far):
-- Oatmeal breakfast: 320 kcal, 12g protein
-- Chicken salad lunch: 450 kcal, 35g protein
-Total: 770 kcal, 47g protein, 65g carbs, 28g fat
-"""
-
-
 # =============================================================================
 # Evaluation Helpers
 # =============================================================================
@@ -104,10 +97,6 @@ def evaluate_response(response: Optional[str], query: str) -> Tuple[bool, List[s
         weather_terms = ["°c", "°f", "rain", "sun", "cloud", "temperature", "forecast", "warm", "cold", "degrees"]
         if not any(t in response_lower for t in weather_terms):
             issues.append("Weather query but no weather info in response")
-    elif "calorie" in query_lower or "pizza" in query_lower or "food" in query_lower:
-        nutrition_terms = ["calorie", "kcal", "protein", "carb", "fat", "meal", "eat", "pizza"]
-        if not any(t in response_lower for t in nutrition_terms):
-            issues.append("Nutrition query but no nutrition info in response")
 
     return len(issues) == 0, issues
 
@@ -336,22 +325,22 @@ class TestMultiStepReasoning:
     """
 
     @pytest.mark.eval
-    def test_nutrition_advice_uses_memory_and_data(self, mock_config, eval_db, eval_dialogue_memory):
+    def test_advice_uses_memory_and_tool_data(self, mock_config, eval_db, eval_dialogue_memory):
         """
-        Agent uses memory + nutrition data for personalized advice.
+        Agent uses memory + a tool's data for personalised advice.
 
-        Scenario: User asks about eating pizza
-        Expected: Agent recalls health goals from memory AND checks today's intake
+        Scenario: User asks whether to cycle to work tomorrow
+        Expected: Agent recalls the commute from memory AND checks the forecast
         """
         from jarvis.reply.engine import run_reply_engine
 
-        query = "should I order pizza tonight?"
-        # Bypass the context-aware tool router so fetchMeals is exposed to the
+        query = "should I cycle to work tomorrow?"
+        # Bypass the context-aware tool router so getWeather is exposed to the
         # mocked chat. Router behaviour is covered by dedicated router tests.
         mock_config.tool_selection_strategy = "all"
         capture = ToolCallCapture()
         mock_tool_run = create_mock_tool_run(capture, {
-            "fetchMeals": MOCK_NUTRITION_DATA,
+            "getWeather": MOCK_WEATHER_FORECAST,
         })
 
         call_count = 0
@@ -360,20 +349,19 @@ class TestMultiStepReasoning:
             call_count += 1
 
             if call_count == 1:
-                # Memory enrichment has already surfaced health goals into the
-                # system prompt — the agent should go straight to fetchMeals.
+                # Memory enrichment has already surfaced the commute into the
+                # system prompt — the agent should go straight to getWeather.
                 return create_mock_llm_response("", [
-                    create_tool_call("fetchMeals", {})
+                    create_tool_call("getWeather", {})
                 ])
             return create_mock_llm_response(
-                "You've had 770 kcal so far today, leaving room for pizza within your 1800 kcal target. "
-                "Given your weight loss goal, I'd suggest a thin crust with veggies - around 600 kcal for 2 slices. "
-                "You've been consistent this week, so one pizza night won't derail your progress!"
+                "Tomorrow looks partly cloudy at 5 to 14°C with no rain forecast, "
+                "so it's a good day for your ride in. Take a layer for the cold start."
             )
 
         with patch('jarvis.reply.engine.run_tool_with_retries', side_effect=mock_tool_run), \
              patch('jarvis.reply.engine.chat_with_messages', side_effect=mock_chat), \
-             patch('jarvis.reply.engine.extract_search_params_for_memory', return_value={"keywords": ["health", "diet"]}):
+             patch('jarvis.reply.engine.extract_search_params_for_memory', return_value={"keywords": ["commute", "cycling"]}):
 
             response = run_reply_engine(db=eval_db, cfg=mock_config, tts=None, origin="voix", text=query, dialogue_memory=eval_dialogue_memory)
 
@@ -382,15 +370,15 @@ class TestMultiStepReasoning:
         print(f"   Tools called: {[c['name'] for c in capture.calls]}")
         print(f"   Response: {response[:100] if response else 'None'}...")
 
-        # Enrichment surfaces the health goals; agent only needs fetchMeals.
+        # Enrichment surfaces the commute; agent only needs getWeather.
         tools_used = [c["name"] for c in capture.calls]
-        assert "fetchMeals" in tools_used, \
-            f"Should fetch today's meals for nutrition context. Used: {tools_used}"
+        assert "getWeather" in tools_used, \
+            f"Should check the forecast before advising. Used: {tools_used}"
 
-        # Response should reference calorie info
+        # Response should reference the forecast
         if response:
-            assert "calor" in response.lower() or "kcal" in response.lower(), \
-                "Response should mention calorie context"
+            assert any(t in response.lower() for t in ("°c", "rain", "cloud", "forecast")), \
+                "Response should mention the forecast"
 
 # =============================================================================
 # Memory Enrichment Evaluations

@@ -45,7 +45,6 @@ from ..debug import debug_log
 WEB_EXTRACT = "UNTRUSTED WEB EXTRACT"  # a fetched page, a diary row
 SCREEN_TEXT = "UNTRUSTED SCREEN TEXT"  # what the screen shows
 AGENDA_TEXT = "UNTRUSTED AGENDA TEXT"  # the titles and places of his events
-USER_TEXT = "UNTRUSTED USER TEXT"  # the meal `logMeal` is given
 RELEVANT_MEMORY = "RELEVANT MEMORY"  # the memory block of the step resolver
 
 # The kinds that travel in a tool's result, where the carry-over can cut

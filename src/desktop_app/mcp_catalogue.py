@@ -6,7 +6,7 @@ Each entry contains the config needed to add the server to config.json.
 
 Selection criteria:
 - Must NOT duplicate Jarvis built-in tools (web search, page fetch, file ops,
-  memory/recall, weather, screenshot/OCR, meals).
+  memory/recall, weather, screenshot/OCR).
 - Wizard-featured entries must be zero-config (no API keys).
 - Official @modelcontextprotocol servers are preferred; a widely-used or
   sole-viable community server is admitted when the official set has no

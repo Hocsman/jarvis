@@ -3,7 +3,7 @@ Tool Router — Implicit Intent & Multi-Tool Coverage (Live)
 
 The existing router evals (test_tool_selection.py, test_tool_router_context_aware.py)
 lean on queries whose keywords almost name the tool ("search the web for X",
-"log that I had Y"). In production the router fails on a different shape of
+"remind me in twenty minutes to Y"). In production the router fails on a different shape of
 query: the words don't correspond to tool names, or the query needs more than
 one tool to be answered usefully.
 
@@ -12,9 +12,6 @@ are caught before they land. Known motivating failures:
 
   - "how's the weather this week?" → router picked [getWeather, stop] only,
     blocking the webSearch → fetchWebPage chain the mocked agent tests expect.
-  - "should I order pizza tonight?" → router picked [stop] only. fetchMeals
-    never reached the LLM, so the agent could not ground its advice in
-    today's intake.
   - "tous les lundis matin, fais-moi un point sur la météo" → the router
     picked the weather and the web, never setRoutine (qwen2.5:3b, 3 runs in
     3); "trouve la facture PDF sur mon ordinateur" → 'none', never
@@ -76,16 +73,16 @@ def _real_tools(selected):
 # (query, must_include_any_of, rationale)
 IMPLICIT_INTENT_CASES = [
     pytest.param(
-        "should I order pizza tonight?",
-        ["fetchMeals"],
-        "Advisory food decision needs today's intake to answer usefully.",
-        id="food decision → fetchMeals",
+        "is it too late to ring my cousin in Tokyo?",
+        ["getTime"],
+        "A courtesy question that turns on the hour somewhere else.",
+        id="call abroad → getTime",
     ),
     pytest.param(
-        "am I under my calorie budget today?",
-        ["fetchMeals"],
-        "Budget question with no 'meal' keyword still needs the log.",
-        id="calorie budget → fetchMeals",
+        "don't let me forget the bread in the oven in twenty minutes",
+        ["setReminder"],
+        "A request to be told later, with no 'remind' keyword.",
+        id="be told later → setReminder",
     ),
     pytest.param(
         "do I need a jacket today?",
@@ -100,16 +97,16 @@ IMPLICIT_INTENT_CASES = [
         id="run forecast → getWeather",
     ),
     pytest.param(
-        "what did I put in my body today?",
-        ["fetchMeals"],
-        "Colloquial meal recall, no tool-name keywords.",
-        id="meal recall (colloquial) → fetchMeals",
+        "where did I save that spreadsheet with the garden budget?",
+        ["localFiles"],
+        "A file on the user's own computer, named by what it holds.",
+        id="lost spreadsheet → localFiles",
     ),
     pytest.param(
-        "did I have anything with gluten earlier?",
-        ["fetchMeals"],
-        "Dietary check against logged meals.",
-        id="dietary check → fetchMeals",
+        "how am I getting on with what I set out to do this month?",
+        ["listGoals"],
+        "A progress check on the user's own goals, no 'goal' keyword.",
+        id="progress check → listGoals",
     ),
 ]
 
@@ -131,7 +128,7 @@ class TestImplicitIntent:
         print(f"  Selected: {selected}")
 
         # Floor invariant (soft — small router models sometimes collapse to
-        # only the mandatory tools on dietary/advisory queries). Tracked as
+        # only the mandatory tools on advisory queries). Tracked as
         # xfail so a future router improvement flips this to an unexpected
         # pass.
         if not real:
@@ -157,10 +154,10 @@ class TestImplicitIntent:
 # (query, must_include_all, rationale)
 MULTI_TOOL_CASES = [
     pytest.param(
-        "plan my day around the weather and what I've eaten",
-        ["getWeather", "fetchMeals"],
+        "check the weather and remind me to leave at five",
+        ["getWeather", "setReminder"],
         "Two explicit subjects, two tools.",
-        id="weather + meals",
+        id="weather + reminder",
     ),
     pytest.param(
         "find me a detailed article about the Apollo program",
@@ -220,7 +217,7 @@ NEVER_EMPTY_CASES = [
     "take a screenshot",
     "what's on my screen right now?",
     "search the web for flight deals",
-    "log that I just ate a banana",
+    "remind me to water the plants tonight",
     "what's the weather like?",
     "find the invoice PDF on my computer",
 ]

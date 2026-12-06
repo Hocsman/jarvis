@@ -138,7 +138,7 @@ def test_a_read_only_tool_lands_in_libre_and_a_destructive_one_in_demande(cfg):
     policy = ToolPolicy.parse(_policy_path(cfg).read_text(encoding="utf-8"))
 
     assert policy.exact["webSearch"] == "libre"
-    assert policy.exact["deleteMeal"] == "demande"
+    assert policy.exact["localFiles"] == "demande"
 
 
 # ── Never rewritten ───────────────────────────────────────────────────
