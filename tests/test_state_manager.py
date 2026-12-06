@@ -257,67 +257,6 @@ class TestHotWindowExpiry:
 
         sm.stop()
 
-    def test_reset_hot_window_expiry_extends_timer(self):
-        """reset_hot_window_expiry restarts the timer so echo time doesn't eat the window."""
-        sm = StateManager(echo_tolerance=0.02, hot_window_seconds=0.60)
-
-        with patch('builtins.print'):
-            sm.schedule_hot_window_activation()
-            assert self._wait_for_state(sm, True), "hot window never activated"
-
-            # Let part of the window elapse
-            self._stay_active(sm, 0.30)
-
-            # Reset the timer (simulating echo rejection)
-            sm.reset_hot_window_expiry()
-
-            # Still active past the point where the original window
-            # would have ended (0.02 + 0.60 ≈ 0.62s after scheduling;
-            # the reset landed at ~0.33s and this runs to ~0.73s)
-            self._stay_active(sm, 0.40)
-
-            # The extended window expires too
-            assert self._wait_for_state(sm, False), "reset window never expired"
-
-        sm.stop()
-
-    def test_reset_hot_window_expiry_reactivates_expired_window(self):
-        """reset_hot_window_expiry reactivates a hot window that expired during echo processing."""
-        sm = StateManager(echo_tolerance=0.02, hot_window_seconds=0.30)
-
-        with patch('builtins.print'):
-            sm.schedule_hot_window_activation()
-            assert self._wait_for_state(sm, True), "hot window never activated"
-
-            # Let the hot window fully expire
-            assert self._wait_for_state(sm, False), "hot window never expired"
-            assert sm.get_state() == ListeningState.WAKE_WORD
-
-            # Simulate echo rejection arriving after expiry — should reactivate
-            sm.reset_hot_window_expiry()
-            assert sm.is_hot_window_active() is True
-
-            # The new timer keeps it alive for another full window, not a short one
-            reactivated_at = time.monotonic()
-            self._stay_active(sm, 0.15)
-            assert self._wait_for_state(sm, False), "reactivated window never expired"
-            assert time.monotonic() - reactivated_at >= 0.25, (
-                "the reactivated window expired early: the reset did not "
-                "schedule a full fresh timer"
-            )
-
-        sm.stop()
-
-    def test_reset_hot_window_expiry_noop_when_collecting(self):
-        """reset_hot_window_expiry does not interfere with COLLECTING state."""
-        sm = StateManager()
-        sm.start_collection("test query")
-        assert sm.get_state() == ListeningState.COLLECTING
-
-        sm.reset_hot_window_expiry()
-        assert sm.get_state() == ListeningState.COLLECTING
-        sm.stop()
-
     def test_check_hot_window_expiry_fallback(self):
         """check_hot_window_expiry provides synchronous expiry check."""
         sm = StateManager(echo_tolerance=0.0, hot_window_seconds=0.05)

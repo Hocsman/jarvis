@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import threading
 from datetime import datetime, timezone
-from typing import Any, Callable, Optional
+from typing import Callable, Optional
 
 from ..debug import debug_log
 from ..tools.policy import FREE, OUTCOME_EXPIRED, OUTCOME_REFUSED, RISK_READ

@@ -1,10 +1,6 @@
 from __future__ import annotations
-import platform
-import subprocess
 import threading
 import queue
-import shutil
-import signal
 import tempfile
 import os
 import re
@@ -369,35 +365,6 @@ def _download_piper_voice(voice_name: str, progress_callback: Optional[Callable[
     except Exception as e:
         log(f"  Download error: {e}")
         return None
-
-
-# Default speaking rates for TTS estimation
-DEFAULT_WPM = 200  # Default rate used in config (words per minute)
-AUDIO_BUFFER_DELAY_SEC = 0.5  # Extra delay for audio buffer latency
-
-
-def _estimate_tts_duration(text: str, wpm: int) -> float:
-    """
-    Estimate how long TTS audio will take to play.
-
-    Args:
-        text: The text being spoken
-        wpm: Words per minute rate
-
-    Returns:
-        Estimated duration in seconds
-    """
-    # Count words (simple split on whitespace)
-    words = len(text.split())
-
-    # Calculate duration based on WPM
-    if wpm <= 0:
-        wpm = DEFAULT_WPM
-
-    duration_sec = (words / wpm) * 60.0
-
-    # Add buffer for audio latency
-    return duration_sec + AUDIO_BUFFER_DELAY_SEC
 
 
 def _extract_domain_description(url: str) -> tuple[str, bool]:

@@ -34,7 +34,7 @@ import time as _time
 from typing import Optional, List, Tuple
 from enum import Enum
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QApplication, QStackedWidget
-from PyQt6.QtGui import QPainter, QPen, QColor, QBrush, QPainterPath, QLinearGradient, QRadialGradient
+from PyQt6.QtGui import QPainter, QPen, QColor, QPainterPath, QRadialGradient
 from PyQt6.QtCore import Qt, QTimer, QPointF, QEvent
 
 from jarvis.debug import debug_log

@@ -279,7 +279,6 @@ class Database:
             self._python_vector_store = get_best_vector_store(expanded_db, dimension=768)
             
             # Log which vector store implementation is being used
-            import sys
             store_type = type(self._python_vector_store).__name__
             if store_type == "FAISSVectorStore":
                 debug_log("Using FAISS vector store for fast search", "jarvis")
