@@ -132,16 +132,19 @@ class RoutineDispatcher:
             )
             return
 
-        cap_sec = float(getattr(self._cfg, "routine_late_grace_sec", 14400.0))
-        if should_run(str(row.get("due_utc") or ""), now, regle, cap=cap_sec) != RUN:
-            if not _newest_still_owed(regle, str(row.get("tz") or ""), now, cap_sec):
+        grace_sec = float(getattr(self._cfg, "routine_late_grace_sec", 14400.0))
+        due_utc = str(row.get("due_utc") or "")
+        catching_up = False
+        if should_run(due_utc, now, regle, cap=grace_sec) != RUN:
+            if not _catch_up_owed(regle, str(row.get("tz") or ""), due_utc,
+                                  now, grace_sec):
                 self._pass_over(row, regle, nom)
                 return
             # Back after days switched off: the row still sits on the
-            # occurrence it was last moved to, long past, but the newest
-            # one is inside its window. That one runs. The row stays
-            # where it is until the runner moves it on, as for any run.
-            debug_log(f"routine {nom}: newest occurrence still owed", "tools")
+            # occurrence it was last moved to, long past, but a newer one
+            # is inside its window. That one runs. The row stays where it
+            # is until the runner moves it on, as for any run.
+            catching_up = True
 
         if self._busy():
             # Not about deadlock — the runner never holds the query lock.
@@ -152,7 +155,11 @@ class RoutineDispatcher:
 
         # Refused means the slot is taken. The row keeps its due time, so
         # the next tick finds it again.
-        self._runner.submit(row)
+        if self._runner.submit(row) and catching_up:
+            debug_log(
+                f"routine {nom}: days behind, the occurrence still in its "
+                f"window runs", "tools",
+            )
 
     # ── The two ways a morning ends without running ───────────────────
 
@@ -224,20 +231,26 @@ class RoutineDispatcher:
         return True
 
 
-def _newest_still_owed(regle: Regle, tz: str, now: str, cap_sec: float) -> bool:
-    """Whether an occurrence falls inside the window ending now.
+def _catch_up_owed(regle: Regle, tz: str, due_utc: str, now: str,
+                   grace_sec: float) -> bool:
+    """Whether a row more than its window behind has a newer occurrence
+    inside the window ending now: back after days switched off.
 
-    The window is never longer than a period, so at most one does: the
-    first one after the window opened.
+    Only a row whose due time can be read and is earlier than the window
+    qualifies. One nobody can place is not days behind, and must not fire
+    at a moment its own due time does not name. The occurrence looked at
+    is the first one after the window opened.
     """
     from ..utils.time_context import reading_in, to_utc_iso
 
     try:
         opened = datetime.fromisoformat(now) - timedelta(
-            seconds=staleness_window(regle, cap_sec),
+            seconds=staleness_window(regle, grace_sec),
         )
-        newest = next_occurrence(regle, reading_in(opened, tz), tz)
-        return should_run(to_utc_iso(newest, tz), now, regle, cap=cap_sec) == RUN
+        if datetime.fromisoformat(due_utc) >= opened:
+            return False
+        first = next_occurrence(regle, reading_in(opened, tz), tz)
+        return should_run(to_utc_iso(first, tz), now, regle, cap=grace_sec) == RUN
     except Exception as e:
-        debug_log(f"routine newest occurrence not placed: {e}", "tools")
+        debug_log(f"routine catch-up not placed: {e}", "tools")
         return False

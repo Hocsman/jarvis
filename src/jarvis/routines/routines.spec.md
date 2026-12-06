@@ -23,9 +23,12 @@ cannot express it.
 
 `next_occurrence(regle, apres, tz)` is calendar arithmetic in the row's
 own zone — the one stored beside its due time, never the machine's.
-`now_in(tz)` is what reads that clock, and it is the exact counterpart of
+`now_in(tz)` is what reads that clock (`reading_in(instant, tz)` for an
+instant other than now), and it is the exact counterpart of
 `to_utc_iso`: one takes a wall-clock reading to an instant, the other
-brings the instant back to a reading. A row whose zone and whose clock
+brings the instant back to a reading, the hour a clock change repeats
+included. A row with no zone reads the machine's clock on both sides.
+A row whose zone and whose clock
 come from two different places has an occurrence that belongs to neither,
 and east of the machine it lands behind the run that produced it. It is
 never `apres + 86400` either. Adding a fixed number of seconds
@@ -597,9 +600,13 @@ Late is judged on the newest occurrence, not only on the one the row
 sits on. Back after days switched off, the row still holds the
 occurrence it was last moved to, long past its window, while the newest
 one may be inside it: a 07:00 routine found at 09:00. That one runs, as
-any late run does, and the old occurrence gets no line of its own: the
-day's page holds the run, and a "too late" line beside it would read as
-that run having been dropped.
+any late run does, and the old occurrence gets no line of its own, in
+the journal or the ledger: the day's page holds the run, and a "too
+late" line beside it would read as that run having been dropped. Only a
+row whose due time can be read and is earlier than its window is caught
+up this way. One whose due time cannot be read is passed over, because a
+row nobody can place must not fire at a moment its own due time does not
+name.
 
 **A run it cannot start is not a run it drops.** A query in flight, or
 the runner's slot taken, leaves the row exactly where it was, so the next

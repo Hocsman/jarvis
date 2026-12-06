@@ -92,15 +92,25 @@ def db(tmp_path):
     database.close()
 
 
-def _add(db, *, nom="matin", minutes_late=1.0, regle=None, steriles=0,
-         texte="résume-moi mes mails"):
+_TZ = "Europe/Paris"
+
+
+def _rule_at(instant: datetime, *, weekly=False, tz=_TZ) -> Regle:
+    """The rule whose occurrence ``instant`` is: its wall-clock time in
+    ``tz`` (the machine's when there is none)."""
+    local = instant.astimezone(ZoneInfo(tz)) if tz else instant.astimezone()
+    return Regle(
+        kind="weekly" if weekly else "daily", hour=local.hour,
+        minute=local.minute, weekday=local.weekday() if weekly else None,
+    )
+
+
+def _add(db, *, nom="matin", minutes_late=1.0, weekly=False, tz=_TZ,
+         steriles=0, texte="résume-moi mes mails"):
     """A routine row sitting on one of its own occurrences, as a real one
-    always does: the rule names the wall-clock time of the due instant."""
+    always does."""
     due = datetime.now(timezone.utc) - timedelta(minutes=minutes_late)
-    if regle is None:
-        local = due.astimezone(ZoneInfo("Europe/Paris"))
-        regle = Regle(kind="daily", hour=local.hour, minute=local.minute,
-                      weekday=None)
+    regle = _rule_at(due, weekly=weekly, tz=tz)
     payload = {
         "nom": nom,
         "regle": regle.to_json(),
@@ -109,7 +119,7 @@ def _add(db, *, nom="matin", minutes_late=1.0, regle=None, steriles=0,
         payload["steriles"] = steriles
     return db.add_rappel(
         texte=texte, kind="routine", origin="voix",
-        due_utc=due.isoformat(), due_local=due.isoformat(), tz="Europe/Paris",
+        due_utc=due.isoformat(), due_local=due.isoformat(), tz=tz,
         query=texte, payload=payload,
     )
 
@@ -150,7 +160,7 @@ def test_a_reminder_is_not_a_routine(db, cfg):
     db.add_rappel(
         texte="sortir le plat", kind="rappel",
         due_utc=(datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(),
-        due_local="x", tz="Europe/Paris",
+        due_local="x", tz=_TZ,
     )
 
     _dispatcher(db, cfg, runner).tick()
@@ -223,7 +233,8 @@ def test_a_late_but_still_useful_morning_runs(db, cfg):
 # That one is long past its window, but the newest occurrence may not be.
 
 
-_DAYS_OFF = 3 * 24 * 60
+_THREE_DAYS_MIN = 3 * 24 * 60
+_TWO_WEEKS_MIN = 14 * 24 * 60
 
 
 def _due(row) -> datetime:
@@ -235,7 +246,7 @@ def test_back_after_days_off_todays_occurrence_still_in_its_window_runs(db, cfg)
     routine. Monday's run is noise by now; today's, two hours late, is
     exactly what "late is not missed" promises."""
     runner = _Runner()
-    _add(db, minutes_late=_DAYS_OFF + 120)
+    _add(db, minutes_late=_THREE_DAYS_MIN + 120)
 
     _dispatcher(db, cfg, runner).tick()
 
@@ -246,16 +257,27 @@ def test_back_after_days_off_the_run_is_not_announced_as_too_late(db, cfg):
     """The page for today holds today's run. A line saying the routine
     came too late, beside it, would read as today's having been dropped."""
     runner = _Runner()
-    _add(db, minutes_late=_DAYS_OFF + 120)
+    _add(db, minutes_late=_THREE_DAYS_MIN + 120)
 
     _dispatcher(db, cfg, runner).tick()
 
     assert "matin" not in read_day(cfg, datetime.now())
 
 
+def test_back_after_days_off_the_old_occurrence_leaves_no_ledger_row(db, cfg):
+    """The ledger records what was done. Nothing was given up: the
+    routine runs, and the runner writes that run's row itself."""
+    runner = _Runner()
+    _add(db, minutes_late=_THREE_DAYS_MIN + 120)
+
+    _dispatcher(db, cfg, runner).tick()
+
+    assert db.recent_actions() == []
+
+
 def test_back_after_days_off_an_occurrence_past_its_window_does_not_run(db, cfg):
     runner = _Runner()
-    rid = _add(db, minutes_late=_DAYS_OFF + 6 * 60)
+    rid = _add(db, minutes_late=_THREE_DAYS_MIN + 6 * 60)
 
     _dispatcher(db, cfg, runner).tick()
 
@@ -264,16 +286,63 @@ def test_back_after_days_off_an_occurrence_past_its_window_does_not_run(db, cfg)
 
 
 def test_back_after_days_off_with_the_user_mid_query_todays_run_waits(db, cfg):
-    """A run it cannot start is not a run it drops: the row waits on
-    today's occurrence and the next free tick runs it."""
+    """A run it cannot start is not a run it drops: the row stays where
+    it is, and the next free tick finds today's occurrence again and runs
+    it."""
     runner = _Runner()
-    _add(db, minutes_late=_DAYS_OFF + 120)
+    _add(db, minutes_late=_THREE_DAYS_MIN + 120)
 
     _dispatcher(db, cfg, runner, busy=True).tick()
     assert runner.submitted == []
 
     _dispatcher(db, cfg, runner).tick()
     assert len(runner.submitted) == 1
+
+
+def test_back_after_days_off_with_a_run_in_flight_todays_run_waits(db, cfg):
+    runner = _Runner()
+    rid = _add(db, minutes_late=_THREE_DAYS_MIN + 120)
+    was = _row(db, rid)["due_utc"]
+
+    _dispatcher(db, cfg, _Runner(accepts=False)).tick()
+    assert _row(db, rid)["due_utc"] == was
+
+    _dispatcher(db, cfg, runner).tick()
+    assert len(runner.submitted) == 1
+
+
+def test_back_after_weeks_off_this_weeks_occurrence_still_in_its_window_runs(db, cfg):
+    runner = _Runner()
+    _add(db, minutes_late=_TWO_WEEKS_MIN + 120, weekly=True)
+
+    _dispatcher(db, cfg, runner).tick()
+
+    assert len(runner.submitted) == 1
+
+
+def test_back_after_days_off_a_row_with_no_zone_runs_on_the_machine_clock(db, cfg):
+    runner = _Runner()
+    _add(db, minutes_late=_THREE_DAYS_MIN + 120, tz="")
+
+    _dispatcher(db, cfg, runner).tick()
+
+    assert len(runner.submitted) == 1
+
+
+def test_a_row_whose_due_time_cannot_be_read_is_not_run(db, cfg):
+    """A row nobody can place is not one that is days behind. Its rule
+    names an occurrence two hours ago, and still it must not fire."""
+    runner = _Runner()
+    regle = _rule_at(datetime.now(timezone.utc) - timedelta(hours=2))
+    db.add_rappel(
+        texte="résume-moi mes mails", kind="routine", origin="voix",
+        due_utc="", due_local="", tz=_TZ, query="résume-moi mes mails",
+        payload={"nom": "matin", "regle": regle.to_json()},
+    )
+
+    _dispatcher(db, cfg, runner).tick()
+
+    assert runner.submitted == []
 
 
 # ── A run it cannot start now ─────────────────────────────────────────
@@ -362,7 +431,7 @@ def test_a_routine_whose_rule_cannot_be_read_is_stopped(db, cfg):
     rid = db.add_rappel(
         texte="x", kind="routine",
         due_utc=(datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(),
-        due_local="x", tz="Europe/Paris",
+        due_local="x", tz=_TZ,
         payload={"nom": "matin", "regle": {"kind": "toutes les minutes"}},
     )
 
@@ -380,7 +449,7 @@ def test_a_bad_row_does_not_stop_the_ones_after_it(db, cfg):
     db.add_rappel(
         texte="x", kind="routine",
         due_utc=(datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat(),
-        due_local="x", tz="Europe/Paris", payload={"nom": "cassé"},
+        due_local="x", tz=_TZ, payload={"nom": "cassé"},
     )
     good = _add(db)
 
