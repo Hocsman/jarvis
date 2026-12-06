@@ -1,9 +1,9 @@
 """The gate at the single tool-execution funnel.
 
-`run_tool` is the only place a tool runs: the planner's
-direct execution and the agentic loop both come through it. One insertion
-covers both, which is the whole reason the gate lives here rather than at
-either call site.
+`run_tool` is the only place a tool runs: the planner's direct
+execution, the agentic loop and the turn that runs an approved call all
+come through it. One insertion covers all three, which is the whole
+reason the gate lives here rather than at any call site.
 
 What is pinned: a free tool runs untouched, anything else does not run at
 all, and refusing is a distinct outcome from failing. That last one

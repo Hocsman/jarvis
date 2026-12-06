@@ -53,7 +53,7 @@ class Tool(ABC):
         - Keep helper functions module-level only when they provide clear reuse (e.g. the
             weather tool's place extractor, which tests patch). Otherwise inline.
         - `run` receives validated args (per schema) and a `ToolContext` giving access to db, cfg,
-            prompts, redacted_text, and a user_print callable.
+            prompts, redacted_text, language, origin, and a user_print callable.
     """
 
     # Whether running this writes Yuba's own state — the core files, the
