@@ -189,7 +189,7 @@ def _run_turn(arm: str, sentence: str, mock_config, eval_db, eval_dialogue_memor
     with widening, \
          patch("jarvis.reply.engine.select_tools", side_effect=ARMS[arm]), \
          patch("jarvis.tools.registry.get_cached_mcp_tools", return_value=mcp), \
-         patch("jarvis.reply.engine.run_tool_with_retries", side_effect=_runner), \
+         patch("jarvis.reply.engine.run_tool", side_effect=_runner), \
          patch("jarvis.reply.engine.extract_search_params_for_memory",
                return_value={"keywords": []}), \
          patch("jarvis.reply.engine.get_location_context_with_timezone",

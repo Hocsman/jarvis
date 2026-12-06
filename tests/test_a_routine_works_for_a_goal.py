@@ -378,7 +378,7 @@ def _set_routine(db, cfg, args):
                       heure_supposee=False)
     context = ToolContext(
         db=db, cfg=cfg, system_prompt="", original_prompt="", redacted_text="",
-        max_retries=1, user_print=lambda m: None, origin="voix",
+        user_print=lambda m: None, origin="voix",
     )
     with patch("src.jarvis.tools.builtin.set_routine.extract_routine_rule",
                return_value=reading), \

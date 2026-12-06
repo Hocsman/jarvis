@@ -498,7 +498,7 @@ def _voice_turn(
     try:
         with ExitStack() as stack:
             stack.enter_context(patch(
-                "jarvis.reply.engine.run_tool_with_retries",
+                "jarvis.reply.engine.run_tool",
                 return_value=ToolExecutionResult(success=True, reply_text=case.result),
             ))
             stack.enter_context(patch(

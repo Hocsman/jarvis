@@ -400,7 +400,7 @@ def generate_tools_description(allowed_tools: Optional[List[str]] = None, mcp_to
 
 # ── Policy gate ──────────────────────────────────────────────────────
 #
-# Every tool call in the process passes through ``run_tool_with_retries``:
+# Every tool call in the process passes through ``run_tool``:
 # the planner's direct execution and the agentic loop both land here. The
 # gate lives at that single point rather than at either call site, so a
 # future third caller cannot bypass it by construction.
@@ -746,7 +746,7 @@ def _log_action(
         debug_log(f"action log write skipped: {e}", "tools")
 
 
-def run_tool_with_retries(
+def run_tool(
     db,
     cfg: Settings,
     tool_name: str,
@@ -754,7 +754,6 @@ def run_tool_with_retries(
     system_prompt: str,
     original_prompt: str,
     redacted_text: str,
-    max_retries: int = 1,
     language: Optional[str] = None,
     origin: Optional[str] = None,
     confirmation: Optional["Confirmation"] = None,
@@ -938,7 +937,6 @@ def run_tool_with_retries(
                 system_prompt=system_prompt,
                 original_prompt=original_prompt,
                 redacted_text=redacted_text,
-                max_retries=max_retries,
                 user_print=_user_print,
                 language=language,
                 origin=origin,

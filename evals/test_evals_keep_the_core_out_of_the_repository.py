@@ -304,7 +304,7 @@ def test_a_real_model_turn_touches_nothing_of_the_users_own(
 
     db = Database(":memory:", sqlite_vss_path=None)
     try:
-        with patch("jarvis.reply.engine.run_tool_with_retries", side_effect=failing_tool), \
+        with patch("jarvis.reply.engine.run_tool", side_effect=failing_tool), \
              patch("jarvis.reply.engine.chat_with_messages", side_effect=faked_model), \
              patch("jarvis.reply.engine.extract_search_params_for_memory", return_value={"keywords": []}):
             reply = run_reply_engine(

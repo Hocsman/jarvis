@@ -68,7 +68,7 @@ def _mock_cfg():
 @pytest.mark.unit
 @patch("src.jarvis.reply.engine.plan_query", return_value=[])
 @patch("src.jarvis.reply.engine.extract_search_params_for_memory", return_value={})
-@patch("src.jarvis.reply.engine.run_tool_with_retries")
+@patch("src.jarvis.reply.engine.run_tool")
 @patch("src.jarvis.reply.engine.extract_text_from_response")
 @patch("src.jarvis.reply.engine.chat_with_messages")
 def test_the_compound_nudge_names_the_redacted_clause(

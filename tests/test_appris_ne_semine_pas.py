@@ -131,7 +131,7 @@ def test_a_day_she_never_spoke_on_is_read(tmp_path):
 def _ctx(cfg):
     from src.jarvis.tools.base import ToolContext
     return ToolContext(db=MagicMock(), cfg=cfg, system_prompt="", original_prompt="",
-                       redacted_text="", max_retries=0, user_print=lambda *a, **k: None)
+                       redacted_text="", user_print=lambda *a, **k: None)
 
 
 def test_reading_the_journal_marks_today_as_hers(tmp_path):

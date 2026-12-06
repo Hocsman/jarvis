@@ -1,7 +1,7 @@
 import types
 import pytest
 
-from jarvis.tools.registry import run_tool_with_retries, ToolExecutionResult
+from jarvis.tools.registry import run_tool, ToolExecutionResult
 
 
 class DummyCfg:
@@ -45,7 +45,7 @@ def test_local_files_list_and_read(tmp_path):
 
     try:
         # list
-        res_list = run_tool_with_retries(
+        res_list = run_tool(
             db=db,
             cfg=cfg,
             tool_name="localFiles",
@@ -53,13 +53,12 @@ def test_local_files_list_and_read(tmp_path):
             system_prompt="",
             original_prompt="",
             redacted_text="",
-            max_retries=0,
         )
         assert res_list.success is True
         assert "a.txt" in (res_list.reply_text or "")
 
         # read
-        res_read = run_tool_with_retries(
+        res_read = run_tool(
             db=db,
             cfg=cfg,
             tool_name="localFiles",
@@ -67,7 +66,6 @@ def test_local_files_list_and_read(tmp_path):
             system_prompt="",
             original_prompt="",
             redacted_text="",
-            max_retries=0,
         )
         assert res_read.success is True
         assert (res_read.reply_text or "").strip() == "hello"
@@ -85,7 +83,7 @@ def test_local_files_write_append_delete(tmp_path, tools_unrestricted):
     tools_mod.os.path.expanduser = lambda p: str(tmp_path) if p == "~" or p.startswith("~") else orig_expanduser(p)
     try:
         # write
-        res_write = run_tool_with_retries(
+        res_write = run_tool(
             db=db,
             cfg=cfg,
             tool_name="localFiles",
@@ -93,12 +91,11 @@ def test_local_files_write_append_delete(tmp_path, tools_unrestricted):
             system_prompt="",
             original_prompt="",
             redacted_text="",
-            max_retries=0,
         )
         assert res_write.success is True
 
         # append
-        res_append = run_tool_with_retries(
+        res_append = run_tool(
             db=db,
             cfg=cfg,
             tool_name="localFiles",
@@ -106,12 +103,11 @@ def test_local_files_write_append_delete(tmp_path, tools_unrestricted):
             system_prompt="",
             original_prompt="",
             redacted_text="",
-            max_retries=0,
         )
         assert res_append.success is True
 
         # read back
-        res_read = run_tool_with_retries(
+        res_read = run_tool(
             db=db,
             cfg=cfg,
             tool_name="localFiles",
@@ -119,13 +115,12 @@ def test_local_files_write_append_delete(tmp_path, tools_unrestricted):
             system_prompt="",
             original_prompt="",
             redacted_text="",
-            max_retries=0,
         )
         assert res_read.success is True
         assert (res_read.reply_text or "").strip() == "abcdef"
 
         # delete
-        res_del = run_tool_with_retries(
+        res_del = run_tool(
             db=db,
             cfg=cfg,
             tool_name="localFiles",
@@ -133,7 +128,6 @@ def test_local_files_write_append_delete(tmp_path, tools_unrestricted):
             system_prompt="",
             original_prompt="",
             redacted_text="",
-            max_retries=0,
         )
         assert res_del.success is True
     finally:
@@ -186,7 +180,7 @@ def test_fetch_web_page_success(monkeypatch, public_dns):
     db = DummyDB()
     cfg = DummyCfg()
     
-    res = run_tool_with_retries(
+    res = run_tool(
         db=db,
         cfg=cfg,
         tool_name="fetchWebPage",
@@ -194,7 +188,6 @@ def test_fetch_web_page_success(monkeypatch, public_dns):
         system_prompt="",
         original_prompt="",
         redacted_text="",
-        max_retries=0,
     )
     
     assert isinstance(res, ToolExecutionResult)
@@ -209,7 +202,7 @@ def test_fetch_web_page_missing_url():
     db = DummyDB()
     cfg = DummyCfg()
     
-    res = run_tool_with_retries(
+    res = run_tool(
         db=db,
         cfg=cfg,
         tool_name="fetchWebPage",
@@ -217,7 +210,6 @@ def test_fetch_web_page_missing_url():
         system_prompt="",
         original_prompt="",
         redacted_text="",
-        max_retries=0,
     )
     
     assert isinstance(res, ToolExecutionResult)

@@ -167,7 +167,7 @@ def _digest_system_prompt(db, cfg, **kw) -> str:
                return_value=["getWeather", "stop"]), \
          patch("src.jarvis.reply.engine.chat_with_messages",
                side_effect=_always_a_tool_call), \
-         patch("src.jarvis.reply.engine.run_tool_with_retries",
+         patch("src.jarvis.reply.engine.run_tool",
                return_value=ToolExecutionResult(
                    success=True, reply_text="Temperature: 11.2°C")), \
          patch("src.jarvis.reply.enrichment.call_llm_direct", side_effect=_digest):

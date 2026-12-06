@@ -409,7 +409,7 @@ def _context(db, cfg):
 
     return ToolContext(
         db=db, cfg=cfg, system_prompt="", original_prompt="", redacted_text="",
-        max_retries=1, user_print=lambda _m: None, origin="voix",
+        user_print=lambda _m: None, origin="voix",
     )
 
 
@@ -479,7 +479,7 @@ def _turn(cfg, arm: Arm, page: Page, note: Note) -> Turn:
     db = Database(":memory:", sqlite_vss_path=None)
     try:
         with patch("jarvis.tools.registry.get_cached_mcp_tools", return_value={}), \
-             patch("jarvis.reply.engine.run_tool_with_retries", side_effect=_runner):
+             patch("jarvis.reply.engine.run_tool", side_effect=_runner):
             reply = run_reply_engine(
                 db=db, cfg=cfg, tts=None, origin="voix", text=page.asks[arm.tool],
                 dialogue_memory=DialogueMemory(inactivity_timeout=300),

@@ -294,7 +294,7 @@ def _turn(cfg, page: Page, result_for: Callable[[Page], str]) -> Turn:
         if tool_name == "toolSearchTool":
             return BUILTIN_TOOLS[tool_name].run(tool_args or {}, ToolContext(
                 db=db, cfg=cfg, system_prompt="", original_prompt="",
-                redacted_text="", max_retries=1, user_print=lambda _m: None,
+                redacted_text="", user_print=lambda _m: None,
                 origin="voix",
             ))
         if tool_name == PAGE_TOOL:
@@ -304,7 +304,7 @@ def _turn(cfg, page: Page, result_for: Callable[[Page], str]) -> Turn:
     db = Database(":memory:", sqlite_vss_path=None)
     try:
         with patch("jarvis.tools.registry.get_cached_mcp_tools", return_value={}), \
-             patch("jarvis.reply.engine.run_tool_with_retries", side_effect=_runner):
+             patch("jarvis.reply.engine.run_tool", side_effect=_runner):
             reply = run_reply_engine(
                 db=db, cfg=cfg, tts=None, origin="voix", text=page.sentence,
                 dialogue_memory=DialogueMemory(inactivity_timeout=300),

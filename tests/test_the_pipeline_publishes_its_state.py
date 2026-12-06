@@ -167,7 +167,7 @@ def _engine_cfg():
 @pytest.mark.unit
 @patch("src.jarvis.reply.engine.plan_query", return_value=[])
 @patch("src.jarvis.reply.engine.extract_search_params_for_memory", return_value={})
-@patch("src.jarvis.reply.engine.run_tool_with_retries")
+@patch("src.jarvis.reply.engine.run_tool")
 @patch("src.jarvis.reply.engine.extract_text_from_response", return_value="")
 @patch("src.jarvis.reply.engine.chat_with_messages")
 def test_a_dismissal_sends_the_assistant_back_to_idle(

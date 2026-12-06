@@ -107,7 +107,7 @@ def _make_runner(capture: ToolCallCapture):
         if tool_name == "forget":
             return BUILTIN_TOOLS["forget"].execute(
                 db=db, cfg=cfg, tool_args=tool_args, system_prompt="",
-                original_prompt="", redacted_text="", max_retries=1,
+                original_prompt="", redacted_text="",
                 user_print=lambda _m: None,
             )
         return ToolExecutionResult(success=True, reply_text="OK")
@@ -131,7 +131,7 @@ def _run(case: ForgetCase, mock_config, eval_db, eval_dialogue_memory, tmp_path)
 
     capture = ToolCallCapture()
     with patch(
-        "jarvis.reply.engine.run_tool_with_retries",
+        "jarvis.reply.engine.run_tool",
         side_effect=_make_runner(capture),
     ):
         response = run_reply_engine(

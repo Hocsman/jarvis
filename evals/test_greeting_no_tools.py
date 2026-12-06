@@ -78,7 +78,7 @@ class TestGreetingNoToolsLive:
 
         capture = ToolCallCapture()
 
-        with patch('jarvis.reply.engine.run_tool_with_retries',
+        with patch('jarvis.reply.engine.run_tool',
                    side_effect=create_mock_tool_run(capture)):
             response = run_reply_engine(
                 db=eval_db, cfg=mock_config, tts=None,
@@ -135,7 +135,7 @@ class TestGreetingNoToolsLive:
 
         capture = ToolCallCapture()
 
-        with patch('jarvis.reply.engine.run_tool_with_retries',
+        with patch('jarvis.reply.engine.run_tool',
                    side_effect=create_mock_tool_run(capture)):
             response = run_reply_engine(
                 db=eval_db, cfg=mock_config, tts=None,
@@ -200,7 +200,7 @@ class TestGreetingNoToolsLive:
 
         capture = ToolCallCapture()
 
-        with patch('jarvis.reply.engine.run_tool_with_retries',
+        with patch('jarvis.reply.engine.run_tool',
                    side_effect=create_mock_tool_run(capture, {
                        "webSearch": "Search result: relevant details about the requested entity.",
                        "fetchWebPage": "Page content: relevant details about the requested entity.",
@@ -287,7 +287,7 @@ class TestGreetingNoToolsLive:
             'jarvis.memory.conversation.search_conversation_memory_by_keywords',
             return_value=[poisoned_summary],
         ), patch(
-            'jarvis.reply.engine.run_tool_with_retries',
+            'jarvis.reply.engine.run_tool',
             side_effect=create_mock_tool_run(capture, {
                 "webSearch": "Search result: Possessor is a 2020 film directed by Brandon Cronenberg.",
                 "fetchWebPage": "Page content: relevant details about the requested entity.",
@@ -334,7 +334,7 @@ class TestGreetingNoToolsLive:
 
         capture = ToolCallCapture()
 
-        with patch('jarvis.reply.engine.run_tool_with_retries',
+        with patch('jarvis.reply.engine.run_tool',
                    side_effect=create_mock_tool_run(capture, {
                        "getWeather": "Weather: 22C, partly cloudy",
                    })):

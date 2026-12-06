@@ -797,7 +797,7 @@ def tools_unrestricted(monkeypatch):
     """Run tool calls with the policy gate standing aside.
 
     For tests that exercise what a tool DOES, not whether it is allowed
-    to. Every call goes through ``run_tool_with_retries``, which now
+    to. Every call goes through ``run_tool``, which now
     consults the user's policy first, so a test about `localFiles`
     deleting a file would otherwise be a test about the gate refusing it.
 

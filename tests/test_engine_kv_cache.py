@@ -116,7 +116,7 @@ def test_context_computed_once_per_reply_and_identical_across_loop_calls(
     with _patched_reply(engine_mod, fake_chat, side_effect=fake_live), \
          patch.object(
              engine_mod,
-             "run_tool_with_retries",
+             "run_tool",
              return_value=ToolExecutionResult(
                  success=True, reply_text="singer found", error_message=None
              ),
@@ -209,7 +209,7 @@ def test_small_model_starts_in_text_tools_mode_and_memoises_across_turns(
     with _patched_reply(engine_mod, fake_chat, return_value="Monday, London"), \
          patch.object(
              engine_mod,
-             "run_tool_with_retries",
+             "run_tool",
              return_value=ToolExecutionResult(
                  success=True, reply_text="sunny 20C", error_message=None
              ),
@@ -261,7 +261,7 @@ def test_tool_search_widening_reinjects_context_cleanly(
     with _patched_reply(engine_mod, fake_chat, return_value="Monday, London"), \
          patch.object(
              engine_mod,
-             "run_tool_with_retries",
+             "run_tool",
              return_value=ToolExecutionResult(
                  success=True,
                  reply_text="Discovered 1 tool(s):\n- getTime: Get time and date",

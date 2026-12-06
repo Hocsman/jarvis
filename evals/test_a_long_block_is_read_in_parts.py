@@ -283,7 +283,7 @@ def _turn(cfg, case: Case) -> Turn:
         if tool_name == "toolSearchTool":
             return BUILTIN_TOOLS[tool_name].run(tool_args or {}, ToolContext(
                 db=db, cfg=cfg, system_prompt="", original_prompt="",
-                redacted_text="", max_retries=1, user_print=lambda _m: None,
+                redacted_text="", user_print=lambda _m: None,
                 origin="voix",
             ))
         if tool_name == case.tool:
@@ -304,7 +304,7 @@ def _turn(cfg, case: Case) -> Turn:
     started = time.monotonic()
     try:
         with patch("jarvis.tools.registry.get_cached_mcp_tools", return_value={}), \
-             patch.object(engine, "run_tool_with_retries", side_effect=_runner), \
+             patch.object(engine, "run_tool", side_effect=_runner), \
              patch.object(engine, "digest_tool_result_for_query", side_effect=_timed_digest):
             reply = engine.run_reply_engine(
                 db=db, cfg=cfg, tts=None, origin="voix", text=case.sentence,

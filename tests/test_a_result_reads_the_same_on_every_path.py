@@ -126,7 +126,7 @@ def _run(seen: Seen, runner, *, cfg, plan, model_calls_the_tool: bool, **engine)
          patch("src.jarvis.reply.engine.plan_query", return_value=plan), \
          patch("src.jarvis.reply.engine.extract_search_params_for_memory", return_value={}), \
          patch("src.jarvis.reply.engine.select_tools", return_value=[TOOL]), \
-         patch("src.jarvis.reply.engine.run_tool_with_retries", side_effect=runner), \
+         patch("src.jarvis.reply.engine.run_tool", side_effect=runner), \
          patch("src.jarvis.reply.engine.digest_tool_result_for_query", side_effect=_distil), \
          patch("src.jarvis.reply.engine.extract_text_from_response", side_effect=_text), \
          patch("src.jarvis.reply.engine.chat_with_messages", side_effect=_chat):

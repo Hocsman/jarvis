@@ -36,7 +36,7 @@ def _run_recording(tool_name, monkeypatch, **kw):
 
     db = MagicMock()
     with patch.object(registry, "load_tool_policy", return_value=ToolPolicy.empty()):
-        registry.run_tool_with_retries(
+        registry.run_tool(
             db=db,
             cfg=_Cfg(),
             tool_name=tool_name,
@@ -44,7 +44,6 @@ def _run_recording(tool_name, monkeypatch, **kw):
             system_prompt="",
             original_prompt="",
             redacted_text="",
-            max_retries=1,
             **kw,
         )
     return db.record_action.call_args.kwargs
@@ -77,10 +76,10 @@ def test_a_refusal_carries_its_origin_too(monkeypatch):
 
     db = MagicMock()
     with patch.object(registry, "load_tool_policy", return_value=ToolPolicy.empty()):
-        registry.run_tool_with_retries(
+        registry.run_tool(
             db=db, cfg=_Cfg(), tool_name="fakeWrite", tool_args={},
             system_prompt="", original_prompt="", redacted_text="",
-            max_retries=1, origin="routine",
+            origin="routine",
         )
 
     row = db.record_action.call_args.kwargs

@@ -57,7 +57,7 @@ def _tour(resultat, capsys=None):
          patch("src.jarvis.memory.graph.GraphMemoryStore"), \
          patch("src.jarvis.reply.engine.plan_query", return_value=[]), \
          patch("src.jarvis.reply.engine.extract_search_params_for_memory", return_value={}), \
-         patch("src.jarvis.reply.engine.run_tool_with_retries", return_value=resultat), \
+         patch("src.jarvis.reply.engine.run_tool", return_value=resultat), \
          patch("src.jarvis.reply.engine.extract_text_from_response",
                side_effect=["", "compris."]), \
          patch("src.jarvis.reply.engine.chat_with_messages", side_effect=_capture), \

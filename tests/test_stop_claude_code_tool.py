@@ -48,7 +48,7 @@ def _context(cfg, origin="voix"):
 
     return ToolContext(
         db=None, cfg=cfg, system_prompt="", original_prompt="",
-        redacted_text="", max_retries=1, user_print=lambda _m: None,
+        redacted_text="", user_print=lambda _m: None,
         origin=origin,
     )
 

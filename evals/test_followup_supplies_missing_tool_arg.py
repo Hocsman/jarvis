@@ -48,7 +48,7 @@ _LONDON_FORECAST = (
 
 
 def _make_get_weather_runner(capture: ToolCallCapture):
-    """Mock for ``run_tool_with_retries`` that responds to getWeather based
+    """Mock for ``run_tool`` that responds to getWeather based
     on the location argument.
 
     Empty args → ``success=False`` ("could not auto-detect location") to
@@ -113,7 +113,7 @@ class TestFollowupSuppliesMissingToolArg:
         capture = ToolCallCapture()
 
         with patch(
-            "jarvis.reply.engine.run_tool_with_retries",
+            "jarvis.reply.engine.run_tool",
             side_effect=_make_get_weather_runner(capture),
         ):
             turn1 = run_reply_engine(

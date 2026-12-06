@@ -48,7 +48,7 @@ class TestSingleStepPlanDirectExecution:
         time_payload = "Current time in Tokyo, Japan: 21:45 JST (UTC+9)."
 
         with patch(
-            "jarvis.reply.engine.run_tool_with_retries",
+            "jarvis.reply.engine.run_tool",
             side_effect=create_mock_tool_run(capture, {"getTime": time_payload}),
         ), patch(
             "jarvis.reply.planner.plan_query",
@@ -87,7 +87,7 @@ class TestSingleStepPlanDirectExecution:
         weather_payload = "Current weather in Paris, France: 18C, sunny."
 
         with patch(
-            "jarvis.reply.engine.run_tool_with_retries",
+            "jarvis.reply.engine.run_tool",
             side_effect=create_mock_tool_run(capture, {"getWeather": weather_payload}),
         ):
             response = run_reply_engine(

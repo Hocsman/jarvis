@@ -112,7 +112,7 @@ def _reply_to_failed_weather(cfg, dialogue_memory):
     )
     db = Database(":memory:", sqlite_vss_path=None)
     try:
-        with patch("jarvis.reply.engine.run_tool_with_retries", side_effect=failing), \
+        with patch("jarvis.reply.engine.run_tool", side_effect=failing), \
              patch("jarvis.reply.engine.extract_search_params_for_memory",
                    return_value={"keywords": []}):
             return run_reply_engine(
@@ -192,7 +192,7 @@ def _a_planned_step_fails(cfg, case: Case) -> Turn:
     capture = ToolCallCapture()
     db = Database(":memory:", sqlite_vss_path=None)
     try:
-        with patch("jarvis.reply.engine.run_tool_with_retries",
+        with patch("jarvis.reply.engine.run_tool",
                    side_effect=_failing_tool(capture, case.reason)), \
              patch("jarvis.reply.engine.plan_query",
                    return_value=[case.tool, "Reply to the user."]), \

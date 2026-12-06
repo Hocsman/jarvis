@@ -1300,7 +1300,7 @@ class TestWikipediaLanguageScriptMismatch:
             "Canadian singer.",
         )
 
-        from src.jarvis.tools.registry import run_tool_with_retries
+        from src.jarvis.tools.registry import run_tool
         cfg = Mock()
         cfg.web_search_enabled = True
         cfg.voice_debug = False
@@ -1308,7 +1308,7 @@ class TestWikipediaLanguageScriptMismatch:
         cfg.wikipedia_fallback_enabled = True
         cfg.mcps = {}
 
-        result = run_tool_with_retries(
+        result = run_tool(
             db=None,
             cfg=cfg,
             tool_name="webSearch",
@@ -1316,7 +1316,6 @@ class TestWikipediaLanguageScriptMismatch:
             system_prompt="",
             original_prompt="",
             redacted_text="",
-            max_retries=1,
             language="ko",
         )
         assert result.success is True
@@ -1343,7 +1342,7 @@ class TestWikipediaLanguageScriptMismatch:
             ("Possessor", "https://en.wikipedia.org/wiki/Possessor", "A film."),
         ]
 
-        from src.jarvis.tools.registry import run_tool_with_retries
+        from src.jarvis.tools.registry import run_tool
         cfg = Mock()
         cfg.web_search_enabled = True
         cfg.voice_debug = False
@@ -1351,7 +1350,7 @@ class TestWikipediaLanguageScriptMismatch:
         cfg.wikipedia_fallback_enabled = True
         cfg.mcps = {}
 
-        result = run_tool_with_retries(
+        result = run_tool(
             db=None,
             cfg=cfg,
             tool_name="webSearch",
@@ -1359,7 +1358,6 @@ class TestWikipediaLanguageScriptMismatch:
             system_prompt="",
             original_prompt="",
             redacted_text="",
-            max_retries=1,
             language="tr",
         )
         assert result.success is True
@@ -1373,13 +1371,13 @@ class TestLanguagePlumbingEndToEnd:
     """Prove the Whisper language code travels from listener → reply engine →
     registry → tool context → Wikipedia host selection. Listener itself is
     stubbed here; this asserts the cross-module contract that matters:
-    calling `run_tool_with_retries(language=X)` causes the tool to query
+    calling `run_tool(language=X)` causes the tool to query
     `X.wikipedia.org` when the fallback fires."""
 
     @patch("src.jarvis.tools.builtin.web_search._wikipedia_summary")
     @patch("src.jarvis.tools.builtin.web_search.requests.get")
     def test_registry_threads_language_to_web_search(self, mock_get, mock_wiki):
-        from src.jarvis.tools.registry import run_tool_with_retries
+        from src.jarvis.tools.registry import run_tool
         # DDG returns bot-challenge so we fall through to the fallback chain.
         instant = Mock()
         instant.status_code = 200
@@ -1398,7 +1396,7 @@ class TestLanguagePlumbingEndToEnd:
         cfg.wikipedia_fallback_enabled = True
         cfg.mcps = {}
 
-        result = run_tool_with_retries(
+        result = run_tool(
             db=None,
             cfg=cfg,
             tool_name="webSearch",
@@ -1406,7 +1404,6 @@ class TestLanguagePlumbingEndToEnd:
             system_prompt="",
             original_prompt="",
             redacted_text="",
-            max_retries=1,
             language="tr",
         )
 

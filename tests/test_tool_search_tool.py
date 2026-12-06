@@ -17,7 +17,6 @@ def _ctx(cfg):
         system_prompt="",
         original_prompt="",
         redacted_text="",
-        max_retries=0,
         user_print=lambda _m: None,
         language=None,
     )

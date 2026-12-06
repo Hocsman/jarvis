@@ -68,7 +68,7 @@ def db(tmp_path):
 def _context(db, cfg, *, texte="", origin="voix"):
     return ToolContext(
         db=db, cfg=cfg, system_prompt="", original_prompt="",
-        redacted_text=texte, max_retries=1, user_print=lambda m: None,
+        redacted_text=texte, user_print=lambda m: None,
         origin=origin,
     )
 
