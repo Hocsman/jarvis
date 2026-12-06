@@ -277,7 +277,7 @@ The graph explorer appears as the **Knowledge** tab in the memory viewer, the la
 
 ### Three-Panel Layout
 
-1. **Left sidebar — Tree navigator**: Collapsible tree showing the full hierarchy. Clicking a node selects it in both the tree and the graph canvas. Shows child count badges.
+1. **Left sidebar — Tree navigator**: Collapsible tree showing the hierarchy, less the emptied `user` and `directives` branches the whole tab hides (see `src/desktop_app/desktop_app.spec.md`). Clicking a node selects it in both the tree and the graph canvas. Shows child count badges.
 
 2. **Centre — Graph canvas**: Interactive HTML5 Canvas with radial tree layout. Supports pan (drag), zoom (scroll wheel), and click-to-select. Toolbar provides zoom in/out, fit-to-view, add-node, import-from-diary and consolidate (🧹) actions. Node size reflects access count. Selected node is highlighted with accent glow.
 
@@ -287,15 +287,15 @@ The graph explorer appears as the **Knowledge** tab in the memory viewer, the la
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/graph/nodes` | Graph data (nodes + edges) for canvas |
-| GET | `/api/graph/tree` | Nested tree structure for sidebar |
-| GET | `/api/graph/node/<id>` | Single node + children + ancestors |
+| GET | `/api/graph/nodes` | Graph data (nodes + edges) for canvas; from the root, without the emptied `user` and `directives` branches |
+| GET | `/api/graph/tree` | Nested tree structure for sidebar; from the root, without the emptied `user` and `directives` branches |
+| GET | `/api/graph/node/<id>` | Single node + children + ancestors; Root's children without the emptied `user` and `directives` branches |
 | POST | `/api/graph/node` | Create new node |
 | PUT | `/api/graph/node/<id>` | Update node fields |
 | DELETE | `/api/graph/node/<id>` | Delete node (not root) |
 | GET | `/api/graph/recent` | Recently accessed nodes |
 | GET | `/api/graph/top` | Most frequently accessed nodes |
-| GET | `/api/graph/stats` | Node count and total data tokens (`total_tokens = 0` means the graph holds no knowledge) |
+| GET | `/api/graph/stats` | Node count as the Knowledge tab shows it (the nodes of the emptied `user` and `directives` branches are not counted) and total data tokens (`total_tokens = 0` means the graph holds no knowledge) |
 | POST | `/api/graph/import-diary` | Import all diary summaries into graph (streaming NDJSON) |
 | POST | `/api/graph/consolidate-all` | Self-consolidate every populated node of the World branch under `SPLIT_THRESHOLD` (streaming NDJSON) — runs the merge LLM with no new facts on each such node so updated conventions and supersession rules apply to historical data |
 

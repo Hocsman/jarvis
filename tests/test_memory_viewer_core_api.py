@@ -170,6 +170,7 @@ class TestKnowledgeTabHidesInertBranches:
         memory_viewer._graph_store = self.store
         memory_viewer.app.config["TESTING"] = True
         self.client = memory_viewer.app.test_client()
+        self.auth = {"X-Jarvis-Token": memory_viewer.get_launch_token()}
         yield
         self.store.close()
         memory_viewer._graph_store = None
@@ -302,6 +303,58 @@ class TestKnowledgeTabHidesInertBranches:
         ids, _ = self._canvas("?root=user")
 
         assert ids == {"user"}
+
+    # Root's detail panel and the node badge are part of the same tab: they
+    # must not list or count what the tree and the canvas leave out.
+
+    def _root_panel_children(self):
+        resp = self.client.get("/api/graph/node/root", headers=self.auth)
+        assert resp.status_code == 200
+        return {child["id"] for child in resp.get_json()["children"]}
+
+    def _badge(self):
+        return self.client.get("/api/graph/stats").get_json()["total_nodes"]
+
+    def test_roots_panel_leaves_out_the_emptied_branches(self):
+        assert self._root_panel_children() == {"world"}
+
+    def test_roots_panel_lists_a_branch_still_holding_something(self):
+        self.store.update_node("user", data="Il préfère le thé vert au café.")
+
+        assert self._root_panel_children() == {"user", "world"}
+
+    def test_roots_panel_lists_the_same_branches_as_the_tree(self):
+        self.store.create_node(
+            name="Routine", description="Mornings", data="Il marche une heure le matin.",
+            parent_id="directives",
+        )
+        self.store.create_node(name="Empty", description="Nothing yet", parent_id="user")
+
+        assert self._root_panel_children() == set(self._branch_names())
+
+    def test_a_hidden_branch_opened_by_its_id_still_shows_its_details(self):
+        resp = self.client.get("/api/graph/node/user", headers=self.auth)
+
+        assert resp.status_code == 200
+        assert resp.get_json()["node"]["id"] == "user"
+
+    def test_the_badge_does_not_count_what_the_canvas_leaves_out(self):
+        self.store.create_node(name="Empty", description="Nothing yet", parent_id="user")
+        self.store.create_node(
+            name="Rivers", description="Looked up", data="La Loire se jette dans l'Atlantique.",
+            parent_id="world",
+        )
+
+        ids, _ = self._canvas()
+
+        assert self._badge() == len(ids)
+
+    def test_the_badge_counts_a_branch_once_it_holds_something(self):
+        before = self._badge()
+
+        self.store.update_node("directives", data="Il collectionne les cartes postales anciennes.")
+
+        assert self._badge() == before + 1
 
 
 @pytest.mark.unit

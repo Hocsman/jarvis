@@ -908,7 +908,7 @@ def graph_get_all_nodes() -> Response:
     store = get_graph_store()
     try:
         root_id = request.args.get("root", "root")
-        max_depth = _bounded_int_param("max_depth", 10, 1, 20)
+        max_depth = _bounded_int_param("max_depth", _GRAPH_VIEW_DEPTH, 1, 20)
         data = store.get_graph_data(root_id, max_depth=max_depth)
         if root_id == "root":
             hidden = _hidden_superseded_ids(store, max_depth)
@@ -930,6 +930,12 @@ def graph_get_all_nodes() -> Response:
 # while they still hold something, which is the window before the daemon
 # next starts and moves it.
 _SUPERSEDED_BRANCHES = ("user", "directives")
+
+# How deep the page reads the graph: its tree and canvas fetches ask for
+# it, and it is those routes' default. Root's detail panel and the node
+# badge take no depth, so they judge the superseded branches at this one
+# and hide exactly what the tree and the canvas hide.
+_GRAPH_VIEW_DEPTH = 10
 
 
 def _subtree_holds_data(subtree: dict) -> bool:
@@ -961,11 +967,12 @@ def _collect_ids(subtree: dict, into: set[str]) -> None:
 
 
 def _hidden_superseded_ids(store, max_depth: int) -> set[str]:
-    """Ids the canvas leaves out so it shows the same branches as the tree.
+    """Ids the canvas, Root's detail panel and the node badge leave out,
+    so they show the same branches as the tree.
 
     Each superseded branch directly under the root that holds no text,
     with everything under it. The subtree is read to the same depth the
-    tree route reads it from the root, so both views judge a branch on
+    tree route reads it from the root, so every view judges a branch on
     the same nodes.
     """
     hidden: set[str] = set()
@@ -985,7 +992,7 @@ def graph_get_tree() -> Response:
     store = get_graph_store()
     try:
         root_id = request.args.get("root", "root")
-        max_depth = _bounded_int_param("max_depth", 10, 1, 20)
+        max_depth = _bounded_int_param("max_depth", _GRAPH_VIEW_DEPTH, 1, 20)
         tree = store.get_subtree(root_id, max_depth=max_depth)
         if root_id == "root":
             tree = _hide_superseded_branches(tree)
@@ -1005,6 +1012,9 @@ def graph_get_node(node_id: str) -> Response:
 
         store.touch_node(node_id)
         children = store.get_children(node_id)
+        if node_id == "root":
+            hidden = _hidden_superseded_ids(store, _GRAPH_VIEW_DEPTH)
+            children = [c for c in children if c.id not in hidden]
         ancestors = store.get_ancestors(node_id)
 
         return jsonify({
@@ -1125,11 +1135,17 @@ def graph_top_nodes() -> Response:
 
 @app.route("/api/graph/stats")
 def graph_stats() -> Response:
-    """Get graph memory statistics."""
+    """Get graph memory statistics.
+
+    ``total_nodes`` feeds the node badge, so it counts what the Knowledge
+    tab shows: the superseded branches it hides are left out. The tokens
+    are left whole: they only tell whether the graph holds anything.
+    """
     store = get_graph_store()
     try:
+        hidden = _hidden_superseded_ids(store, _GRAPH_VIEW_DEPTH)
         return jsonify({
-            "total_nodes": store.get_node_count(),
+            "total_nodes": store.get_node_count() - len(hidden),
             "total_tokens": store.get_total_tokens(),
         })
     except Exception as e:
