@@ -37,15 +37,6 @@ class TestTranscriptSegment:
         )
         assert seg.text == "hello world"
 
-    def test_duration_property(self):
-        """Duration is correctly calculated."""
-        seg = TranscriptSegment(
-            text="test",
-            start_time=1000.0,
-            end_time=1002.5,
-        )
-        assert seg.duration == 2.5
-
     def test_str_representation(self):
         """String representation includes timestamp and text."""
         seg = TranscriptSegment(
@@ -139,23 +130,6 @@ class TestTranscriptBuffer:
         assert len(segments) == 1
         assert segments[0].text == "recent"
 
-    def test_prune_old_segments(self):
-        """Old segments are pruned."""
-        buf = TranscriptBuffer(max_duration_sec=60.0)
-        now = time.time()
-
-        # Add old segment
-        buf.add("old", now - 120, now - 119)
-        # Add recent segment
-        buf.add("recent", now - 10, now - 9)
-
-        # Prune should remove old segment
-        buf.prune()
-
-        segments = buf.get_all()
-        assert len(segments) == 1
-        assert segments[0].text == "recent"
-
     def test_auto_prune_on_add(self):
         """Old segments are pruned automatically when adding."""
         buf = TranscriptBuffer(max_duration_sec=60.0)
@@ -180,16 +154,6 @@ class TestTranscriptBuffer:
         segments = buf.get_all()
         assert len(segments) == 1
         assert segments[0].text == "new"
-
-    def test_clear(self):
-        """Can clear all segments."""
-        buf = TranscriptBuffer()
-        now = _now()
-        buf.add("test", now - 1, now)
-        assert len(buf) == 1
-
-        buf.clear()
-        assert len(buf) == 0
 
     def test_bool_empty(self):
         """Empty buffer is falsy."""

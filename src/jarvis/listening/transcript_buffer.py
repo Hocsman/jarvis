@@ -35,11 +35,6 @@ class TranscriptSegment:
         """Normalize text on creation."""
         self.text = self.text.strip()
 
-    @property
-    def duration(self) -> float:
-        """Duration of this segment in seconds."""
-        return self.end_time - self.start_time
-
     def format_timestamp(self) -> str:
         """Format start time as HH:MM:SS for display."""
         return datetime.fromtimestamp(self.start_time).strftime('%H:%M:%S')
@@ -196,21 +191,6 @@ class TranscriptBuffer:
 
         return False
 
-    def clear(self) -> None:
-        """Clear all segments from the buffer."""
-        with self._lock:
-            self._segments.clear()
-        debug_log("transcript buffer cleared", "voice")
-
-    def prune(self) -> int:
-        """Remove segments older than max_duration_sec.
-
-        Returns:
-            Number of segments removed
-        """
-        with self._lock:
-            return self._prune_locked()
-
     def _prune_locked(self) -> int:
         """Remove old segments (must hold lock).
 
@@ -235,8 +215,3 @@ class TranscriptBuffer:
         """Return number of segments in buffer."""
         with self._lock:
             return len(self._segments)
-
-    def __bool__(self) -> bool:
-        """Return True if buffer has any segments."""
-        with self._lock:
-            return bool(self._segments)
