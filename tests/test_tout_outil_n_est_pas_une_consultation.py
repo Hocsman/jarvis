@@ -66,7 +66,7 @@ def test_an_mcp_tool_counts():
     "remember", "forget",                      # écrivent le noyau
     "setReminder", "setRoutine", "cancelRoutine",
     "setGoal", "noteGoal", "closeGoal",
-    "listGoals", "reviewLearnings", "readAgenda",  # lisent ses données
+    "listGoals", "reviewLearnings", "readAgenda", "projectActivity",  # lisent ses données
 ])
 def test_a_tool_that_writes_or_reads_his_own_data_does_not_count(nom):
     assert lookup_tools([nom]) == []

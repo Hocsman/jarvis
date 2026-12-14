@@ -640,10 +640,12 @@ def _build_field_metadata() -> List[FieldMeta]:
     # --- Projets ---
     #
     # Handing a project to Claude Code sends its code to Anthropic, so the
-    # folder is empty, and the feature off, until he names one here.
+    # folder is empty, and the feature off, until he names one here. The
+    # same folder is the one whose git history projectActivity reads.
     f("claude_code_projects_dir", "Dossier des projets",
       "Ses sous-dossiers peuvent être confiés à Claude Code, qui lit et "
-      "modifie leur code chez Anthropic. Vide = désactivé",
+      "modifie leur code chez Anthropic, et elle peut lire leur historique "
+      "git (titres des commits, noms des fichiers). Vide = désactivé",
       "projets", "str")
     f("claude_code_command", "Commande Claude Code",
       "Le nom de l'exécutable (claude) ou son chemin complet",

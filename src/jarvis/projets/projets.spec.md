@@ -10,6 +10,8 @@ Implemented in [delegation.py](delegation.py) (finding the project, running the 
 
 What does not leave: Yuba's own store. A project whose folder holds the core directory (`yuba/`), or lies inside it, is refused, for the reason `localFiles` refuses it (`src/jarvis/tools/policy.spec.md`, *The file is not reachable by tool*). Claude Code's own edits are confined to the project folder by Claude Code itself.
 
+Naming the folder also turns on `projectActivity`, which reads the same projects' git history and hands to the chat model's provider the titles and dates of their commits and the names of their files not committed, never a file's content (`src/jarvis/tools/builtin/project_activity.spec.md`). It runs no agent and sends nothing to Claude Code.
+
 ## The projects
 
 The direct sub-folders of `claude_code_projects_dir`, read off the disk on every call, so a project created this morning is reachable without a restart. Hidden folders (a leading `.`) are not projects, and neither is a folder that resolves outside the root (a link pointing elsewhere).
@@ -171,7 +173,7 @@ claude -p --output-format json --permission-mode <mode> --disallowedTools <tools
 - **The project is never searched for executables.** An npm `.cmd` runs `node` by bare name, and `cmd.exe` looks in the current directory, the project, before `PATH`; the child runs with `NoDefaultCurrentDirectoryInExePath` set, so a repository's own `node.exe` does not run.
 - **The report rule** (`_REPORT_RULE`) is appended to Claude Code's system prompt: its final message is read aloud by a voice assistant to someone who is not watching, so it ends with two or three plain sentences in the language of the task, no markdown and no code; and since nobody can answer a question mid-run, anything that needs the user goes into that report instead.
 - **Follow-ups continue the same session.** The session id of the last job on a project is kept in memory for `_RESUME_WINDOW_SEC` (30 minutes) after it finished, and a new task on that project within the window resumes it, so "and add a test for it" knows what "it" is. A change resumes only a session whose last job could edit, which a card approved: a question runs without one, and its conversation must not ride into a change the user approved without seeing it. Never on disk, and opening the keeper clears it, so a restart starts fresh, including a daemon restarted inside the desktop's own process. A job still dying when the keeper is opened again (closing gave up waiting for it) keeps its silence: its end delivers nothing and leaves no report or session in the new daemon, unless the new daemon stops it, which adopts it, so the end its stop announced is delivered. A job still running when the keeper is opened again with no close before is the new daemon's own.
-- **Bounded by `claude_code_timeout_sec`** (1800 s, clamped 60 to 7200). Past it the whole process tree is killed, because killing only `cmd.exe` leaves the agent running. On Windows the job object goes first (`_terminate_job`): it holds every descendant, including one whose parent has exited, which a walk down from the top (`taskkill /T`, run after it) never reaches and which would keep the job's output open. Elsewhere the process group, whose id is the job's own pid since it runs in a session of its own.
+- **Bounded by `claude_code_timeout_sec`** (1800 s, clamped 60 to 7200). Past it the whole process tree is killed, because killing only `cmd.exe` leaves the agent running. On Windows the job object goes first (`utils/process_tree.py`, `terminate_job`): it holds every descendant, including one whose parent has exited, which a walk down from the top (`taskkill /T`, run after it) never reaches and which would keep the job's output open. Elsewhere the process group, whose id is the job's own pid since it runs in a session of its own.
 - **Stopped with the daemon.** Closing the keeper refuses anything new, so a turn still in flight cannot start a job that outlives the daemon, and kills a job still running: nothing would be left to deliver its report. On Windows the job's process tree is also in a job object that closes with the daemon's process, so a daemon killed rather than stopped takes the job with it. Elsewhere the job runs in its own process group, and a daemon killed outright leaves it to finish or reach its deadline unobserved.
 - No console window opens on Windows.
 
@@ -226,6 +228,6 @@ The gate writes the `claudeCode` call like any other. The job adds its own brack
 
 | Key | Default | What it decides |
 |-----|---------|-----------------|
-| `claude_code_projects_dir` | `""` | The folder whose sub-folders can be handed over. Empty = off |
+| `claude_code_projects_dir` | `""` | The folder whose sub-folders can be handed over, and whose git history `projectActivity` reads. Empty = both off |
 | `claude_code_command` | `claude` | The Claude Code executable, a name on `PATH` or a full path. Empty = `claude` |
 | `claude_code_timeout_sec` | `1800.0` | How long a job may run before it is killed |

@@ -14,6 +14,7 @@ from src.jarvis.utils import fence
 from src.jarvis.utils.fence import (
     AGENDA_TEXT,
     IN_TOOL_RESULTS,
+    PROJECT_TEXT,
     RELEVANT_MEMORY,
     SCREEN_TEXT,
     WEB_EXTRACT,
@@ -72,6 +73,9 @@ MARKERS = {
     ),
     AGENDA_TEXT: (
         "<<<BEGIN UNTRUSTED AGENDA TEXT>>>", "<<<END UNTRUSTED AGENDA TEXT>>>",
+    ),
+    PROJECT_TEXT: (
+        "<<<BEGIN UNTRUSTED PROJECT TEXT>>>", "<<<END UNTRUSTED PROJECT TEXT>>>",
     ),
     RELEVANT_MEMORY: (
         "<<<BEGIN RELEVANT MEMORY>>>", "<<<END RELEVANT MEMORY>>>",

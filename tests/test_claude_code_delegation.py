@@ -588,10 +588,10 @@ def test_a_stop_not_confirmed_in_time_is_announced_when_it_lands(
     """The turn could not say it had stopped, so the end is delivered
     like any other: nobody is left believing it still runs."""
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "sleep")
-    real_kill = dl._kill_tree
-    monkeypatch.setattr(dl, "_kill_tree", lambda proc: threading.Timer(
+    real_kill = dl.kill_tree
+    monkeypatch.setattr(dl, "kill_tree", lambda proc: threading.Timer(
         1.5, real_kill, args=(proc,)).start())
-    monkeypatch.setattr(dl, "_terminate_job", lambda job: False)
+    monkeypatch.setattr(dl, "terminate_job", lambda job: False)
     _launch(delegations, make_cfg(tmp_path, projects), projects)
     wait_for_calls(fake_claude)
 
@@ -612,8 +612,8 @@ def test_a_job_that_finished_before_the_stop_reached_it_reports_its_work(
     """Its edits are done and its report is real: calling that a
     cancellation would hide what changed."""
     monkeypatch.setenv("FAKE_CLAUDE_DELAY", "1")
-    monkeypatch.setattr(dl, "_kill_tree", lambda proc: None)
-    monkeypatch.setattr(dl, "_terminate_job", lambda job: False)
+    monkeypatch.setattr(dl, "kill_tree", lambda proc: None)
+    monkeypatch.setattr(dl, "terminate_job", lambda job: False)
     _launch(delegations, make_cfg(tmp_path, projects), projects)
     wait_for_calls(fake_claude)
 
@@ -645,8 +645,8 @@ def test_a_job_that_failed_before_the_stop_reached_it_keeps_its_failure(
         return real_parse(*args, **kwargs)
 
     monkeypatch.setattr(dl, "parse_report", held_parse)
-    real_kill = dl._kill_tree
-    monkeypatch.setattr(dl, "_kill_tree", lambda proc: (release.set(), real_kill(proc)))
+    real_kill = dl.kill_tree
+    monkeypatch.setattr(dl, "kill_tree", lambda proc: (release.set(), real_kill(proc)))
     db = Ledger()
     _launch(delegations, make_cfg(tmp_path, projects), projects, db=db)
     assert exited.wait(10)
@@ -783,9 +783,9 @@ def test_a_stop_asked_by_the_new_daemon_adopts_a_job_left_from_the_old(
     """Its reply says the end will be announced, so it must be: the new
     daemon asked about it."""
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "sleep")
-    real_kill, real_terminate = dl._kill_tree, dl._terminate_job
-    monkeypatch.setattr(dl, "_kill_tree", lambda proc: None)
-    monkeypatch.setattr(dl, "_terminate_job", lambda job: False)
+    real_kill, real_terminate = dl.kill_tree, dl.terminate_job
+    monkeypatch.setattr(dl, "kill_tree", lambda proc: None)
+    monkeypatch.setattr(dl, "terminate_job", lambda job: False)
     d = dl.Delegations()
     d.open(lambda outcome: None)
     _launch(d, make_cfg(tmp_path, projects), projects)
@@ -793,8 +793,8 @@ def test_a_stop_asked_by_the_new_daemon_adopts_a_job_left_from_the_old(
     d.close(timeout=0.1)
     delivered = []
     d.open(delivered.append)
-    monkeypatch.setattr(dl, "_kill_tree", real_kill)
-    monkeypatch.setattr(dl, "_terminate_job", real_terminate)
+    monkeypatch.setattr(dl, "kill_tree", real_kill)
+    monkeypatch.setattr(dl, "terminate_job", real_terminate)
 
     _job, outcome = d.cancel()
     assert d.wait(20.0)
@@ -809,10 +809,10 @@ def test_a_hung_kill_does_not_hold_the_turn_past_the_wait(
     """The reply engine holds the query lock through the stop. taskkill
     has its own 15 s limit; the turn must not wait for it."""
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "sleep")
-    real_kill, real_terminate = dl._kill_tree, dl._terminate_job
+    real_kill, real_terminate = dl.kill_tree, dl.terminate_job
     hung = threading.Event()
-    monkeypatch.setattr(dl, "_kill_tree", lambda proc: hung.wait(10))
-    monkeypatch.setattr(dl, "_terminate_job", lambda job: False)
+    monkeypatch.setattr(dl, "kill_tree", lambda proc: hung.wait(10))
+    monkeypatch.setattr(dl, "terminate_job", lambda job: False)
     _launch(delegations, make_cfg(tmp_path, projects), projects)
     wait_for_calls(fake_claude)
     began = time.monotonic()
@@ -821,8 +821,8 @@ def test_a_hung_kill_does_not_hold_the_turn_past_the_wait(
 
     took = time.monotonic() - began
     hung.set()
-    monkeypatch.setattr(dl, "_kill_tree", real_kill)
-    monkeypatch.setattr(dl, "_terminate_job", real_terminate)
+    monkeypatch.setattr(dl, "kill_tree", real_kill)
+    monkeypatch.setattr(dl, "terminate_job", real_terminate)
     assert took < 2.0
     assert job.projet == "chantipay"
     assert outcome is None, "not stopped yet, so not said to be"
@@ -883,8 +883,8 @@ def test_a_job_outliving_a_restart_leaves_nothing_in_the_new_daemon(
     the same process: its end belongs to the daemon that closed. Nothing
     is delivered, and no report or session rides into the new one."""
     monkeypatch.setenv("FAKE_CLAUDE_DELAY", "1.5")
-    monkeypatch.setattr(dl, "_kill_tree", lambda proc: None)
-    monkeypatch.setattr(dl, "_terminate_job", lambda job: False)
+    monkeypatch.setattr(dl, "kill_tree", lambda proc: None)
+    monkeypatch.setattr(dl, "terminate_job", lambda job: False)
     cfg = make_cfg(tmp_path, projects)
     d = dl.Delegations()
     d.open(lambda outcome: None)
@@ -937,17 +937,17 @@ def test_closing_after_a_stop_was_asked_still_delivers_nothing(
     """Stopping the daemon wins over a stop still landing: nothing is
     left to deliver to."""
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "sleep")
-    real_kill, real_terminate = dl._kill_tree, dl._terminate_job
-    monkeypatch.setattr(dl, "_kill_tree", lambda proc: None)
-    monkeypatch.setattr(dl, "_terminate_job", lambda job: False)
+    real_kill, real_terminate = dl.kill_tree, dl.terminate_job
+    monkeypatch.setattr(dl, "kill_tree", lambda proc: None)
+    monkeypatch.setattr(dl, "terminate_job", lambda job: False)
     d = dl.Delegations()
     delivered = []
     d.open(delivered.append)
     _launch(d, make_cfg(tmp_path, projects), projects)
     (call,) = wait_for_calls(fake_claude)
     assert d.cancel(timeout=0.1)[1] is None
-    monkeypatch.setattr(dl, "_kill_tree", real_kill)
-    monkeypatch.setattr(dl, "_terminate_job", real_terminate)
+    monkeypatch.setattr(dl, "kill_tree", real_kill)
+    monkeypatch.setattr(dl, "terminate_job", real_terminate)
 
     d.close()
 

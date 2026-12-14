@@ -603,7 +603,7 @@ def routines_get() -> Response:
                 # the row keeps advertising a capability that stopped
                 # existing in October, and the only trace anywhere is a
                 # debug line nobody has switched on.
-                "introuvables": missing_from_catalogue(scope) if scope else [],
+                "introuvables": missing_from_catalogue(cfg, scope) if scope else [],
                 # An editor buffer saved after the schedule line was
                 # rewritten puts the file and the rule out of step, and
                 # the file is the thing the user reads.
@@ -631,7 +631,7 @@ def routines_get() -> Response:
                 "objectif": scope.objectif,
                 "objectif_absent": _objectif_absent(cfg, scope),
                 "suspendue": False, "arretee": True,
-                "introuvables": missing_from_catalogue(scope),
+                "introuvables": missing_from_catalogue(cfg, scope),
                 "horaire_divergent": False, "steriles": 0,
             })
         return jsonify({"routines": out})
