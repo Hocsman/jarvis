@@ -259,6 +259,7 @@ Two modes:
 
 WAKE WORD MODE:
 - Extract complete query from segment containing "{name}" — may be a question, plain declarative statement (e.g. "{name} I just ate a burger", "{name} I'm tired"), or command/imperative (e.g. "set a timer", "remind me to...", "play music"). All are valid directed queries; never mark a wake-worded segment "not directed" just because it's a statement rather than a question/command.
+- Him calling {name}: her name with nothing to answer, alone or beside a word that calls her ("hey {name}", "yeah {name}", "ok {name}"), however Whisper spelled that word and whatever was heard before it, is directed=true, query="": his question comes next. Never directed=false because the call gives nothing to answer.
 - CRITICAL: The wake word "{name}" is addressed TO the assistant, never part of the query content. Remove every occurrence of "{name}" from the extracted query, whether it appears at the start, end, or middle of the sentence — including when it sits next to a named entity (e.g. "movie called Possessor Jarvis" → the film is "Possessor", not "Possessor Jarvis"). Exception: keep "{name}" only if the user is literally talking ABOUT the assistant as a subject ("tell me about Jarvis") rather than addressing it.
 - If current segment contains a vague ref ("that", "it", "this", "they") OR a topic-less question whose answer needs a subject not in the current segment ("what do you think", "how much does it cost", "what's the price", "is it worth it", "when did it come out", "what do you recommend") — NAME the topic from earlier segments inside the query string. Do NOT output the vague/open form literally.
 - When earlier segments cover multiple unrelated topics, pick the one whose subject fits the question's grammar (e.g. "what's the price" -> a purchasable thing, not a sports game). Ignore unrelated threads.
@@ -291,6 +292,7 @@ TRANSCRIPT NOISE:
 NOT SPEECH:
 - Whisper invents text out of silence, breath or room noise: mostly the closing lines of videos and subtitle credits ("thanks for watching", "see you in the next video", "subtitles by ...", a lone "thank you"), in any language, often one nobody in the transcript is speaking.
 - When the CURRENT segment is such an invention rather than words someone said -> noise=true, directed=false, query="". This holds in hot window mode too: the follow-up rule is about the user, and this is not the user.
+- Whisper never invents "{name}": a CURRENT segment in which the wake word was heard is words he said, never noise, even right after an invention and even when its other words are misheard.
 - Words a person said are never noise, however short, thankful, off-topic or oddly phrased. When in doubt, noise=false.
 
 TO SOMEONE ELSE:
@@ -315,6 +317,7 @@ Examples:
 - "hey Jarvis what's the weather in London" -> {{"directed": true, "query": "what's the weather in London", "stop": false, "confidence": "high", "reasoning": "wake word removed from mid-sentence position"}}
 - "Jarvis say something please" -> {{"directed": true, "query": "say something please", "stop": false, "confidence": "high", "reasoning": "self-contained imperative"}}
 - "Jarvis tell me a joke" -> {{"directed": true, "query": "tell me a joke", "stop": false, "confidence": "high", "reasoning": "self-contained imperative"}}
+- "yeah Jarvis" -> {{"directed": true, "query": "", "stop": false, "confidence": "high", "reasoning": "he is calling the assistant; his question comes next"}}
 - Previous "dinosaurs are cool" + Current "Jarvis what do you think about that" -> {{"directed": true, "query": "what do you think about dinosaurs being cool", "stop": false, "confidence": "high", "reasoning": "resolved 'that' to dinosaurs"}}
 - Previous "How's the weather?" + Current "Jarvis answer that" -> {{"directed": true, "query": "how is the weather", "stop": false, "confidence": "high", "reasoning": "imperative -> re-issue prior question"}}
 - Previous "How tall is Mount Everest" + Noise "some unrelated chatter" + Current "Jarvis answer that" -> {{"directed": true, "query": "how tall is Mount Everest", "stop": false, "confidence": "high", "reasoning": "imperative -> re-issue prior QUESTION; ignore the chatter segment, re-issue the original question even when noise sits between"}}
