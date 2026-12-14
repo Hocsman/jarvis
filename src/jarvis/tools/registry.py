@@ -22,6 +22,7 @@ from .builtin.cancel_routine import CancelRoutineTool
 from .builtin.review_learnings import ReviewLearningsTool
 from .builtin.claude_code import ClaudeCodeTool
 from .builtin.stop_claude_code import StopClaudeCodeTool
+from .builtin.project_activity import ProjectActivityTool
 from .builtin.goals import (
     CloseGoalTool,
     ListGoalsTool,
@@ -61,6 +62,11 @@ BUILTIN_TOOLS = {
     "closeGoal": CloseGoalTool(),
     "listGoals": ListGoalsTool(),
     "reviewLearnings": ReviewLearningsTool(),
+    # Before `claudeCode`, for the same reason: after it, it drew the
+    # router's answers away from it, and after `readAgenda` away from
+    # `setReminder` (`builtin/project_activity.spec.md`, What the evals
+    # hold).
+    "projectActivity": ProjectActivityTool(),
     "claudeCode": ClaudeCodeTool(),
     "stopClaudeCode": StopClaudeCodeTool(),
     "stop": StopTool(),

@@ -136,6 +136,13 @@ Six names no envelope can hold, whatever the file says
   morning with no one in the room to have wanted it
   (`src/jarvis/tools/builtin/agenda/read_agenda.spec.md`).
 
+`projectActivity` is not one of them, though it too hands something of
+his to the reply model. It reads the projects folder he named for her to
+work on, returns what was done there and never what a file holds, and an
+evening debrief of that work is the use it exists for: one call answers
+every project, where file listings spend the turn cap one folder at a
+time and find no date (`src/jarvis/tools/builtin/project_activity.spec.md`).
+
 ## A routine that works for a goal
 
 `objectif.py`, and the `objectif:` line of a block.

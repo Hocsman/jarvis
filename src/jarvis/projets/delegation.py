@@ -159,6 +159,23 @@ def list_projects(root: Path) -> List[Path]:
     return projects
 
 
+def holds_yubas_store(cfg, project: Path) -> bool:
+    """Whether the project contains Yuba's own files, or lies inside them.
+
+    No tool reaches into such a project: `claudeCode` would hand Yuba's
+    own store to an agent that edits files, and `projectActivity` would
+    read its history.
+    """
+    try:
+        from ..memory.core import MemoryCore
+
+        core = MemoryCore.for_config(cfg).directory.resolve()
+        project = Path(project).resolve()
+    except Exception:
+        return False
+    return core == project or project in core.parents or core in project.parents
+
+
 def _by_key(projects: List[Path]) -> Dict[str, List[Path]]:
     keys: Dict[str, List[Path]] = {}
     for project in projects:

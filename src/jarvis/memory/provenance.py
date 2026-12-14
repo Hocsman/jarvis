@@ -29,10 +29,13 @@ SOURCE_UNKNOWN = "inconnu"  # written before this existed, or unestablishable
 SOURCES = (SOURCE_WEB, SOURCE_TOOL, SOURCE_UNKNOWN)
 
 # Tools whose output is text nobody vouches for: a page, whatever a screen
-# was showing (a page, a message, a document), or his agenda, whose titles
-# are written by whoever sent the invitation. A fact resting on it takes
-# the weaker word.
-_WEB_TOOLS = frozenset({"webSearch", "fetchWebPage", "screenshot", "readAgenda"})
+# was showing (a page, a message, a document), his agenda, whose titles
+# are written by whoever sent the invitation, or his projects' history,
+# whose commit titles are written by whoever made the commit. A fact
+# resting on it takes the weaker word.
+_WEB_TOOLS = frozenset({
+    "webSearch", "fetchWebPage", "screenshot", "readAgenda", "projectActivity",
+})
 
 # Tools that consult nothing: they write, they steer, or they read his own
 # records. Running one is not having looked anything up, and counting it
@@ -55,7 +58,7 @@ _NOT_A_LOOKUP = frozenset({
     "setReminder", "setRoutine", "cancelRoutine",
     "setGoal", "noteGoal", "closeGoal",
     # read his own records, which are not the world
-    "listGoals", "reviewLearnings", "readAgenda",
+    "listGoals", "reviewLearnings", "readAgenda", "projectActivity",
 })
 
 
@@ -100,8 +103,9 @@ def window_source(tools_used: Optional[Sequence[str]]) -> str:
 
     What looked something up decides it, so a reminder written beside a
     weather lookup leaves `outil`. Text nobody vouches for makes it `web`
-    whether or not it counts as a lookup: his agenda is his own record,
-    and its titles are still written by whoever sent the invitation.
+    whether or not it counts as a lookup: his agenda and his projects'
+    history are his own records, and their titles are still written by
+    whoever sent the invitation or made the commit.
     """
     if tools_used and any(nom in _WEB_TOOLS for nom in tools_used):
         return SOURCE_WEB

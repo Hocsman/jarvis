@@ -10,6 +10,8 @@ Implemented in [delegation.py](delegation.py) (finding the project, running the 
 
 What does not leave: Yuba's own store. A project whose folder holds the core directory (`yuba/`), or lies inside it, is refused, for the reason `localFiles` refuses it (`src/jarvis/tools/policy.spec.md`, *The file is not reachable by tool*). Claude Code's own edits are confined to the project folder by Claude Code itself.
 
+Naming the folder also turns on `projectActivity`, which reads the same projects' git history and hands to the chat model's provider the titles and dates of their commits and the names of their files not committed, never a file's content (`src/jarvis/tools/builtin/project_activity.spec.md`). It runs no agent and sends nothing to Claude Code.
+
 ## The projects
 
 The direct sub-folders of `claude_code_projects_dir`, read off the disk on every call, so a project created this morning is reachable without a restart. Hidden folders (a leading `.`) are not projects, and neither is a folder that resolves outside the root (a link pointing elsewhere).
@@ -226,6 +228,6 @@ The gate writes the `claudeCode` call like any other. The job adds its own brack
 
 | Key | Default | What it decides |
 |-----|---------|-----------------|
-| `claude_code_projects_dir` | `""` | The folder whose sub-folders can be handed over. Empty = off |
+| `claude_code_projects_dir` | `""` | The folder whose sub-folders can be handed over, and whose git history `projectActivity` reads. Empty = both off |
 | `claude_code_command` | `claude` | The Claude Code executable, a name on `PATH` or a full path. Empty = `claude` |
 | `claude_code_timeout_sec` | `1800.0` | How long a job may run before it is killed |

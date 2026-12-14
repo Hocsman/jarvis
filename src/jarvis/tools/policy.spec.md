@@ -16,6 +16,8 @@ The asymmetry behind every default here: refusing a harmless tool costs a turn, 
 
 `screenshot` changes nothing and is `action` all the same. A `lecture` looks at the world; this one looks at him: the text of whatever he has open, handed to the reply model, which with a remote one cannot be taken back. Asked about by default, and answerable aloud (`builtin/screenshot.spec.md`). `readAgenda` is `action` for the same reason: it changes nothing, and what it hands to the reply model is his days (`builtin/agenda/read_agenda.spec.md`).
 
+`projectActivity` hands something of his to the reply model too, and is `lecture`. What it reads is the projects folder he named for her to work on, and what it returns is what was done there (commit titles, the names of files not committed, their dates), never what a file holds. A debrief of that work at the hour he chose is what it exists for, and `action` would put it out of every routine (`builtin/project_activity.spec.md`, Contract).
+
 Risk is a property of the call, not only of the name. `localFiles` reads, writes and deletes through one tool, so builtins resolve their own risk from their arguments via `Tool.risk_for(args)`.
 
 **Unclassified is destructive, everywhere.** `Tool.risk_for` defaults to `destructif` on the base class, so a tool added next year by someone who never read this file asks before it acts. `resolve_risk` returns `destructif` for a name the catalogue has never heard of, for a spec carrying no annotations, and for a `risk_for` that raises. That last set matters more than it reads: the MCP branch of the funnel dispatches on the server name alone and never consults the tool cache, so a cold cache would otherwise walk a completely unclassified tool straight through.
