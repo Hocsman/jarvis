@@ -78,11 +78,12 @@ The whole block is built by `utils/fence.py::block`, for the
 one function writes the note, the two markers, the number they carry, the
 reminder after the closing marker and the rewriting described below for
 every tool that returns somebody else's text to the reply model:
-`webSearch`, `fetchWebPage`, `screenshot` and `readAgenda` differ by the
-label, the kind, what they put in the text, and whether `block` caps it
-(`webSearch`'s extract is cut where it is fetched). The note, the markers
-and the reminder are what reply models were measured on, so a change to
-`block` is a change to all four, to be measured again; tests in each
+`webSearch`, `fetchWebPage`, `screenshot`, `readAgenda` and
+`projectActivity` differ by the label, the kind, what they put in the
+text, and whether `block` caps it (`webSearch`'s extract is cut where it
+is fetched). The note, the markers and the reminder are what reply models
+were measured on, so a change to `block` is a change to all five, to be
+measured again; tests in each
 tool's file and in `tests/test_fence.py` spell the block out byte for
 byte.
 

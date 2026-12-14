@@ -28,6 +28,7 @@ from .scope import JAMAIS_EN_ROUTINE
 # Tightest reason first, because a name usually fails
 # several and the user should be told the one they can act on.
 POURQUOI_JAMAIS = "aucune routine ne peut l'atteindre"
+POURQUOI_ETEINT = "il est éteint dans tes réglages"
 POURQUOI_POLITIQUE = "tu as demandé à être consulté pour cet outil"
 POURQUOI_ECRIT = "il ne se contente pas de lire"
 POURQUOI_MEMOIRE = "il écrit la mémoire de Yuba, et personne n'est là pour relire"
@@ -51,6 +52,13 @@ def refuse_reason(cfg, name: str) -> Optional[str]:
         return POURQUOI_JAMAIS
 
     tool = _known_tool(name)
+    # The turn is given only what its settings switch on: a name for a tool
+    # that is off would sit in the envelope and do nothing.
+    try:
+        if tool is not None and not tool.offered(cfg):
+            return POURQUOI_ETEINT
+    except Exception as e:
+        debug_log(f"{name}.offered failed, taking it as on: {e}", "tools")
     # `resolve_risk` reads a call's arguments, and there are none yet. The
     # empty-argument reading is the optimistic one — `localFiles` reads
     # today and deletes tomorrow under one name — which is exactly why the

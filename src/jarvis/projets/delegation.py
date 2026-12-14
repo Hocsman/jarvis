@@ -18,7 +18,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import threading
 import time
@@ -31,6 +30,7 @@ from ..debug import debug_log
 from ..tools.policy import (
     OUTCOME_CANCELLED, OUTCOME_FAILED, OUTCOME_OK, OUTCOME_STARTED,
 )
+from ..utils.process_tree import kill_tree, release_job, terminate_job, tie_to_this_process
 from ..utils.redact import scrub_secrets
 
 TOOL_NAME = "claudeCode"
@@ -385,150 +385,6 @@ def _clean_report(report: str) -> str:
     return head.rstrip() + "…"
 
 
-def _kill_tree(proc: subprocess.Popen) -> None:
-    """Kill the process and everything it started.
-
-    Killing only the top process is not enough: on Windows an npm install
-    runs `cmd.exe`, which leaves the agent itself running. On Windows this
-    walks the tree from the top, for a job the job object (`_terminate_job`)
-    could not end: none was made, or it would not terminate. Callers go
-    through `Delegations._end_tree`, which owns that order.
-    """
-    if proc.poll() is not None:
-        return
-    try:
-        if os.name == "nt":
-            subprocess.run(
-                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
-                capture_output=True, timeout=15,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-        else:
-            # Started in a session of its own, so its group id is its pid:
-            # looked up after the job thread may have reaped it, it could
-            # name nothing, or a process that took the pid since.
-            os.killpg(proc.pid, signal.SIGKILL)
-    except Exception as e:
-        debug_log(f"Claude Code tree kill failed, killing the process alone: {e}", "tools")
-    try:
-        proc.kill()
-    except Exception:
-        pass
-
-
-_KERNEL32 = None
-
-
-def _kernel32():
-    """kernel32 with the job-object calls typed, bound once.
-
-    Binding takes the process loader lock, and the job object is reached
-    under the keeper's lock: only the system call itself belongs there.
-    A private instance, so no other module's argtypes are touched.
-    """
-    global _KERNEL32
-    if _KERNEL32 is None:
-        import ctypes
-        from ctypes import wintypes
-
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel32.CreateJobObjectW.restype = wintypes.HANDLE
-        kernel32.CreateJobObjectW.argtypes = (ctypes.c_void_p, wintypes.LPCWSTR)
-        kernel32.SetInformationJobObject.argtypes = (
-            wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
-        kernel32.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
-        kernel32.TerminateJobObject.argtypes = (wintypes.HANDLE, wintypes.UINT)
-        kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
-        _KERNEL32 = kernel32
-    return _KERNEL32
-
-
-def _tie_to_this_process(proc: subprocess.Popen):
-    """Windows: put the job's process tree in a job object that dies with
-    this process, so a daemon killed rather than stopped leaves nothing
-    editing the user's code. Returns the job handle, or None.
-    """
-    if os.name != "nt":
-        return None
-    try:
-        import ctypes
-        from ctypes import wintypes
-
-        class _IoCounters(ctypes.Structure):
-            _fields_ = [(name, ctypes.c_ulonglong) for name in (
-                "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
-                "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
-
-        class _BasicLimits(ctypes.Structure):
-            _fields_ = [
-                ("PerProcessUserTimeLimit", ctypes.c_int64),
-                ("PerJobUserTimeLimit", ctypes.c_int64),
-                ("LimitFlags", wintypes.DWORD),
-                ("MinimumWorkingSetSize", ctypes.c_size_t),
-                ("MaximumWorkingSetSize", ctypes.c_size_t),
-                ("ActiveProcessLimit", wintypes.DWORD),
-                ("Affinity", ctypes.c_size_t),
-                ("PriorityClass", wintypes.DWORD),
-                ("SchedulingClass", wintypes.DWORD),
-            ]
-
-        class _ExtendedLimits(ctypes.Structure):
-            _fields_ = [
-                ("BasicLimitInformation", _BasicLimits),
-                ("IoInfo", _IoCounters),
-                ("ProcessMemoryLimit", ctypes.c_size_t),
-                ("JobMemoryLimit", ctypes.c_size_t),
-                ("PeakProcessMemoryUsed", ctypes.c_size_t),
-                ("PeakJobMemoryUsed", ctypes.c_size_t),
-            ]
-
-        kernel32 = _kernel32()
-        job = kernel32.CreateJobObjectW(None, None)
-        if not job:
-            raise ctypes.WinError(ctypes.get_last_error())
-        limits = _ExtendedLimits()
-        limits.BasicLimitInformation.LimitFlags = 0x2000  # KILL_ON_JOB_CLOSE
-        if not (kernel32.SetInformationJobObject(
-                    job, 9, ctypes.byref(limits), ctypes.sizeof(limits))  # extended limits
-                and kernel32.AssignProcessToJobObject(job, int(proc._handle))):
-            error = ctypes.get_last_error()
-            kernel32.CloseHandle(job)
-            raise ctypes.WinError(error)
-        return job
-    except Exception as e:
-        debug_log(f"Claude Code job not tied to this process: {e}", "tools")
-        return None
-
-
-def _terminate_job(job) -> bool:
-    """Windows: kill every process in the job object at once.
-
-    That includes a descendant whose parent has already exited, which a
-    walk down from the top (`taskkill /T`) never reaches, and which keeps
-    the job running for as long as it holds its output open. One system
-    call, which queues the kills and returns, so it is safe under the
-    keeper's lock. True when it was made: walking the tree is then
-    redundant.
-    """
-    if not job:
-        return False
-    try:
-        return bool(_kernel32().TerminateJobObject(job, 1))
-    except Exception as e:
-        debug_log(f"Claude Code job object not terminated: {e}", "tools")
-        return False
-
-
-def _release(job) -> None:
-    """Close the job object: whatever the agent left running goes too."""
-    if not job:
-        return
-    try:
-        _kernel32().CloseHandle(job)
-    except Exception as e:
-        debug_log(f"Claude Code job object not closed: {e}", "tools")
-
-
 # ── The job ───────────────────────────────────────────────────────────
 
 
@@ -793,13 +649,13 @@ class Delegations:
         holds a turn.
         """
         with self._lock:
-            terminated = _terminate_job(self._tie)
+            terminated = terminate_job(self._tie)
         if proc is None or terminated:
             return
         if not off_thread:
-            _kill_tree(proc)
+            kill_tree(proc)
             return
-        killer = threading.Thread(target=_kill_tree, args=(proc,),
+        killer = threading.Thread(target=kill_tree, args=(proc,),
                                   name="jarvis-claude-code-kill", daemon=True)
         with self._lock:
             self._killer = killer
@@ -920,7 +776,7 @@ class Delegations:
         else:
             kwargs["start_new_session"] = True
         proc = subprocess.Popen(argv, **kwargs)
-        tie = _tie_to_this_process(proc)
+        tie = tie_to_this_process(proc)
         try:
             with self._lock:
                 self._proc = proc
@@ -943,7 +799,7 @@ class Delegations:
             # and must never be handed a handle already closed.
             with self._lock:
                 self._tie = None
-                _release(tie)
+                release_job(tie)
 
 
 def _full_path(path) -> Path:

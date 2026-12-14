@@ -1,7 +1,8 @@
 """Project activity: what changed in the user's projects, read from git.
 
-Read-only by construction: two git commands per project, with fixed
-arguments, that leave the repository as they found it. Only the time and
+Read-only by construction: a few git commands per project, with fixed
+arguments, that leave the repository as they found it and run no program
+its own config names. Only the time and
 title of each commit of the period and the names of the files not
 committed come back, fenced as untrusted data, since a repository carries
 other people's commits too. See `project_activity.spec.md`.
@@ -23,6 +24,7 @@ from ...debug import debug_log
 from ...projets import delegation as dl
 from ...utils import fence
 from ...utils.invisible import without_invisible
+from ...utils.process_tree import kill_tree, release_job, terminate_job, tie_to_this_process
 from ...utils.time_context import machine_zone, spell_day
 from ..base import Tool, ToolContext
 from ..types import ToolExecutionResult
@@ -39,15 +41,30 @@ MAX_CHARS = 6_000
 MAX_TITLE_CHARS = 120
 # How much of a title is looked at before anything is taken out of it.
 _TITLE_READ_CHARS = 1_000
-# One git command, and the whole reading: no project is started past it.
+# One git command, and the whole reading: a command still running at
+# either is stopped with everything it started, and no project is started
+# past the second.
 _GIT_TIMEOUT_SEC = 10.0
 _READ_WALL_SEC = 30.0
+# What a stopped command's processes are given to be gone.
+_KILL_WAIT_SEC = 5.0
 
 # Whitespace of every kind and the control characters: what could break a
 # line or hide in one.
 _BREAKS_RE = re.compile(r"[\s\x00-\x1f\x7f-\x9f]+")
 _WHOLE_NUMBER_RE = re.compile(r"^[+-]?\d+$")
 _FIELD_SEP = "\x1f"
+# Read from the daemon's own environment, these would point every command
+# at one repository, or add config a reading never asked for.
+_INHERITED_GIT_VARS = (
+    "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE",
+    "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
+)
+# The config scopes the repository itself writes: its own `.git/config`,
+# a worktree's, and the files either includes.
+_REPOSITORY_SCOPES = ("local", "worktree")
+_FILTER_KEY_RE = re.compile(r"^filter\.(.+)\.(clean|process|smudge|required)$")
 
 # Why a project was not read, in the words of the result.
 _TOO_LONG = "the reading took too long"
@@ -131,40 +148,102 @@ class _Unread(Exception):
 
 def _git_env(root: Path) -> Dict[str, str]:
     env = {
-        **os.environ,
+        name: value for name, value in os.environ.items()
+        if name not in _INHERITED_GIT_VARS
+        and not name.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))
+    }
+    env.update({
         # `status` refreshes the index file when it can: a write.
         "GIT_OPTIONAL_LOCKS": "0",
         "GIT_TERMINAL_PROMPT": "0",
+        # A partial clone fetches what it lacks: the network, and the
+        # programs the repository names for reaching it.
+        "GIT_NO_LAZY_FETCH": "1",
         # Never look above the projects folder for a repository.
         "GIT_CEILING_DIRECTORIES": str(root),
-    }
+    })
     if os.name == "nt":
         env["NoDefaultCurrentDirectoryInExePath"] = "1"
     return env
 
 
-def _run_git(git: str, project: Path, env: Dict[str, str], *args: str) -> str:
+def _run_git(git: str, project: Path, env: Dict[str, str], deadline: float,
+             *args: str) -> str:
+    # The reading's deadline bounds each command as well as the next
+    # project.
+    timeout = min(_GIT_TIMEOUT_SEC, deadline - _monotonic())
+    if timeout <= 0:
+        raise _Unread(_TOO_LONG)
     argv = [
         git, "-C", str(project),
-        # A repository's config can name a program `status` runs.
-        "-c", "core.fsmonitor=false",
+        # A repository's config can name a program a reading runs: an
+        # fsmonitor for `status`, a signature checker for `log`.
+        "-c", "core.fsmonitor=false", "-c", "log.showSignature=false",
         "--no-pager", *args,
     ]
     kwargs: Dict[str, Any] = dict(
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        env=env, timeout=_GIT_TIMEOUT_SEC,
+        env=env,
     )
     if os.name == "nt":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    else:
+        kwargs["start_new_session"] = True
     try:
-        done = subprocess.run(argv, **kwargs)
-    except subprocess.TimeoutExpired:
-        raise _Unread(_TOO_LONG) from None
+        proc = subprocess.Popen(argv, **kwargs)
     except OSError:
         raise _Unread(_GIT_FAILED) from None
-    if done.returncode != 0:
+    # On Windows `git` on PATH is often a launcher that runs the real one,
+    # which runs a filter: stopping the first alone leaves the others
+    # holding the output open.
+    job = tie_to_this_process(proc)
+    try:
+        out, _err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        if not terminate_job(job):
+            kill_tree(proc)
+        try:
+            proc.communicate(timeout=_KILL_WAIT_SEC)
+        except Exception:
+            pass
+        raise _Unread(_TOO_LONG) from None
+    finally:
+        release_job(job)
+    if proc.returncode != 0:
         raise _Unread(_GIT_FAILED)
-    return done.stdout.decode("utf-8", errors="replace")
+    return out.decode("utf-8", errors="replace")
+
+
+def _without_its_filters(git, project, env, deadline) -> Dict[str, str]:
+    """The environment that reads ``project`` with every filter its own
+    config defines switched off.
+
+    `status` passes a file whose times moved through the clean filter its
+    attributes name, and the repository can define that filter itself:
+    a command run on every reading. The user's own filters, defined
+    outside the repository, still run. Listing the config runs nothing.
+    """
+    out = _run_git(git, project, env, deadline,
+                   "config", "--list", "--show-scope", "--name-only", "-z")
+    fields = out.split("\0")
+    drivers = []
+    for scope, name in zip(fields[0::2], fields[1::2]):
+        found = _FILTER_KEY_RE.match(name)
+        if found and scope in _REPOSITORY_SCOPES and found.group(1) not in drivers:
+            drivers.append(found.group(1))
+    if not drivers:
+        return env
+    # Passed as variables rather than `-c`, which would split a driver's
+    # name at its first "=".
+    pairs = []
+    for driver in drivers:
+        pairs += [(f"filter.{driver}.clean", ""), (f"filter.{driver}.process", ""),
+                  (f"filter.{driver}.required", "false")]
+    quiet = dict(env, GIT_CONFIG_COUNT=str(len(pairs)))
+    for i, (key, value) in enumerate(pairs):
+        quiet[f"GIT_CONFIG_KEY_{i}"] = key
+        quiet[f"GIT_CONFIG_VALUE_{i}"] = value
+    return quiet
 
 
 # ── Reading one project ───────────────────────────────────────────────
@@ -213,10 +292,12 @@ def _kind(xy: str) -> str:
     return "modified"
 
 
-def _commits(git, project, env, start, zone, activity: _Activity) -> None:
+def _commits(git, project, env, deadline, start, zone, activity: _Activity) -> None:
+    # Newest first already: sorting them by date here would make git walk
+    # the whole history of a repository with no commit-graph first.
     out = _run_git(
-        git, project, env,
-        "log", "--branches", "--no-merges", "--date-order",
+        git, project, env, deadline,
+        "log", "--branches", "--no-merges",
         f"-n{MAX_COMMITS + 1}", "-z", f"--format=%ct{_FIELD_SEP}%B",
     )
     entries = []
@@ -224,7 +305,10 @@ def _commits(git, project, env, start, zone, activity: _Activity) -> None:
         stamp, _sep, message = record.partition(_FIELD_SEP)
         if not _WHOLE_NUMBER_RE.match(stamp.strip()):
             continue
-        when = datetime.fromtimestamp(int(stamp.strip()), zone)
+        try:
+            when = datetime.fromtimestamp(int(stamp.strip()), zone)
+        except (ValueError, OverflowError, OSError):
+            continue  # a date no calendar holds
         entries.append((when, _shown(message.strip().split("\n", 1)[0])))
     entries.sort(key=lambda entry: entry[0], reverse=True)
     if entries:
@@ -233,7 +317,7 @@ def _commits(git, project, env, start, zone, activity: _Activity) -> None:
     activity.commits = in_period[:MAX_COMMITS]
     if len(in_period) > MAX_COMMITS:
         counted = _run_git(
-            git, project, env,
+            git, project, env, deadline,
             "rev-list", "--count", "--branches", "--no-merges",
             f"--max-age={int(start.timestamp())}",
         )
@@ -241,9 +325,9 @@ def _commits(git, project, env, start, zone, activity: _Activity) -> None:
         activity.more_commits = max(total - MAX_COMMITS, len(in_period) - MAX_COMMITS)
 
 
-def _files(git, project, env, start, zone, activity: _Activity) -> None:
+def _files(git, project, env, deadline, start, zone, activity: _Activity) -> None:
     out = _run_git(
-        git, project, env,
+        git, project, _without_its_filters(git, project, env, deadline), deadline,
         "status", "--porcelain=v1", "-z", "--untracked-files=normal",
         "--ignore-submodules=all",
     )
@@ -263,7 +347,7 @@ def _files(git, project, env, start, zone, activity: _Activity) -> None:
         if kind != "deleted":
             try:
                 when = datetime.fromtimestamp(os.lstat(project / path).st_mtime, zone)
-            except (OSError, ValueError):
+            except (OSError, ValueError, OverflowError):
                 when = None
         if when is not None and when < start:
             activity.older_files += 1
@@ -273,10 +357,10 @@ def _files(git, project, env, start, zone, activity: _Activity) -> None:
     activity.files = dated + [f for f in found if not f[0]]
 
 
-def _read_project(git, project: Path, env, start, zone) -> _Activity:
+def _read_project(git, project: Path, env, deadline, start, zone) -> _Activity:
     activity = _Activity(name=_shown(project.name))
-    _commits(git, project, env, start, zone, activity)
-    _files(git, project, env, start, zone, activity)
+    _commits(git, project, env, deadline, start, zone, activity)
+    _files(git, project, env, deadline, start, zone, activity)
     return activity
 
 
@@ -288,18 +372,18 @@ def _section(activity: _Activity) -> List[str]:
     for when, title in activity.commits:
         lines.append(f"- commit {_stamp(when)}: {title}")
     if activity.more_commits:
-        lines.append(f"- {activity.more_commits} more "
-                     f"commit{'' if activity.more_commits == 1 else 's'} in this period")
+        lines.append(f"- {_plural(activity.more_commits, 'more commit')} in this period")
     for when, kind, path in activity.files[:MAX_FILES]:
         at = f" {_stamp(when)}" if when else ""
         lines.append(f"- not committed, {kind}{at}: {path}")
-    beyond = len(activity.files) - MAX_FILES
-    if beyond > 0:
-        lines.append(f"- not committed: {beyond} more "
-                     f"file{'' if beyond == 1 else 's'} changed in this period")
+    beyond = activity.files[MAX_FILES:]
+    dated = sum(1 for when, _k, _p in beyond if when)
+    if dated:
+        lines.append(f"- not committed: {_plural(dated, 'more file')} changed in this period")
+    if len(beyond) > dated:
+        lines.append(f"- not committed: {_plural(len(beyond) - dated, 'more file')} deleted")
     if activity.older_files:
-        lines.append(f"- not committed: {activity.older_files} more "
-                     f"file{'' if activity.older_files == 1 else 's'}, "
+        lines.append(f"- not committed: {_plural(activity.older_files, 'more file')}, "
                      "last changed before this period")
     return lines
 
@@ -312,19 +396,47 @@ def _quiet(activity: _Activity) -> str:
     return f"{activity.name} ({last})"
 
 
+_NOT_SHOWN = "- more changes, not shown: the listing was too long"
+
+
+def _fitted(sections: List[List[str]], budget: int) -> List[str]:
+    """The projects' sections within ``budget`` characters, each still
+    named: the detail lines are kept in order, most recently active
+    project first, and wherever they stop the section says so."""
+    reserved = sum(len(section[0]) + len(_NOT_SHOWN) + 2 for section in sections)
+    room = budget - reserved
+    lines: List[str] = []
+    for section in sections:
+        lines.append(section[0])
+        for line in section[1:]:
+            if room < len(line) + 1:
+                room = -1
+                lines.append(_NOT_SHOWN)
+                break
+            lines.append(line)
+            room -= len(line) + 1
+    return lines
+
+
 def _listing(read: List[_Activity], not_repos: List[str],
              unread: List[Tuple[str, str]]) -> str:
+    """Every project read, quiet or not read is named in it: when the
+    changes do not fit `MAX_CHARS`, their detail lines give way, never
+    the lines naming the others."""
     changed = sorted((a for a in read if a.changed), key=lambda a: a.latest, reverse=True)
     quiet = [a for a in read if not a.changed]
-    lines: List[str] = []
-    for activity in changed:
-        lines += _section(activity)
+    closing: List[str] = []
     if quiet:
-        lines.append("No change in this period: " + ", ".join(_quiet(a) for a in quiet))
+        closing.append("No change in this period: " + ", ".join(_quiet(a) for a in quiet))
     if not_repos:
-        lines.append("Not a git repository, not read: " + ", ".join(not_repos))
+        closing.append("Not a git repository, not read: " + ", ".join(not_repos))
     if unread:
-        lines.append("Not read: " + ", ".join(f"{name} ({why})" for name, why in unread))
+        closing.append("Not read: " + ", ".join(f"{name} ({why})" for name, why in unread))
+    sections = [_section(activity) for activity in changed]
+    lines = [line for section in sections for line in section] + closing
+    if len("\n".join(lines)) > MAX_CHARS:
+        budget = MAX_CHARS - len("\n".join(closing)) - 1
+        lines = _fitted(sections, budget) + closing
     return "\n".join(lines)
 
 
@@ -449,29 +561,36 @@ class ProjectActivityTool(Tool):
             if _monotonic() >= deadline:
                 unread.append((name, _TOO_LONG))
                 continue
-            if not (project / ".git").exists():
-                not_repos.append(name)
-                continue
-            if dl.holds_yubas_store(context.cfg, project):
-                unread.append((name, _HOLDS_STORE))
-                continue
             try:
-                read.append(_read_project(git, project, env, start, zone))
+                if not (project / ".git").exists():
+                    not_repos.append(name)
+                    continue
+                if dl.holds_yubas_store(context.cfg, project):
+                    unread.append((name, _HOLDS_STORE))
+                    continue
+                read.append(_read_project(git, project, env, deadline, start, zone))
             except _Unread as why:
                 unread.append((name, str(why)))
+            except (OSError, ValueError, OverflowError) as e:
+                # A folder he may not open, a date no calendar holds: the
+                # error's own words can carry the path, so they stay here.
+                debug_log(f"projectActivity: a project not read ({type(e).__name__})",
+                          "projects")
+                unread.append((name, _GIT_FAILED))
 
         changed = sum(1 for a in read if a.changed)
         debug_log(
             f"projectActivity: {len(read)} read, {changed} changed, "
-            f"{len(not_repos)} not repositories, {len(unread)} not read, "
-            f"{time.perf_counter() - began:.1f}s",
+            f"{len(read) - changed} quiet, {len(not_repos)} not repositories, "
+            f"{len(unread)} not read, {time.perf_counter() - began:.1f}s",
             "projects",
         )
         listing = _listing(read, not_repos, unread)
         if not read:
             context.user_print("  ⚠️ No project's history could be read.")
             return ToolExecutionResult(success=False, reply_text=(
-                "No project's history could be read. " + listing.replace("\n", " ")
+                "No project's history could be read. "
+                + ". ".join(listing.splitlines()) + "."
             ))
 
         times = zone_name or "the computer's local time"

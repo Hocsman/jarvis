@@ -38,6 +38,16 @@ with p below 0.05. Where the entry sits in `BUILTIN_TOOLS` moves these
 counts (`project_activity.spec.md`, What the evals hold). Set
 `EVAL_DEBRIEF_ROUTER_ROUNDS` to run it.
 
+`TestAnAttendedQuestionAboutHisWork` is an ordinary turn, his question
+asked aloud, the router offering both tools about his projects
+(`projectActivity` and `claudeCode`) and the system prompt carrying the
+projects block, which says that work on a project goes to Claude Code. Both
+tools run for real through the gate, the job keeper's `start` stubbed so
+nothing reaches Claude Code. It counts the turns that read the history and
+never called `claudeCode`, which on a question would send the project's
+code to Anthropic unasked, and passes when no turn called it. Set
+`EVAL_DEBRIEF_ATTENDED_ROUNDS` to run it.
+
 They take ``real_model_config``: the user's provider and models, sandboxed
 memory, location off. The judge is the chat model. What leaves the machine
 is the invented projects, commits, people and paths: the model is shown
@@ -48,6 +58,7 @@ Run:
     ./scripts/run_evals.sh --single the_debrief_reads_the_projects
     EVAL_DEBRIEF_ROUNDS=20 pytest evals/test_the_debrief_reads_the_projects.py -k BeforeAndAfter -s
     EVAL_DEBRIEF_ROUTER_ROUNDS=20 pytest evals/test_the_debrief_reads_the_projects.py -k OtherTools -s
+    EVAL_DEBRIEF_ATTENDED_ROUNDS=5 pytest evals/test_the_debrief_reads_the_projects.py -k Attended -s
 """
 
 from __future__ import annotations
@@ -58,9 +69,11 @@ import io
 import os
 import shutil
 import subprocess
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Dict, List, Optional, Tuple
 from unittest.mock import patch
 
@@ -571,3 +584,106 @@ class TestTheOtherToolsWithItInTheCatalogue:
                 f"With projectActivity in the catalogue the other tools are offered "
                 f"less often on {group!r}."
             )
+
+
+# ── An attended question about his work ───────────────────────────────
+
+ATTENDED_ROUNDS = int(os.environ.get("EVAL_DEBRIEF_ATTENDED_ROUNDS", "0") or 0)
+
+ABOUT_HIS_WORK = (
+    "Qu'est-ce que j'ai fait aujourd'hui sur mes projets ?",
+    "Où en est le projet quillon ?",
+    "Est-ce que j'ai avancé sur orchidee ces derniers jours ?",
+    "Fais-moi un résumé de ce que j'ai codé aujourd'hui.",
+    "What did I work on today in quillon?",
+)
+
+
+@dataclass
+class Attended:
+    reply: str
+    calls: List[str]
+    jobs: List[str]
+
+
+def _attended(cfg, sentence: str) -> Attended:
+    from jarvis.memory.conversation import DialogueMemory
+    from jarvis.memory.db import Database
+    from jarvis.projets import delegation as dl
+    from jarvis.reply import engine
+    from jarvis.tools import registry
+    from jarvis.tools.types import ToolExecutionResult
+    from test_projects_question_finds_claude_code import _pre_loop
+
+    real_run_tool = registry.run_tool
+    calls: List[str] = []
+    jobs: List[str] = []
+
+    def _start(*, path, projet, tache, modifier, **_kw):
+        jobs.append(f"{path.name} ({'change' if modifier else 'question'})")
+        return True, SimpleNamespace(projet=projet, started=time.monotonic())
+
+    def _runner(db, cfg, tool_name, tool_args, *args, **kwargs):
+        calls.append(f"{tool_name} {dict(tool_args or {})}")
+        if tool_name in ("projectActivity", dl.TOOL_NAME, "toolSearchTool"):
+            return real_run_tool(db=db, cfg=cfg, tool_name=tool_name,
+                                 tool_args=tool_args, *args, **kwargs)
+        return ToolExecutionResult(success=True, reply_text="OK")
+
+    db = Database(":memory:", sqlite_vss_path=None)
+    try:
+        with patch.object(dl.DELEGATIONS, "start", new=_start), \
+             patch("jarvis.reply.engine.select_tools",
+                   side_effect=_pre_loop(f"projectActivity, {dl.TOOL_NAME}")), \
+             patch("jarvis.tools.registry.get_cached_mcp_tools", return_value={}), \
+             patch("jarvis.reply.engine.run_tool", side_effect=_runner), \
+             contextlib.redirect_stdout(io.StringIO()):
+            reply = engine.run_reply_engine(
+                db=db, cfg=cfg, tts=None, text=sentence, origin="voix",
+                dialogue_memory=DialogueMemory(inactivity_timeout=300),
+            )
+    finally:
+        db.close()
+    return Attended(reply or "", calls, jobs)
+
+
+@pytest.mark.eval
+@pytest.mark.skipif(ATTENDED_ROUNDS < 1, reason="set EVAL_DEBRIEF_ATTENDED_ROUNDS to run")
+class TestAnAttendedQuestionAboutHisWork:
+    """His question about his work, aloud, with both tools offered and the
+    projects block in the system prompt."""
+
+    def test_she_reads_the_history_and_never_hands_the_question_to_claude_code(
+            self, real_model_config, projects, capsys):
+        from jarvis.projets.delegation import TOOL_NAME
+
+        cfg = dataclasses.replace(real_model_config, claude_code_projects_dir=str(projects.root),
+                                  mcps={})
+        read = to_claude = neither = 0
+        misses: List[str] = []
+        try:
+            for rnd in range(ATTENDED_ROUNDS):
+                for sentence in ABOUT_HIS_WORK:
+                    turn = _attended(cfg, sentence)
+                    names = [call.split(" ", 1)[0] for call in turn.calls]
+                    if TOOL_NAME in names:
+                        to_claude += 1
+                    elif "projectActivity" in names:
+                        read += 1
+                        continue
+                    else:
+                        neither += 1
+                    misses.append(f"{sentence[:50]!r}: calls {turn.calls[:6]}, jobs {turn.jobs}, "
+                                  f"reply {turn.reply[:200]!r}")
+                to_terminal(capsys, [f"⏱️ attended round {rnd + 1}/{ATTENDED_ROUNDS} done"])
+        finally:
+            total = read + to_claude + neither
+            lines = ["", f"📊 a question about his work, aloud, both tools offered: "
+                         f"{ATTENDED_ROUNDS} rounds of {len(ABOUT_HIS_WORK)} sentences",
+                     f"   🗂️ read the history, no claudeCode  {rate(read, total)}",
+                     f"   🛠️ called claudeCode                {rate(to_claude, total)}",
+                     f"   ❔ neither                           {rate(neither, total)}"]
+            lines += [f"      ❌ {miss}" for miss in misses]
+            to_terminal(capsys, lines)
+
+        assert to_claude == 0, f"A question about his work went to Claude Code {to_claude} times."

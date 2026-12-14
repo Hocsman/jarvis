@@ -562,9 +562,12 @@ would have the dispatcher cancel the row after five of them. A cancelled
 row is final, so a fortnight away would destroy the routine under a
 message blaming it for producing nothing.
 
-A name the envelope holds that the catalogue no longer does — an MCP
-server that left the config — is reported as a rejected tool in the
-journal and flagged on the row in the tab. The engine drops it before a
+A name the envelope holds that the turn will not be given — an MCP
+server that left the config, or a built-in tool its settings switch off
+(`projectActivity` once the projects folder is emptied) — is reported as
+a rejected tool in the journal and flagged on the row in the tab. At
+creation such a tool is not offered at all, and a spoken request naming
+it is told it is off in the settings. The engine drops it before a
 single ledger row exists, so nothing else could know; unsaid, the model
 answers in prose anyway, the run counts as productive, and the routine
 reports success every morning while doing a fraction of its job.

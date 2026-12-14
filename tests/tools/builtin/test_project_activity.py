@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,6 +26,7 @@ from src.jarvis.tools.base import ToolContext
 from src.jarvis.tools.builtin import project_activity as activity
 from src.jarvis.tools.builtin.project_activity import ProjectActivityTool
 from src.jarvis.utils import fence
+from src.jarvis.utils.time_context import spell_day
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
 
@@ -90,6 +92,25 @@ def _repo(root, name, *commits):
     for when, title in commits:
         _commit(path, title, when)
     return path
+
+
+def _crafted_commit(path, title, stamp, headers=""):
+    """A commit written object by object, for what `git commit` will not
+    make: a signature with no key behind it, a date no calendar holds."""
+    tree = _git(path, "write-tree").stdout.strip()
+    parent = _git(path, "rev-parse", "HEAD").stdout.strip()
+    who = f"{AUTHOR} <{AUTHOR_MAIL}> {stamp} +0100"
+    body = f"tree {tree}\nparent {parent}\nauthor {who}\ncommitter {who}\n{headers}\n{title}\n"
+    # Bytes: text mode would write Windows line ends into the object.
+    made = subprocess.run(["git", "hash-object", "-t", "commit", "-w", "--literally", "--stdin"],
+                          cwd=path, input=body.encode("utf-8"), capture_output=True, check=True)
+    _git(path, "update-ref", "refs/heads/main", made.stdout.decode("ascii").strip())
+
+
+def _marker_command(marker):
+    """A shell command that leaves ``marker`` behind and passes its input
+    through: a filter that does nothing but say it ran."""
+    return f'echo ran >> "{marker.as_posix()}"; cat'
 
 
 def _touch(path, when):
@@ -195,21 +216,25 @@ def test_more_days_reach_further_back(root):
     assert "from Tuesday 17 November 2026 00:00" in two_days.reply_text
 
 
-@pytest.mark.parametrize("jours, first_day", [
-    (0, "Wednesday 18 November 2026"),
-    (-4, "Wednesday 18 November 2026"),
-    ("deux", "Wednesday 18 November 2026"),
-    (None, "Wednesday 18 November 2026"),
-    (99, "Tuesday 20 October 2026"),
-    ("3", "Monday 16 November 2026"),
+def _first_day(jours):
+    return spell_day(NOW.date() - timedelta(days=jours - 1))
+
+
+@pytest.mark.parametrize("jours, days_read", [
+    (0, 1),
+    (-4, 1),
+    ("deux", 1),
+    (None, 1),
+    (activity.MAX_JOURS + 69, activity.MAX_JOURS),
+    ("3", 3),
 ])
-def test_the_number_of_days_is_held_to_its_range(root, jours, first_day):
+def test_the_number_of_days_is_held_to_its_range(root, jours, days_read):
     _repo(root, "quillon", (TODAY_MORNING, "Add the contact page"))
 
     result = _read(root, jours=jours)
 
     assert result.success
-    assert f"from {first_day} 00:00" in result.reply_text
+    assert f"from {_first_day(days_read)} 00:00" in result.reply_text
 
 
 def test_only_the_first_line_of_a_message_leaves_and_never_its_author(root):
@@ -345,6 +370,33 @@ def test_old_uncommitted_files_beside_new_ones_are_counted_on_one_line(root):
     assert "- not committed: 2 more files, last changed before this period" in section
 
 
+def test_a_deleted_file_alone_does_not_make_a_project_one_that_changed(root):
+    path = _repo(root, "baladeur", (LAST_MONTH, "First draft"))
+    (path / "journal.txt").unlink()
+
+    result = _read(root)
+
+    assert "baladeur" not in _fenced(result).splitlines()
+    assert "baladeur (last commit 2026-10-23, 1 file not committed)" in _quiet_line(result)
+
+
+def test_deleted_files_past_the_cap_are_not_counted_as_changed_in_the_period(root, monkeypatch):
+    monkeypatch.setattr(activity, "MAX_FILES", 1)
+    path = _repo(root, "baladeur", (LAST_MONTH, "First draft"))
+    for name in ("a.md", "b.md", "c.md"):
+        _commit(path, f"Add {name}", LAST_MONTH, file=name)
+    (path / "notes.md").write_text("idea\n", encoding="utf-8")
+    _touch(path / "notes.md", TODAY_MORNING)
+    for name in ("a.md", "b.md", "c.md"):
+        (path / name).unlink()
+
+    section = _section(_read(root), "baladeur")
+
+    assert "- not committed, new 2026-11-18 10:15: notes.md" in section
+    assert "- not committed: 3 more files deleted" in section
+    assert "changed in this period" not in section
+
+
 def test_a_deleted_file_is_listed_without_a_time(root):
     path = _repo(root, "baladeur", (LAST_MONTH, "First draft"))
     _commit(path, "Add the price list", TODAY_MORNING, file="prix.md")
@@ -401,6 +453,101 @@ def test_a_program_the_repository_names_for_fsmonitor_does_not_run(root, tmp_pat
 
     assert "Add the contact page" in result.reply_text
     assert not marker.exists()
+
+
+def _signed_commit_checked_by(path, marker):
+    """A commit carrying a signature, in a repository whose own config
+    shows signatures and names the program that checks them."""
+    checker = path.parent.parent / "verifie.sh"
+    checker.write_text(f'#!/bin/sh\necho ran >> "{marker.as_posix()}"\nexit 1\n',
+                       encoding="utf-8", newline="\n")
+    checker.chmod(0o755)
+    _git(path, "config", "log.showSignature", "true")
+    _git(path, "config", "gpg.program", checker.as_posix())
+    signature = ("gpgsig -----BEGIN PGP SIGNATURE-----\n \n iQEzBAABCAAdFiEEinvented\n"
+                 " -----END PGP SIGNATURE-----\n")
+    _crafted_commit(path, "Sign the release notes", int(TODAY_EVENING.timestamp()),
+                    headers=signature)
+
+
+def test_a_signed_commit_is_read_and_its_checker_never_runs(root, tmp_path):
+    path = _repo(root, "quillon", (TODAY_MORNING, "Add the contact page"))
+    marker = tmp_path / "it-ran"
+    _signed_commit_checked_by(path, marker)
+
+    _git(path, "log", "-1", "--format=%s")
+    if not marker.exists():
+        pytest.skip("this git does not run a signature checker here")
+    marker.unlink()
+
+    section = _section(_read(root), "quillon")
+
+    assert "- commit 2026-11-18 17:40: Sign the release notes" in section
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize("how", ["its own config", "a name with = and dots", "an included file"])
+def test_a_filter_the_repository_defines_for_itself_does_not_run(root, tmp_path, how):
+    path = _repo(root, "quillon", (LAST_MONTH, "Set up the archive page"))
+    marker = tmp_path / "it-ran"
+    if how == "its own config":
+        _git(path, "config", "filter.propre.clean", _marker_command(marker))
+        (path / ".gitattributes").write_text("journal.txt filter=propre\n", encoding="utf-8")
+    elif how == "a name with = and dots":
+        _git(path, "config", "filter.a=b.c.clean", _marker_command(marker))
+        (path / ".git" / "info").mkdir(exist_ok=True)
+        (path / ".git" / "info" / "attributes").write_text(
+            "journal.txt filter=a=b.c\n", encoding="utf-8")
+    else:
+        (path / ".git" / "extra.cfg").write_text(
+            f'[filter "inclus"]\n\tclean = {_marker_command(marker)}\n', encoding="utf-8")
+        _git(path, "config", "include.path", "extra.cfg")
+        (path / ".gitattributes").write_text("journal.txt filter=inclus\n", encoding="utf-8")
+    _touch(path / "journal.txt", TODAY_MORNING)
+
+    _git(path, "status", "--porcelain")
+    if not marker.exists():
+        pytest.skip("this git ran no filter for a file whose times moved")
+    marker.unlink()
+    _touch(path / "journal.txt", TODAY_EVENING)
+
+    result = _read(root)
+
+    assert result.success
+    assert not marker.exists()
+
+
+def test_a_reading_that_runs_too_long_is_stopped_with_what_git_started(root, monkeypatch):
+    """A filter of the user's own runs under git; stopping git alone
+    would leave it holding the reading open until it ends."""
+    monkeypatch.setattr(activity, "_GIT_TIMEOUT_SEC", 2.0)
+    # Long enough that waiting on a filter left running would show.
+    monkeypatch.setattr(activity, "_KILL_WAIT_SEC", 20.0)
+    path = _repo(root, "quillon", (LAST_MONTH, "Set up the archive page"))
+    _git(path, "config", "--global", "filter.lent.clean", "sleep 60; cat")
+    (path / ".gitattributes").write_text("journal.txt filter=lent\n", encoding="utf-8")
+    _touch(path / "journal.txt", TODAY_MORNING)
+    _repo(root, "orchidee", (TODAY_MORNING, "Release the autumn catalogue"))
+
+    began = time.monotonic()
+    result = _read(root)
+    took = time.monotonic() - began
+
+    assert took < activity._GIT_TIMEOUT_SEC + 8
+    assert "Release the autumn catalogue" in result.reply_text
+    assert "Not read: quillon (the reading took too long)" in _fenced(result)
+
+
+def test_git_settings_inherited_from_the_daemon_point_no_reading_elsewhere(root, monkeypatch):
+    elsewhere = _repo(root.parent, "ailleurs", (TODAY_MORNING, "Work that is no project's"))
+    _repo(root, "quillon", (TODAY_EVENING, "Add the contact page"))
+    monkeypatch.setenv("GIT_DIR", str(elsewhere / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(elsewhere))
+
+    result = _read(root)
+
+    assert "Add the contact page" in result.reply_text
+    assert "Work that is no project's" not in result.reply_text
 
 
 # ── Which folders are read ─────────────────────────────────────────────
@@ -479,15 +626,58 @@ def test_a_project_holding_yubas_store_is_not_read(root):
 def test_a_reading_past_its_deadline_names_the_projects_it_did_not_reach(root, monkeypatch):
     _repo(root, "baladeur", (TODAY_MORNING, "Print the flyers"))
     _repo(root, "quillon", (TODAY_MORNING, "Add the contact page"))
-    # One reading of the clock to set the deadline, then one before each
-    # project: baladeur starts in time, quillon after the deadline.
-    clock = iter([0.0, 0.0] + [999.0] * 50)
-    monkeypatch.setattr(activity, "_monotonic", lambda: next(clock))
+    # The clock stands still until the first project has been read, then
+    # jumps past the deadline: baladeur is read, quillon is not reached.
+    clock = [0.0]
+    monkeypatch.setattr(activity, "_monotonic", lambda: clock[0])
+    read_one = activity._read_project
+
+    def then_late(*args, **kwargs):
+        try:
+            return read_one(*args, **kwargs)
+        finally:
+            clock[0] = activity._READ_WALL_SEC + 1
+
+    monkeypatch.setattr(activity, "_read_project", then_late)
 
     result = _read(root)
 
     assert "Print the flyers" in result.reply_text
     assert "Not read: quillon (the reading took too long)" in _fenced(result)
+
+
+def test_a_commit_dated_past_any_calendar_is_left_out_and_the_rest_read(root):
+    path = _repo(root, "quillon", (TODAY_MORNING, "Add the contact page"))
+    _crafted_commit(path, "From the far future", "99999999999999999")
+    _repo(root, "orchidee", (TODAY_MORNING, "Release the autumn catalogue"))
+
+    result = _read(root)
+
+    assert result.success
+    assert "Add the contact page" in result.reply_text
+    assert "Release the autumn catalogue" in result.reply_text
+    assert "From the far future" not in result.reply_text
+
+
+def test_a_folder_that_cannot_be_opened_is_named_and_its_path_never_leaves(root, monkeypatch):
+    _repo(root, "quillon", (TODAY_MORNING, "Add the contact page"))
+    _repo(root, "orchidee", (TODAY_MORNING, "Release the autumn catalogue"))
+    logged = []
+    monkeypatch.setattr(activity, "debug_log", lambda message, *a: logged.append(message))
+
+    def refused(cfg, project):
+        if project.name == "quillon":
+            raise PermissionError(13, "Permission denied", str(project / ".git"))
+        return False
+
+    monkeypatch.setattr(activity.dl, "holds_yubas_store", refused)
+
+    result = _read(root)
+
+    assert "Release the autumn catalogue" in result.reply_text
+    assert "Not read: quillon (git could not read it)" in _fenced(result)
+    for text in [result.reply_text] + logged:
+        assert str(root) not in text and root.as_posix() not in text
 
 
 # ── One project ────────────────────────────────────────────────────────
@@ -675,6 +865,61 @@ def test_the_files_written_out_are_capped_and_the_rest_counted(root):
     assert "- not committed: 2 more files changed in this period" in section
 
 
+def test_when_the_changes_do_not_fit_every_project_is_still_named(root, monkeypatch):
+    monkeypatch.setattr(activity, "MAX_CHARS", 700)
+    for minutes, name in ((0, "baladeur"), (60, "orchidee"), (120, "quillon")):
+        _repo(root, name, *[
+            (TODAY_MORNING + timedelta(minutes=minutes + i), f"{name} step {i} " + "of the work " * 4)
+            for i in range(8)
+        ])
+    _repo(root, "mistral", (LAST_MONTH, "Old work"))
+    (root / "carnets").mkdir()
+    (root / "fendu" / ".git").mkdir(parents=True)
+    (root / "fendu" / ".git" / "HEAD").write_text("not a reference\n", encoding="utf-8")
+
+    result = _read(root)
+    lines = _fenced(result).splitlines()
+
+    assert len("\n".join(lines)) <= activity.MAX_CHARS
+    assert {"baladeur", "orchidee", "quillon"} <= set(lines)
+    assert any(line.startswith("No change in this period: mistral") for line in lines)
+    assert "Not a git repository, not read: carnets" in lines
+    assert "Not read: fendu (git could not read it)" in lines
+    assert any("not shown: the listing was too long" in line for line in lines)
+    assert "quillon step 7" in _section(result, "quillon")
+
+
+def test_a_title_or_a_file_name_stays_on_its_line(root):
+    path = _repo(root, "quillon", (TODAY_MORNING, "Add\tthe\x1b[31m contact page"))
+    odd = "notes\u2028deux.md"
+    try:
+        (path / odd).write_text("idea\n", encoding="utf-8")
+    except OSError:
+        pytest.skip("this file system takes no line separator in a name")
+    _touch(path / odd, TODAY_EVENING)
+
+    section = _section(_read(root), "quillon")
+
+    assert "- commit 2026-11-18 10:15: Add the [31m contact page" in section
+    assert "- not committed, new 2026-11-18 17:40: notes deux.md" in section
+
+
+def test_no_debug_line_and_no_console_line_holds_a_title_a_file_or_the_folder(root, monkeypatch):
+    path = _repo(root, "quillon", (TODAY_MORNING, "Add the contact page"))
+    (path / "brouillon.md").write_text("draft\n", encoding="utf-8")
+    _touch(path / "brouillon.md", TODAY_EVENING)
+    logged = []
+    monkeypatch.setattr(activity, "debug_log", lambda message, *a: logged.append(message))
+    context = _context(root)
+
+    ProjectActivityTool().run({}, context)
+
+    printed = [str(call.args[0]) for call in context.user_print.call_args_list]
+    for line in logged + printed:
+        for secret in ("Add the contact page", "brouillon.md", str(root), root.as_posix()):
+            assert secret not in line
+
+
 def test_the_most_recently_active_project_comes_first(root):
     _repo(root, "baladeur", (TODAY_MORNING, "Print the flyers"))
     _repo(root, "quillon", (TODAY_EVENING, "Add the contact page"))
@@ -695,6 +940,45 @@ def test_the_result_holds_no_blank_line(root):
 # ── Where it sits among the tools ──────────────────────────────────────
 
 
+def test_it_is_entered_right_before_claude_code():
+    """The router reads the builtins in the registry's order, and this
+    entry's place was measured: after `claudeCode` it drew requests for
+    Claude Code away (the spec, What the evals hold)."""
+    from src.jarvis.tools.registry import BUILTIN_TOOLS, offered_builtin_tools
+
+    for catalogue in (BUILTIN_TOOLS, offered_builtin_tools(_routine_cfg(Path("projets")))):
+        names = list(catalogue)
+        assert names[names.index("projectActivity") + 1] == "claudeCode"
+
+
+def test_a_fact_from_a_window_where_the_projects_were_read_takes_the_weaker_word():
+    """A commit title is written by whoever made the commit: what rests on
+    it is vouched for by nobody."""
+    from src.jarvis.memory.provenance import SOURCE_TOOL, SOURCE_WEB, window_source
+
+    assert window_source(["getWeather", "projectActivity"]) == SOURCE_WEB
+    assert window_source(["getWeather", "setReminder"]) == SOURCE_TOOL
+
+
+def test_its_result_reaches_the_reply_model_whole_and_never_shows_on_the_console(root, capsys):
+    """A summary drops the commits he did not name, and its preview line
+    would print their titles on the console."""
+    from src.jarvis.reply.engine import _maybe_digest_tool_result
+
+    _repo(root, "quillon", (TODAY_MORNING, "Add the contact page"))
+    raw = _read(root).reply_text
+    capsys.readouterr()
+    cfg = SimpleNamespace(tool_result_digest_enabled=True,
+                          ollama_chat_model="gemma4:e2b", llm_chat_model="gemma4:e2b")
+    with patch("src.jarvis.reply.enrichment.call_llm_direct", return_value="contact page") as llm:
+        out = _maybe_digest_tool_result(cfg=cfg, query="q", tool_name="projectActivity",
+                                        raw_tool_result=raw * 3)
+        llm.assert_not_called()
+
+    assert out == raw * 3
+    assert "Add the contact page" not in capsys.readouterr().out
+
+
 def test_it_only_reads_and_none_of_the_axes_keeping_a_tool_from_a_routine_apply():
     from src.jarvis.routines.scope import JAMAIS_EN_ROUTINE
     from src.jarvis.tools.policy import RISK_READ
@@ -707,6 +991,43 @@ def test_it_only_reads_and_none_of_the_axes_keeping_a_tool_from_a_routine_apply(
     assert not tool.reads_his_life
     assert not tool.needs_a_human
     assert tool.name not in JAMAIS_EN_ROUTINE
+
+
+def _routine_cfg(root):
+    return SimpleNamespace(
+        mcps={}, voice_debug=False,
+        claude_code_projects_dir=str(root) if root is not None else "",
+        db_path=str(Path(root or ".").parent / "donnees" / "jarvis.db"),
+    )
+
+
+@pytest.fixture
+def no_policy_no_mcp():
+    from src.jarvis.tools import registry
+    from src.jarvis.tools.policy import ToolPolicy
+
+    with patch.object(registry, "load_tool_policy", return_value=ToolPolicy.empty()), \
+            patch.object(registry, "get_cached_mcp_tools", return_value={}):
+        yield
+
+
+def test_with_no_projects_folder_a_routine_is_never_given_it(root, no_policy_no_mcp):
+    from src.jarvis.routines.eligibility import POURQUOI_ETEINT, candidate_tools, refuse_reason
+
+    assert "projectActivity" not in candidate_tools(_routine_cfg(None))
+    assert refuse_reason(_routine_cfg(None), "projectActivity") == POURQUOI_ETEINT
+    assert "projectActivity" in candidate_tools(_routine_cfg(root))
+    assert refuse_reason(_routine_cfg(root), "projectActivity") is None
+
+
+def test_an_envelope_naming_it_once_the_folder_is_emptied_reports_it_missing(root, no_policy_no_mcp):
+    from src.jarvis.routines.runner import missing_from_catalogue
+    from src.jarvis.routines.scope import RoutineScope
+
+    scope = RoutineScope(nom="debriefing", outils=["projectActivity", "webSearch"])
+
+    assert missing_from_catalogue(_routine_cfg(None), scope) == ["projectActivity"]
+    assert missing_from_catalogue(_routine_cfg(root), scope) == []
 
 
 def test_a_routine_whose_envelope_names_it_reads_the_projects(root):
