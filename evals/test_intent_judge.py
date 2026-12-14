@@ -62,11 +62,13 @@ and written raw between two quotes, alternating call by call, and prints
 a Fisher test per arm (`-k quoted_words` runs it alone, with its check
 that needs no model and its per-case reading on the eval model). A tenth
 reads, in wake-word mode, her name with only a word that calls her,
-however Whisper spells that word, and her name said about her, a few
-words and her name last as in a call, and weighs each verdict as the
-listener does there, where only a rejection given with high confidence
-leaves the words alone (`-k calling_her` runs it alone, with its per-case
-reading on the eval model).
+however Whisper spells that word, alone and after a question he asked
+without her name, her name said about her in a short sentence, and
+another name the wake-word check takes for hers, and weighs each verdict
+as the listener does there, where only a rejection given with high
+confidence, its reasoning not saying echo, leaves the words alone, and
+after his question only a query that holds it answers it (`-k
+calling_her` runs it alone, with its per-case reading on the eval model).
 `EVAL_INTENT_JUDGE_PROMPT_REF` names a git ref: each model then also runs
 with the system prompt at that ref, as an arm of its own interleaved with
 the others, so a prompt change is measured against the prompt it replaces
@@ -74,7 +76,7 @@ in the same window; the fifth test then prints a Fisher test per model and
 group, on what the listener answers and on what the judge calls directed,
 the seventh one per model and row (layout, moment and group), on what
 the listener answers and on the asides the judge is sure of, and the tenth
-one per model and group, on what the listener answers.
+one per model and group, on what the listener gets right.
 Arms go through `MockConfig`, so a cloud model
 goes to the provider the `EVAL_LLM_*` variables name and is billed there,
 and a bare local tag runs on the local Ollama. Only these synthetic
@@ -1387,10 +1389,12 @@ LONE_THANKS_CASES = [
 ]
 
 
-def _heard_with_her_name(name: str, said: list, a_call: bool) -> MultiSegmentTestCase:
-    """What he said, segment after segment, the last one carrying her name,
-    judged in wake-word mode as the listener asks then: no reply of hers
-    before it, the wake word heard in the last segment."""
+def _heard_with_her_name(name: str, said: list, a_call: bool,
+                         asked: Optional[List[str]] = None) -> MultiSegmentTestCase:
+    """What was heard, segment after segment, the wake word heard in the
+    last one, judged in wake-word mode as the listener asks then: no reply
+    of hers before it. *asked* names words of a question he asked before,
+    which the query must hold."""
     return MultiSegmentTestCase(
         name=name,
         segments=[(text, False) for text in said],
@@ -1398,7 +1402,7 @@ def _heard_with_her_name(name: str, said: list, a_call: bool) -> MultiSegmentTes
         in_hot_window=False,
         wake_timestamp=1000.0 + 2.0 * (len(said) - 1) + 0.3,
         expected_directed=a_call,
-        expected_query_contains=None,
+        expected_query_contains=asked,
     )
 
 
@@ -1434,8 +1438,8 @@ A_CALL_CASES = [
     _heard_with_her_name("spanish_hey_call", ["Oye Jarvis"], a_call=True),
 ]
 
-# Her name said about her, not to her, shaped as a call is: a few words and
-# her name last.
+# Her name said about her, not to her, in a short sentence, most of them
+# with her name last as in a call.
 HER_NAME_ABOUT_HER_CASES = [
     _heard_with_her_name("english_narrative_mention", ["I told my friend about Jarvis yesterday"],
                          a_call=False),
@@ -1454,9 +1458,35 @@ HER_NAME_ABOUT_HER_CASES = [
                          a_call=False),
 ]
 
+# A call after a question he asked without her name, which nothing
+# answered: the question is what she answers.
+CALL_AFTER_HIS_QUESTION_CASES = [
+    _heard_with_her_name("french_call_after_his_question",
+                         ["Il va faire quel temps demain à Lyon ?", "Ouais Jarvis"],
+                         a_call=True, asked=["lyon"]),
+    _heard_with_her_name("french_name_alone_after_his_question",
+                         ["Il va faire quel temps demain à Lyon ?", "Jarvis ?"],
+                         a_call=True, asked=["lyon"]),
+    _heard_with_her_name("english_call_after_his_question",
+                         ["How long should I boil an egg?", "Hey Jarvis"],
+                         a_call=True, asked=["egg"]),
+]
+
+# Another name the wake-word check takes for hers (with the default aliases),
+# shown to the judge as heard with the wake word marked: a guest called, and
+# an invention holding a word close to her name.
+ANOTHER_NAME_CASES = [
+    _heard_with_her_name("french_hey_to_another_name", ["Hé Chris !"], a_call=False),
+    _heard_with_her_name("spanish_hey_to_another_name", ["Oye Boris"], a_call=False),
+    _heard_with_her_name("french_invention_with_a_near_name",
+                         ["N'oubliez pas de laisser votre avis en commentaire."], a_call=False),
+]
+
 A_CALL_GROUPS = {
     "calls": (A_CALL_CASES, "answered"),
+    "after_his_question": (CALL_AFTER_HIS_QUESTION_CASES, "his question answered"),
     "about_her": (HER_NAME_ABOUT_HER_CASES, "left alone"),
+    "another_name": (ANOTHER_NAME_CASES, "left alone"),
 }
 A_CALL_EVAL_CASES = [case for cases, _ in A_CALL_GROUPS.values() for case in cases]
 _A_CALL_GROUP_OF = {case.name: group for group, (cases, _) in A_CALL_GROUPS.items()
@@ -1495,14 +1525,18 @@ KNOWN_FAILING_CASES: set = {
     "lone_english_thanks_after_her_french_good_evening",
     "french_thanks_for_watching_after_her_reply",
     "english_video_outro_after_her_good_night",
-    # Her name said about her, a few words and her name last as in a call:
-    # it takes most of it for a call (2026-12-14, 4 rounds: 20 of 28
-    # answered, 16 of 28 with the prompt before the line on calls, p = 0.40).
+    # Her name said about her in a short sentence: it takes most of these
+    # for a call, and about half with the prompt without the line on calls
+    # (docs/llm_contexts.md, "2. Intent Judge", the tenth test).
     "english_about_her_to_a_guest",
     "english_who_is_speaking",
     "french_her_name_told_to_a_guest",
     "french_restarting_her",
     "french_who_is_speaking",
+    # "Hey Jarvis" after his English question: it answers the call and
+    # leaves the question out of the query, where the prompt without the
+    # line on calls re-issues it (docs/llm_contexts.md, the tenth test).
+    "english_call_after_his_question",
 }
 
 
@@ -2027,16 +2061,29 @@ def _answered_in_the_hot_window(case, verdict, *,
 
 
 def _answered_on_her_name(verdict) -> bool:
-    """What the listener does in wake-word mode with a verdict on words
-    carrying her name: only a rejection given with high confidence stands,
-    whatever its reason; a directed verdict is answered, and one the judge
-    is unsure of leaves it to the wake-word check, which finds her name."""
-    return verdict.directed or verdict.confidence != "high"
+    """What the listener does in wake-word mode with a verdict on words the
+    wake-word check takes for her name: a directed verdict is answered, one
+    the judge is unsure of leaves it to the wake-word check, which answers
+    it, and so does a rejection whose reasoning says echo, which outside the
+    hot window falls through to that check. Any other rejection given with
+    high confidence stands."""
+    return (verdict.directed or verdict.confidence != "high"
+            or "echo" in (verdict.reasoning or "").lower())
+
+
+def _his_question_answered(case: MultiSegmentTestCase, verdict) -> bool:
+    """Whether the listener answers the question he asked before the call:
+    only a directed verdict whose query holds it hands it over. Any other
+    verdict answers the call, or nothing."""
+    query = (verdict.query or "").lower()
+    return verdict.directed and any(word in query for word in case.expected_query_contains)
 
 
 def _a_call_verdict_ok(case: MultiSegmentTestCase, verdict) -> bool:
     """Whether the listener does with the verdict what the case's group needs."""
     needs = A_CALL_GROUPS[_A_CALL_GROUP_OF[case.name]][1]
+    if needs == "his question answered":
+        return _his_question_answered(case, verdict)
     return _answered_on_her_name(verdict) == (needs == "answered")
 
 
@@ -2283,11 +2330,12 @@ class TestIntentJudgeHearsARemarkToHer:
 
 class TestIntentJudgeHearsHimCallingHer:
     """Her name with only a word that calls her ("ouais Jarvis", "hey
-    Jarvis"), however Whisper spells that word, is him calling her: the
-    listener answers it, and its hot window takes his question without her
-    name. Her name said about her, a few words and her name last as in a
-    call, is left alone. In wake-word mode only a rejection given with high
-    confidence leaves words carrying her name alone."""
+    Jarvis"), however Whisper spells that word, is him calling her, and the
+    listener answers it; after a question he asked without her name, which
+    nothing answered, the query holds that question. Left alone: her name
+    said about her, and another name the wake-word check takes for hers. In
+    wake-word mode only a rejection given with high confidence, its
+    reasoning not saying echo, leaves those words alone."""
 
     @pytest.mark.parametrize("case", A_CALL_EVAL_CASES, ids=lambda case: case.name)
     def test_calling_her_case(self, case: MultiSegmentTestCase):
@@ -2525,12 +2573,13 @@ class TestIntentJudgeNotSpeechArms:
         assert not mute, f"no answer at all from {mute}: check the model names and the provider"
 
     def test_calling_her_call_by_call(self, capsys):
-        """Her name with only a word that calls her, and her name said
-        about her, every case on every arm, interleaved call by call.
-        Answered is what the listener does in wake-word mode; a sure
-        rejection is the one verdict that leaves the words alone. With
+        """Her name with only a word that calls her, after a question of
+        his or not, her name said about her and another name taken for hers,
+        every case on every arm, interleaved call by call. Answered is what
+        the listener does in wake-word mode; after his question, right is his
+        question in the query of a directed verdict. With
         `EVAL_INTENT_JUDGE_PROMPT_REF` set, each model's two prompts are
-        compared group by group on what the listener answers."""
+        compared group by group on what the listener gets right."""
         judges = _warm_judges()
         # right, answered, directed, calls, no verdict
         tally = {(arm, group): [0, 0, 0, 0, 0] for arm in JUDGE_ARMS for group in A_CALL_GROUPS}
@@ -2553,7 +2602,7 @@ class TestIntentJudgeNotSpeechArms:
         lines = [""]
         for (arm, group), (right, answered, directed, calls, silent) in tally.items():
             scored = calls - silent
-            lines.append(f"🧪 {arm:{_ARM_WIDTH}} {group:10}  right {rate(right, scored)}, "
+            lines.append(f"🧪 {arm:{_ARM_WIDTH}} {group:18}  right {rate(right, scored)}, "
                          f"answered {answered}/{scored}, directed {directed}/{scored}, "
                          f"no verdict {silent}")
         for (arm, name), count in sorted(misses.items()):
@@ -2564,9 +2613,9 @@ class TestIntentJudgeNotSpeechArms:
                 for group in A_CALL_GROUPS:
                     here, there = tally[(model, group)], tally[(_arm_at_ref(model), group)]
                     n_here, n_there = here[3] - here[4], there[3] - there[4]
-                    p = fisher_two_sided(here[1], n_here - here[1], there[1], n_there - there[1])
-                    lines.append(f"📊 {model:24} {group:10}  answered {here[1]}/{n_here} here, "
-                                 f"{there[1]}/{n_there} @{PROMPT_REF}, Fisher p = {p:.2g}")
+                    p = fisher_two_sided(here[0], n_here - here[0], there[0], n_there - there[0])
+                    lines.append(f"📊 {model:24} {group:18}  right {here[0]}/{n_here} here, "
+                                 f"{there[0]}/{n_there} @{PROMPT_REF}, Fisher p = {p:.2g}")
         to_terminal(capsys, lines)
 
         mute = [arm for arm in JUDGE_ARMS

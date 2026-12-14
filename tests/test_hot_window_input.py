@@ -5419,9 +5419,9 @@ class TestHerNameAloneThenSilence:
 class TestHerNameWithAWordThatCallsHer:
     """He calls her with her name and a word beside it, "ouais Jarvis",
     however Whisper spells that word, and nothing more. The judge says
-    directed and extracts nothing: she answers what he said, and the hot
-    window that follows her reply takes his question without her name. It
-    is not her name alone, which she waits on silently."""
+    directed and extracts nothing: what he said is handed over as heard,
+    and what he says before his silence runs out completes it. It is not
+    her name alone, which she waits on without answering."""
 
     @pytest.mark.parametrize("heard", ["Ouais Jarvis", "Wai Jarvis", "Hey Jarvis"],
                              ids=["yeah", "misheard", "hey"])
