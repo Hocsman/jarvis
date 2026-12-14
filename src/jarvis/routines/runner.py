@@ -224,7 +224,7 @@ class RoutineRunner:
             nom, rid, phrase, started_at, began, payload,
             erreur=erreur, texte=texte,
             outcome=OUTCOME_OK if texte else OUTCOME_FAILED,
-            since=started_iso, absents=missing_from_catalogue(scope),
+            since=started_iso, absents=missing_from_catalogue(self._cfg, scope),
             desaccord=desaccord,
         )
 
@@ -385,22 +385,24 @@ def quand_fichier_pour(payload: dict) -> str:
         return ""
 
 
-def missing_from_catalogue(scope) -> List[str]:
-    """Names the envelope holds that no longer exist anywhere.
+def missing_from_catalogue(cfg, scope) -> List[str]:
+    """Names the envelope holds that the turn will not be given.
 
-    An MCP server that left the config takes its tools with it. The
-    engine drops those names from the turn without a word — correctly,
-    there is nothing to call — but the routine then quietly does less
-    than the block says it does, for months.
+    An MCP server that left the config takes its tools with it, and a
+    built-in tool its settings switch off is not offered. The engine
+    drops those names from the turn without a word — correctly, there is
+    nothing to call — but the routine then quietly does less than the
+    block says it does, for months.
     """
     try:
-        from ..tools.registry import BUILTIN_TOOLS, get_cached_mcp_tools
+        from ..tools.registry import get_cached_mcp_tools, offered_builtin_tools
 
         try:
             mcp = get_cached_mcp_tools() or {}
         except Exception:
             mcp = {}
-        return [n for n in scope.outils if n not in BUILTIN_TOOLS and n not in mcp]
+        offered = offered_builtin_tools(cfg)
+        return [n for n in scope.outils if n not in offered and n not in mcp]
     except Exception as e:
         debug_log(f"routine catalogue check skipped: {e}", "tools")
         return []

@@ -104,11 +104,13 @@ reach lives in `yuba/routines.md`, one block per routine.
 
 ### 🛠️ Projets
 
-The folder whose sub-folders can be handed to Claude Code, the executable,
-and how long a job may run (`src/jarvis/projets/projets.spec.md`). The
-folder is empty by default, which keeps the feature off: it sends the
-user's code to Anthropic, so it belongs where he can see it and switch it
-off, not only in `config.json`.
+The folder whose sub-folders can be handed to Claude Code and whose git
+history `projectActivity` reads, the executable, and how long a job may
+run (`src/jarvis/projets/projets.spec.md`). The folder is empty by
+default, which keeps both off: Claude Code sends the user's code to
+Anthropic, and the history's commit titles and file names go to the chat
+model's provider when it is remote, so it belongs where he can see it and
+switch it off, not only in `config.json`.
 
 ### Piper TTS
 

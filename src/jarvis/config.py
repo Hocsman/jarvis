@@ -327,7 +327,8 @@ class Settings:
     routine_late_grace_sec: float
     routine_max_steriles: int
 
-    # Projets — handing a project folder to Claude Code
+    # Projets — handing a project folder to Claude Code, and reading
+    # its projects' git history (projectActivity)
     claude_code_projects_dir: str
     claude_code_command: str
     claude_code_timeout_sec: float
@@ -1007,8 +1008,9 @@ def get_default_config() -> Dict[str, Any]:
         # does not, since that is the routine working.
         "routine_max_steriles": 5,
 
-        # Projets. Empty folder = off: the feature sends the user's code
-        # to Anthropic, so nothing reaches it until a folder is named.
+        # Projets. Empty folder = off: Claude Code sends the user's code
+        # to Anthropic and projectActivity his commit titles to the chat
+        # model, so nothing reaches either until a folder is named.
         "claude_code_projects_dir": "",
         "claude_code_command": "claude",
         "claude_code_timeout_sec": 1800.0,

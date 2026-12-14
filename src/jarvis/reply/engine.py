@@ -986,6 +986,10 @@ _DIGEST_SKIP_TOOLS = frozenset({
     # drops the events he did not name, and the digest's console preview
     # would print his events' titles.
     "readAgenda",
+    # Written by code and bounded, one line per commit or file, the same
+    # way: a summary drops the work he did not name, and the preview would
+    # print his commit titles.
+    "projectActivity",
 })
 
 

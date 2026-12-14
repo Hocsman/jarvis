@@ -84,18 +84,6 @@ def status_text() -> str:
     return "Claude Code has not been given any task since Yuba started."
 
 
-def _holds_yubas_store(cfg, project: Path) -> bool:
-    """Whether the project contains Yuba's own files, or lies inside them."""
-    try:
-        from ...memory.core import MemoryCore
-
-        core = MemoryCore.for_config(cfg).directory.resolve()
-        project = project.resolve()
-    except Exception:
-        return False
-    return core == project or project in core.parents or core in project.parents
-
-
 def vet_call(args: Optional[Dict[str, Any]], cfg) -> Tuple[Optional[str], Optional[Path]]:
     """Decide whether a call carrying a task may start, and where.
 
@@ -122,7 +110,7 @@ def vet_call(args: Optional[Dict[str, Any]], cfg) -> Tuple[Optional[str], Option
         return (f"{named}. {status_text()} If the user asked for work on a "
                 f"project, ask which one; the projects are: "
                 f"{', '.join(found.candidates) or 'none'}"), None
-    if _holds_yubas_store(cfg, found.path):
+    if dl.holds_yubas_store(cfg, found.path):
         return (f"the project {found.path.name} holds or lies inside Yuba's own "
                 f"files (profile, rules, tool permissions), which no tool may "
                 f"edit"), None

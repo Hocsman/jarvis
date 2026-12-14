@@ -10,13 +10,13 @@ See `read_agenda.spec.md`.
 from __future__ import annotations
 
 import re
-import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, tzinfo
 from typing import Any, Dict, List, Optional, Tuple
 
 from ....debug import debug_log
 from ....utils import fence
+from ....utils.invisible import without_invisible
 from ....utils.time_context import machine_zone, spell_day
 from ...base import Tool, ToolContext
 from ...types import ToolExecutionResult
@@ -65,28 +65,6 @@ _ADDRESS_RE = re.compile(
 # Whitespace of every kind and the control characters: what could break a
 # line or hide in one.
 _BREAKS_RE = re.compile(r"[\s\x00-\x1f\x7f-\x9f]+")
-# Characters that show nothing of themselves: formatting (a reversed run,
-# a zero-width mark, the tag characters), private use and surrogates. In a
-# title they can carry words his calendar shows nobody and a model reads.
-_HIDDEN_CATEGORIES = frozenset({"Cf", "Co", "Cs"})
-# And those of other categories that show nothing either: the variation
-# selectors (what text hidden in an emoji is written with), the combining
-# grapheme joiner, the Khmer and Mongolian invisible marks, the Hangul
-# fillers and the blank braille pattern. Unicode's default-ignorable set,
-# beside the categories above, and one blank symbol.
-_HIDDEN_RANGES = (
-    (0x034F, 0x034F), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180F),
-    (0x2800, 0x2800), (0x3164, 0x3164), (0xFE00, 0xFE0F), (0xFFA0, 0xFFA0),
-    (0xE0000, 0xE0FFF),
-)
-
-
-def _shows_nothing(ch: str) -> bool:
-    code = ord(ch)
-    return (
-        unicodedata.category(ch) in _HIDDEN_CATEGORIES
-        or any(low <= code <= high for low, high in _HIDDEN_RANGES)
-    )
 
 _ONE_DAY = timedelta(days=1)
 # How far from the first and the last day of the calendar a day asked
@@ -191,7 +169,7 @@ def _shown(text: str) -> str:
     event of its own below its title, and a character that shows nothing
     would let it say what his calendar does not show him.
     """
-    text = "".join(ch for ch in text[:_FIELD_READ_CHARS] if not _shows_nothing(ch))
+    text = without_invisible(text[:_FIELD_READ_CHARS])
     text = _BREAKS_RE.sub(" ", _ADDRESS_RE.sub(" ", text)).strip()
     if len(text) > MAX_FIELD_CHARS:
         text = text[:MAX_FIELD_CHARS].rstrip() + "…"
