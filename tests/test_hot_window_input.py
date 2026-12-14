@@ -5415,6 +5415,43 @@ class TestHerNameAloneThenSilence:
         listener.state_manager.stop()
 
 
+@pytest.mark.unit
+class TestHerNameWithAWordThatCallsHer:
+    """He calls her with her name and a word beside it, "ouais Jarvis",
+    however Whisper spells that word, and nothing more. The judge says
+    directed and extracts nothing: she answers what he said, and the hot
+    window that follows her reply takes his question without her name. It
+    is not her name alone, which she waits on silently."""
+
+    @pytest.mark.parametrize("heard", ["Ouais Jarvis", "Wai Jarvis", "Hey Jarvis"],
+                             ids=["yeah", "misheard", "hey"])
+    @patch("builtins.print")
+    def test_a_sure_verdict_with_nothing_extracted_answers_what_he_said(self, mock_print, heard):
+        listener, _ = _create_listener()
+        _install_intent_judge(listener, _make_judgment(directed=True, query="", confidence="high"))
+
+        listener._process_transcript(heard, utterance_energy=0.01)
+        assert listener.state_manager.get_pending_query() == heard.lower()
+        _his_silence_runs_out(listener)
+
+        assert listener._turns.get_nowait().query == heard.lower()
+        listener.state_manager.stop()
+
+    @patch("builtins.print")
+    def test_what_he_says_next_completes_the_call(self, _print):
+        """His question, said before his silence runs out, is the call's."""
+        listener, _ = _create_listener()
+        _install_intent_judge(listener, _make_judgment(directed=True, query="", confidence="high"))
+
+        listener._process_transcript("Ouais Jarvis", utterance_energy=0.01)
+        listener._process_transcript(_HIS_QUESTION, utterance_energy=0.01)
+        _his_silence_runs_out(listener)
+
+        handed = listener._turns.get_nowait().query
+        assert handed.startswith("ouais jarvis") and _HIS_QUESTION in handed, handed
+        listener.state_manager.stop()
+
+
 # ---------------------------------------------------------------------------
 # Tests: Hot window boundary enforcement
 # ---------------------------------------------------------------------------

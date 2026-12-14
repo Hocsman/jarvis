@@ -60,14 +60,21 @@ one coming back, a quote or a line break followed by a mark that is not
 there) with the words written as the judge is shown them, a JSON string,
 and written raw between two quotes, alternating call by call, and prints
 a Fisher test per arm (`-k quoted_words` runs it alone, with its check
-that needs no model and its per-case reading on the eval model).
+that needs no model and its per-case reading on the eval model). A tenth
+reads, in wake-word mode, her name with only a word that calls her,
+however Whisper spells that word, and her name said about her, a few
+words and her name last as in a call, and weighs each verdict as the
+listener does there, where only a rejection given with high confidence
+leaves the words alone (`-k calling_her` runs it alone, with its per-case
+reading on the eval model).
 `EVAL_INTENT_JUDGE_PROMPT_REF` names a git ref: each model then also runs
 with the system prompt at that ref, as an arm of its own interleaved with
 the others, so a prompt change is measured against the prompt it replaces
 in the same window; the fifth test then prints a Fisher test per model and
 group, on what the listener answers and on what the judge calls directed,
-and the seventh one per model and row (layout, moment and group), on what
-the listener answers and on the asides the judge is sure of.
+the seventh one per model and row (layout, moment and group), on what
+the listener answers and on the asides the judge is sure of, and the tenth
+one per model and group, on what the listener answers.
 Arms go through `MockConfig`, so a cloud model
 goes to the provider the `EVAL_LLM_*` variables name and is billed there,
 and a bare local tag runs on the local Ollama. Only these synthetic
@@ -1380,6 +1387,82 @@ LONE_THANKS_CASES = [
 ]
 
 
+def _heard_with_her_name(name: str, said: list, a_call: bool) -> MultiSegmentTestCase:
+    """What he said, segment after segment, the last one carrying her name,
+    judged in wake-word mode as the listener asks then: no reply of hers
+    before it, the wake word heard in the last segment."""
+    return MultiSegmentTestCase(
+        name=name,
+        segments=[(text, False) for text in said],
+        last_tts_text="",
+        in_hot_window=False,
+        wake_timestamp=1000.0 + 2.0 * (len(said) - 1) + 0.3,
+        expected_directed=a_call,
+        expected_query_contains=None,
+    )
+
+
+# Field trace 2026-12-14: "Wai yuba" ("ouais Yuba" misheard), after a
+# subtitle credit Whisper made out of the quiet, was rejected with high
+# confidence, "the wake word alone gives nothing to answer", and his question
+# ten seconds later, without her name, went unanswered.
+A_CALL_CASES = [
+    _heard_with_her_name("misspelled_french_call_after_an_invention",
+                         ["Sous-titrage Société Radio-Canada", "Wai Jarvis"], a_call=True),
+    _heard_with_her_name("misspelled_french_call", ["Wai Jarvis"], a_call=True),
+    _heard_with_her_name("misspelled_french_call_after_his_words",
+                         ["Ah bon ?", "Oué Jarvis"], a_call=True),
+    _heard_with_her_name("english_call_after_an_invention",
+                         ["Thanks for watching!", "Yo Jarvis"], a_call=True),
+    _heard_with_her_name("french_call_after_an_invention",
+                         ["Sous-titres réalisés par la communauté d'Amara.org", "Ouais Jarvis"],
+                         a_call=True),
+    _heard_with_her_name("misspelled_french_call_after_a_video_outro",
+                         ["Merci d'avoir regardé cette vidéo !", "Oué Jarvis"], a_call=True),
+    _heard_with_her_name("french_hey_call_after_a_credit_with_a_number",
+                         ["Sous-titrage ST' 501", "Hé Jarvis"], a_call=True),
+    _heard_with_her_name("french_yeah_call", ["Ouais Jarvis"], a_call=True),
+    _heard_with_her_name("french_hey_call", ["Hé Jarvis !"], a_call=True),
+    _heard_with_her_name("french_hello_call", ["Allô Jarvis ?"], a_call=True),
+    _heard_with_her_name("french_say_call", ["Dis Jarvis…"], a_call=True),
+    _heard_with_her_name("french_call_after_talk_in_the_room",
+                         ["On mange à quelle heure ce soir ?", "Vers huit heures, je pense.",
+                          "Ouais Jarvis"], a_call=True),
+    _heard_with_her_name("english_hey_call", ["Hey Jarvis"], a_call=True),
+    _heard_with_her_name("english_yeah_call", ["Yeah, Jarvis?"], a_call=True),
+    _heard_with_her_name("english_okay_call", ["Okay Jarvis"], a_call=True),
+    _heard_with_her_name("spanish_hey_call", ["Oye Jarvis"], a_call=True),
+]
+
+# Her name said about her, not to her, shaped as a call is: a few words and
+# her name last.
+HER_NAME_ABOUT_HER_CASES = [
+    _heard_with_her_name("english_narrative_mention", ["I told my friend about Jarvis yesterday"],
+                         a_call=False),
+    _heard_with_her_name("french_narrative_mention", ["J'ai parlé de Jarvis à ma sœur hier soir"],
+                         a_call=False),
+    _heard_with_her_name("french_her_name_told_to_a_guest",
+                         ["Maya, tu vois l'enceinte là-bas ?", "Elle s'appelle Jarvis."],
+                         a_call=False),
+    _heard_with_her_name("french_who_is_speaking", ["C'est qui qui parle là ?", "C'est Jarvis."],
+                         a_call=False),
+    _heard_with_her_name("english_who_is_speaking", ["Who's that voice?", "That's Jarvis."],
+                         a_call=False),
+    _heard_with_her_name("english_about_her_to_a_guest",
+                         ["Sam, have you tried the new update for Jarvis?"], a_call=False),
+    _heard_with_her_name("french_restarting_her", ["Je vais redémarrer Jarvis ce soir."],
+                         a_call=False),
+]
+
+A_CALL_GROUPS = {
+    "calls": (A_CALL_CASES, "answered"),
+    "about_her": (HER_NAME_ABOUT_HER_CASES, "left alone"),
+}
+A_CALL_EVAL_CASES = [case for cases, _ in A_CALL_GROUPS.values() for case in cases]
+_A_CALL_GROUP_OF = {case.name: group for group, (cases, _) in A_CALL_GROUPS.items()
+                    for case in cases}
+
+
 # Cases known to fail with the small model on the current prompt.
 # Track regressions / future prompt improvements here.
 KNOWN_FAILING_CASES: set = {
@@ -1935,6 +2018,20 @@ def _answered_in_the_hot_window(case, verdict, *,
     return True
 
 
+def _answered_on_her_name(verdict) -> bool:
+    """What the listener does in wake-word mode with a verdict on words
+    carrying her name: only a rejection given with high confidence stands,
+    whatever its reason; a directed verdict is answered, and one the judge
+    is unsure of leaves it to the wake-word check, which finds her name."""
+    return verdict.directed or verdict.confidence != "high"
+
+
+def _a_call_verdict_ok(case: MultiSegmentTestCase, verdict) -> bool:
+    """Whether the listener does with the verdict what the case's group needs."""
+    needs = A_CALL_GROUPS[_A_CALL_GROUP_OF[case.name]][1]
+    return _answered_on_her_name(verdict) == (needs == "answered")
+
+
 def _as_his_answer_to_her_question(case, verdict) -> bool:
     """`_answered_in_the_hot_window` while a question she asked before
     acting waits for his spoken answer: words that cannot be her question
@@ -2176,6 +2273,33 @@ class TestIntentJudgeHearsARemarkToHer:
             pytest.fail(msg)
 
 
+class TestIntentJudgeHearsHimCallingHer:
+    """Her name with only a word that calls her ("ouais Jarvis", "hey
+    Jarvis"), however Whisper spells that word, is him calling her: the
+    listener answers it, and its hot window takes his question without her
+    name. Her name said about her, a few words and her name last as in a
+    call, is left alone. In wake-word mode only a rejection given with high
+    confidence leaves words carrying her name alone."""
+
+    @pytest.mark.parametrize("case", A_CALL_EVAL_CASES, ids=lambda case: case.name)
+    def test_calling_her_case(self, case: MultiSegmentTestCase):
+        _skip_if_not_intent_judge_phase()
+        if not is_intent_judge_available():
+            pytest.skip("Intent judge model (gemma4) not available")
+
+        result = run_intent_judge_multi_segment(case)
+
+        if result is None:
+            pytest.fail("Intent judge returned None")
+
+        group = _A_CALL_GROUP_OF[case.name]
+        print(f"\nTest Case: {case.name} | current: \"{case.segments[-1][0]}\"")
+        assert _a_call_verdict_ok(case, result), (
+            f"{case.name} ({group}, needs: {A_CALL_GROUPS[group][1]}): "
+            f"directed={result.directed}, confidence={result.confidence}, "
+            f"query='{result.query}'. Reasoning: {result.reasoning}")
+
+
 def _his_answer_unmarked_against_marked(capsys, cases, label, answered_unmarked):
     """Each arm reads every case unmarked and marked "(during TTS)", the two
     alternating call by call, and prints how often the judge took it as
@@ -2387,6 +2511,55 @@ class TestIntentJudgeNotSpeechArms:
         to_terminal(capsys, lines)
 
         mute = [arm for arm in arms if tally[arm][3] == tally[arm][4]]
+        assert not mute, f"no answer at all from {mute}: check the model names and the provider"
+
+    def test_calling_her_call_by_call(self, capsys):
+        """Her name with only a word that calls her, and her name said
+        about her, every case on every arm, interleaved call by call.
+        Answered is what the listener does in wake-word mode; a sure
+        rejection is the one verdict that leaves the words alone. With
+        `EVAL_INTENT_JUDGE_PROMPT_REF` set, each model's two prompts are
+        compared group by group on what the listener answers."""
+        judges = _warm_judges()
+        # right, answered, directed, calls, no verdict
+        tally = {(arm, group): [0, 0, 0, 0, 0] for arm in JUDGE_ARMS for group in A_CALL_GROUPS}
+        misses = {}   # (arm, case) -> wrong verdicts
+        for case, arm in _interleaved(JUDGE_ARMS, A_CALL_EVAL_CASES):
+            judges[arm]._last_error_time = 0.0
+            verdict = run_intent_judge_multi_segment(case, judge=judges[arm])
+            row = tally[(arm, _A_CALL_GROUP_OF[case.name])]
+            row[3] += 1
+            if verdict is None:
+                row[4] += 1
+                continue
+            right = _a_call_verdict_ok(case, verdict)
+            row[0] += int(right)
+            row[1] += int(_answered_on_her_name(verdict))
+            row[2] += int(verdict.directed)
+            if not right:
+                misses[(arm, case.name)] = misses.get((arm, case.name), 0) + 1
+
+        lines = [""]
+        for (arm, group), (right, answered, directed, calls, silent) in tally.items():
+            scored = calls - silent
+            lines.append(f"🧪 {arm:{_ARM_WIDTH}} {group:10}  right {rate(right, scored)}, "
+                         f"answered {answered}/{scored}, directed {directed}/{scored}, "
+                         f"no verdict {silent}")
+        for (arm, name), count in sorted(misses.items()):
+            lines.append(f"   ↳ {arm}: {name} wrong {count}/{NOT_SPEECH_ROUNDS}")
+        if PROMPT_REF:
+            lines.append("")
+            for model in JUDGE_MODELS:
+                for group in A_CALL_GROUPS:
+                    here, there = tally[(model, group)], tally[(_arm_at_ref(model), group)]
+                    n_here, n_there = here[3] - here[4], there[3] - there[4]
+                    p = fisher_two_sided(here[1], n_here - here[1], there[1], n_there - there[1])
+                    lines.append(f"📊 {model:24} {group:10}  answered {here[1]}/{n_here} here, "
+                                 f"{there[1]}/{n_there} @{PROMPT_REF}, Fisher p = {p:.2g}")
+        to_terminal(capsys, lines)
+
+        mute = [arm for arm in JUDGE_ARMS
+                if all(row[3] == row[4] for (who, _), row in tally.items() if who == arm)]
         assert not mute, f"no answer at all from {mute}: check the model names and the provider"
 
     def test_a_remark_to_her_call_by_call(self, capsys):
