@@ -153,7 +153,7 @@ class TestClaudeCodeReport:
                 seen.append(text)
 
         line = _line(type="delegation_done",
-                     data={"projet": "chantipay", "ok": True, "texte": "Fait."})
+                     data={"projet": "tartipay", "ok": True, "texte": "Fait."})
         assert dispatch_chat_ipc_line(line, _Bridge()) is True
         assert seen == ["Fait."]
 

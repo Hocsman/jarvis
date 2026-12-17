@@ -23,7 +23,7 @@ from jarvis.tools.policy import RISK_ACTION, RISK_READ
 
 @pytest.fixture
 def projects(tmp_path):
-    return make_projects(tmp_path, ("chantipay", "nikahscore"))
+    return make_projects(tmp_path, ("tartipay", "pianoscore"))
 
 
 @pytest.fixture
@@ -72,8 +72,8 @@ def test_stopping_a_job_is_an_action(args):
 
 
 @pytest.mark.parametrize("args", [
-    {"task": "stop the login page from crashing in chantipay"},
-    {"projet": "chantipay", "tache": "arrête d'utiliser jQuery"},
+    {"task": "stop the login page from crashing in tartipay"},
+    {"projet": "tartipay", "tache": "arrête d'utiliser jQuery"},
 ], ids=["an instruction", "a project and a task"])
 def test_a_call_carrying_an_instruction_only_reads(args):
     """It has no properties. Text in it is an instruction the model is
@@ -106,7 +106,7 @@ def test_it_is_shown_only_while_a_job_runs(
     assert "stopClaudeCode" not in offered_builtin_tools(cfg)
 
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "sleep")
-    _delegate(cfg, projet="chantipay", tache="Ajoute un bouton.")
+    _delegate(cfg, projet="tartipay", tache="Ajoute un bouton.")
     assert "stopClaudeCode" in offered_builtin_tools(cfg)
     assert "stopClaudeCode" not in offered_builtin_tools(
         make_cfg(tmp_path, projects, claude_code_projects_dir=""))
@@ -133,13 +133,13 @@ def test_a_stop_kills_the_job_and_says_which_one(
         tmp_path, projects, fake_claude, jobs, monkeypatch):
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "sleep")
     cfg = make_cfg(tmp_path, projects)
-    _delegate(cfg, projet="chantipay", tache="Ajoute un bouton.", modifier=True)
+    _delegate(cfg, projet="tartipay", tache="Ajoute un bouton.", modifier=True)
     wait_for_calls(fake_claude)
 
     result = _stop(cfg)
 
     assert result.success is True
-    assert "chantipay" in result.reply_text
+    assert "tartipay" in result.reply_text
     assert jobs.running() is None
     assert jobs.last().cancelled is True
 
@@ -150,13 +150,13 @@ def test_stopping_a_change_says_its_edits_stay(
     back as it was."""
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "sleep")
     cfg = make_cfg(tmp_path, projects)
-    _delegate(cfg, projet="chantipay", tache="Ajoute un bouton.", modifier=True)
+    _delegate(cfg, projet="tartipay", tache="Ajoute un bouton.", modifier=True)
     wait_for_calls(fake_claude)
     change = _stop(cfg).reply_text
 
     stopped_change = jobs.last().job
 
-    _delegate(cfg, projet="chantipay", tache="Explique l'auth.", modifier=False)
+    _delegate(cfg, projet="tartipay", tache="Explique l'auth.", modifier=False)
     wait_for_calls(fake_claude, 2)
     question = _stop(cfg).reply_text
     stopped_question = jobs.last().job
@@ -173,10 +173,10 @@ def test_a_call_carrying_an_instruction_stops_nothing_and_points_at_claude_code(
     calls carry the instruction. A real stop never did."""
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "sleep")
     cfg = make_cfg(tmp_path, projects)
-    _delegate(cfg, projet="chantipay", tache="Ajoute un bouton.")
+    _delegate(cfg, projet="tartipay", tache="Ajoute un bouton.")
     wait_for_calls(fake_claude)
 
-    instruction = "stop the login page from crashing in chantipay"
+    instruction = "stop the login page from crashing in tartipay"
 
     result = _stop(cfg, task=instruction)
 
@@ -190,7 +190,7 @@ def test_a_call_carrying_an_instruction_stops_nothing_and_points_at_claude_code(
 def test_with_nothing_running_it_stops_nothing_and_says_how_the_last_went(
         tmp_path, projects, fake_claude, jobs):
     cfg = make_cfg(tmp_path, projects)
-    _delegate(cfg, projet="chantipay", tache="Ajoute un bouton.")
+    _delegate(cfg, projet="tartipay", tache="Ajoute un bouton.")
     assert jobs.wait(20.0)
 
     result = _stop(cfg)
@@ -206,7 +206,7 @@ def test_a_job_that_had_already_finished_reports_its_work(
     monkeypatch.setattr(dl, "kill_tree", lambda proc: None)
     monkeypatch.setattr(dl, "terminate_job", lambda job: False)
     cfg = make_cfg(tmp_path, projects)
-    _delegate(cfg, projet="chantipay", tache="Ajoute un bouton.")
+    _delegate(cfg, projet="tartipay", tache="Ajoute un bouton.")
     wait_for_calls(fake_claude)
 
     result = _stop(cfg)
@@ -221,7 +221,7 @@ def test_a_job_that_had_already_failed_says_why(
     what the user needs, not a stop that never happened."""
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "sleep")
     cfg = make_cfg(tmp_path, projects)
-    _delegate(cfg, projet="chantipay", tache="Ajoute un bouton.")
+    _delegate(cfg, projet="tartipay", tache="Ajoute un bouton.")
     wait_for_calls(fake_claude)
     job = jobs.running()
     failed = dl.Outcome(job=job, ok=False, report="Le build a échoué.",
@@ -243,7 +243,7 @@ def test_a_stop_it_could_not_confirm_is_not_claimed(
     real_cancel = jobs.cancel
     monkeypatch.setattr(jobs, "cancel", lambda timeout=None: (jobs.running(), None))
     cfg = make_cfg(tmp_path, projects)
-    _delegate(cfg, projet="chantipay", tache="Ajoute un bouton.")
+    _delegate(cfg, projet="tartipay", tache="Ajoute un bouton.")
     wait_for_calls(fake_claude)
 
     result = _stop(cfg)
@@ -263,7 +263,7 @@ def test_a_stop_that_cut_short_a_job_already_reported_says_both(
 
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "linger")
     cfg = make_cfg(tmp_path, projects)
-    _delegate(cfg, projet="chantipay", tache="Ajoute un bouton.", modifier=True)
+    _delegate(cfg, projet="tartipay", tache="Ajoute un bouton.", modifier=True)
     wait_for_file(Path(str(fake_claude.log) + ".printed"))
 
     result = _stop(cfg)
@@ -279,13 +279,13 @@ def test_asking_how_it_went_after_a_stop_says_it_was_stopped(
     """Nothing Claude Code said is quoted: it said nothing."""
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "sleep")
     cfg = make_cfg(tmp_path, projects)
-    _delegate(cfg, projet="chantipay", tache="Ajoute un bouton.")
+    _delegate(cfg, projet="tartipay", tache="Ajoute un bouton.")
     wait_for_calls(fake_claude)
     _stop(cfg)
 
     result = _delegate(cfg)
 
-    assert "chantipay" in result.reply_text
+    assert "tartipay" in result.reply_text
     assert edits_kept(jobs.last().job) in result.reply_text
     assert "«" not in result.reply_text
 
@@ -294,16 +294,16 @@ def test_a_new_task_runs_once_the_wrong_one_is_stopped(
         tmp_path, projects, fake_claude, jobs, monkeypatch):
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "sleep")
     cfg = make_cfg(tmp_path, projects)
-    _delegate(cfg, projet="chantipay", tache="Ajoute un bouton.")
+    _delegate(cfg, projet="tartipay", tache="Ajoute un bouton.")
     wait_for_calls(fake_claude)
     _stop(cfg)
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "ok")
 
-    result = _delegate(cfg, projet="nikahscore", tache="Ajoute un bouton.")
+    result = _delegate(cfg, projet="pianoscore", tache="Ajoute un bouton.")
 
     assert result.success is True
     assert jobs.wait(20.0)
-    assert [o.job.projet for o in jobs.delivered] == ["nikahscore"]
+    assert [o.job.projet for o in jobs.delivered] == ["pianoscore"]
 
 
 def test_its_replies_are_never_digested():
@@ -316,7 +316,7 @@ def test_its_replies_are_never_digested():
 
     cfg = SimpleNamespace(tool_result_digest_enabled=True,
                           ollama_chat_model="gemma4:e2b", llm_chat_model="gemma4:e2b")
-    raw = "Nothing is running. The last task, on chantipay, finished: « " + (
+    raw = "Nothing is running. The last task, on tartipay, finished: « " + (
         "Phrase du rapport. " * 40) + "»"
     with patch("jarvis.reply.enrichment.call_llm_direct") as llm:
         out = _maybe_digest_tool_result(cfg=cfg, query="q", tool_name="stopClaudeCode",

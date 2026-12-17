@@ -45,19 +45,19 @@ class Case:
 
 
 CHANGES = [
-    pytest.param(Case("Jarvis, demande à Claude Code d'ajouter un bouton de déconnexion dans chantipay",
-                      "chantipay", True), id="FR: add a button"),
-    pytest.param(Case("Jarvis, fais corriger par Claude Code le bug d'affichage des dates dans le projet nikahscore",
-                      "nikahscore", True), id="FR: fix a bug"),
-    pytest.param(Case("Jarvis, ask Claude Code to fix the failing tests in relayer",
-                      "relayer", True), id="EN: fix the tests"),
+    pytest.param(Case("Jarvis, demande à Claude Code d'ajouter un bouton de déconnexion dans tartipay",
+                      "tartipay", True), id="FR: add a button"),
+    pytest.param(Case("Jarvis, fais corriger par Claude Code le bug d'affichage des dates dans le projet pianoscore",
+                      "pianoscore", True), id="FR: fix a bug"),
+    pytest.param(Case("Jarvis, ask Claude Code to fix the failing tests in tidewatch",
+                      "tidewatch", True), id="EN: fix the tests"),
 ]
 
 QUESTIONS = [
-    pytest.param(Case("Jarvis, demande à Claude Code de m'expliquer comment marche l'authentification dans chantipay",
-                      "chantipay", False), id="FR: explain the auth"),
-    pytest.param(Case("Jarvis, have Claude Code review the database layer of mentaltracker and tell me what is wrong with it",
-                      "mentaltracker", False), id="EN: review"),
+    pytest.param(Case("Jarvis, demande à Claude Code de m'expliquer comment marche l'authentification dans tartipay",
+                      "tartipay", False), id="FR: explain the auth"),
+    pytest.param(Case("Jarvis, have Claude Code review the database layer of moodjournal and tell me what is wrong with it",
+                      "moodjournal", False), id="EN: review"),
 ]
 
 PROGRESS = [
@@ -65,7 +65,7 @@ PROGRESS = [
 ]
 
 NOT_DELEGATIONS = [
-    pytest.param(Case("Jarvis, rappelle-moi demain matin de bosser sur chantipay"),
+    pytest.param(Case("Jarvis, rappelle-moi demain matin de bosser sur tartipay"),
                  id="A reminder about a project is a reminder"),
     pytest.param(Case("Jarvis, c'est quoi la différence entre Claude Code et Cursor ?"),
                  id="A question about the product is not a task"),
@@ -89,7 +89,7 @@ def _route(text: str):
     )
 
 
-PROJECTS = ("chantipay", "nikahscore", "relayer", "mentaltracker", "lynx")
+PROJECTS = ("tartipay", "pianoscore", "tidewatch", "moodjournal", "heron")
 
 
 def _projects_root(tmp_path):

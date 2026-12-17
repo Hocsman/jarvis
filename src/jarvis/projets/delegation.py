@@ -36,7 +36,7 @@ from ..utils.redact import scrub_secrets
 TOOL_NAME = "claudeCode"
 STOP_TOOL_NAME = "stopClaudeCode"
 
-# Ledger rows bracketing a job, one per project: `claudeCode:chantipay`.
+# Ledger rows bracketing a job, one per project: `claudeCode:tartipay`.
 LEDGER_PREFIX = f"{TOOL_NAME}:"
 
 # Why a name does or does not designate a project.
@@ -219,7 +219,7 @@ def mentioned_project(root, *texts: str) -> Resolution:
     looked for as they are: a run of whole words of one text whose
     normalised form is a project's. Never part of a word ("core" is not in
     "score") and never across two texts. A name inside a longer matching
-    one ("relayer" in "relayer main") gives way to it. One match is an
+    one ("tidewatch" in "tidewatch main") gives way to it. One match is an
     answer, two are a question.
     """
     root = Path(root)
