@@ -32,7 +32,10 @@ if str(SRC) not in sys.path:
 if str(EVALS) not in sys.path:
     sys.path.insert(0, str(EVALS))
 
-from helpers import MockConfig, JUDGE_MODEL, judge_llm_unavailable_reason, settings_without_the_user
+from helpers import (
+    MockConfig, JUDGE_MODEL, THE_USERS_DATA_HOME, judge_llm_unavailable_reason,
+    settings_for_the_real_model,
+)
 
 # Where the eval report lands when nothing names another path. It quotes
 # the model's replies, so it belongs to the developer's machine, never to
@@ -694,10 +697,10 @@ def _bac_a_sable(tmp_path_factory):
 
 
 def _foyer_des_donnees() -> Path:
-    """The user's own data home: the parent of the database's default path."""
-    from jarvis.config import _default_db_path
-
-    return Path(_default_db_path()).expanduser().resolve().parent
+    """The user's own data home: the parent of the database's default path,
+    as the run found it. ``real_model_config`` moves the home folder into
+    the sandbox, and asked then the default path would be the sandbox's."""
+    return THE_USERS_DATA_HOME.resolve()
 
 
 def _sous_le_foyer(db_path: str) -> bool:
@@ -789,7 +792,7 @@ def mock_config():
 
 
 @pytest.fixture
-def real_model_config(_bac_a_sable, request):
+def real_model_config(_bac_a_sable, request, monkeypatch):
     """The user's settings, minus what describes the user.
 
     For the evals that must run the real chat model: mocking the model would
@@ -821,16 +824,24 @@ def real_model_config(_bac_a_sable, request):
       unset.
 
     An eval that needs one of these sets an invented value of its own with
-    ``dataclasses.replace``. What still reaches the provider is the query
-    the eval types and the prompt the engine builds around an empty memory
-    and no location. The settings do not fence the file system: a tool that
-    reads the home folder (``localFiles``) still reaches the user's files if
-    the model calls it.
-    """
-    from jarvis.config import load_settings
+    ``dataclasses.replace``.
 
+    Settings do not fence the file system, so the home folder moves too, for
+    the rest of the test (``fence_the_home``): ``HOME`` and ``USERPROFILE``
+    name an empty folder in the sandbox. ``localFiles``, which roots itself
+    at the home folder, reaches only that folder, and refuses the user's
+    files and the repository alike. The places the location helpers read
+    from their caches in the real home when imported are set aside, and
+    their cache files move into the sandbox. The settings are loaded before
+    the move, since the configuration file is found from the home folder;
+    the guards that keep the user's data home out of the evals measure
+    against the one the run started with (``THE_USERS_DATA_HOME``).
+
+    What still reaches the provider is the query the eval types and the
+    prompt the engine builds around an empty memory and no location.
+    """
     sandbox = _bac_a_sable / f"real-{abs(hash(request.node.nodeid)):x}"
-    return settings_without_the_user(load_settings(), sandbox)
+    return settings_for_the_real_model(monkeypatch, sandbox)
 
 
 @pytest.fixture

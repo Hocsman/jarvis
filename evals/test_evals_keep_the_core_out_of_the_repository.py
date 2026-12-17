@@ -14,8 +14,10 @@ database moved into the sandbox among them. The engine reads the core
 beside the database into its system prompt, and a real ``db_path`` would
 send the user's own ``profil.md`` and ``regles.md`` to whichever provider
 the settings name; the home city, the calendar, the projects folder and
-the MCP servers would let a turn reach the rest. The model is the thing
-under test; the user's life is not part of it.
+the MCP servers would let a turn reach the rest. The home folder moves
+into the sandbox too, so a tool that reads it reaches none of the user's
+files, and the guards here keep watching the data home the run started
+with. The model is the thing under test; the user's life is not part of it.
 
 Nor does an eval move the orb of a running Jarvis: the assistant's state
 reaches the desktop app through a file in the system temp directory, and
@@ -44,10 +46,12 @@ def _hors_du_depot(chemin: Path) -> bool:
 
 
 def _foyer() -> Path:
-    """Where the user's own database lives when nothing pins a path."""
-    from jarvis.config import _default_db_path
+    """Where the user's own database lives when nothing pins a path, as the
+    run found it: ``real_model_config`` moves the home folder into the
+    sandbox, and the default path with it."""
+    from helpers import THE_USERS_DATA_HOME
 
-    return Path(_default_db_path()).expanduser().resolve().parent
+    return THE_USERS_DATA_HOME.resolve()
 
 
 def _hors_du_foyer(chemin: Path) -> bool:
@@ -197,6 +201,28 @@ def test_a_config_pinned_to_the_users_data_home_is_kept_out_of_it():
 
 
 @pytest.mark.unit
+def test_the_users_data_home_is_still_kept_out_once_the_home_has_moved(
+    _settings_from_an_empty_config, real_model_config, data_home_tripwire
+):
+    """``real_model_config`` points the home folder into the sandbox, and
+    the default database path with it. A config an eval builds around the
+    user's own data home still gets a sandboxed core, and the tripwire
+    still watches that home, not the sandbox's."""
+    from jarvis.config import _default_db_path
+    from jarvis.memory.core import MemoryCore
+
+    moved = Path(_default_db_path()).expanduser().resolve().parent
+    sandbox = Path(real_model_config.db_path).resolve().parent
+    assert sandbox in moved.parents, "the home folder did not move, so the test proves nothing"
+    assert moved != _foyer(), moved
+
+    core = MemoryCore.for_config(SimpleNamespace(db_path=str(_foyer() / "jarvis.db")))
+
+    assert _hors_du_foyer(core.directory), core.directory
+    assert os.path.normcase(str(_foyer())) in data_home_tripwire.foyers, data_home_tripwire.foyers
+
+
+@pytest.mark.unit
 def test_an_absolute_path_elsewhere_keeps_the_real_resolution(tmp_path):
     from jarvis.memory.core import MemoryCore, CORE_DIRNAME
 
@@ -277,10 +303,11 @@ def _arm(wire):
 def data_home_tripwire():
     """Watches the user's data home, spelled both as the default path says
     it and as the file system resolves it: a home moved behind a link is
-    opened through the link."""
-    from jarvis.config import _default_db_path
+    opened through the link. Both as the run found them: the fixture can
+    come after ``real_model_config``, which moves the home folder."""
+    from helpers import THE_USERS_DATA_HOME
 
-    wire = _wire(_foyer(), Path(_default_db_path()).expanduser().parent)
+    wire = _wire(_foyer(), THE_USERS_DATA_HOME)
     _arm(wire)
     try:
         yield wire
