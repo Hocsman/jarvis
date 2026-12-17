@@ -21,7 +21,7 @@ from jarvis.tools.policy import RISK_DESTRUCTIVE, RISK_READ
 
 @pytest.fixture
 def projects(tmp_path):
-    return make_projects(tmp_path, ("chantipay", "nikahscore", "snake", "snack"))
+    return make_projects(tmp_path, ("tartipay", "pianoscore", "tango", "tanga"))
 
 
 @pytest.fixture
@@ -52,11 +52,11 @@ def _run(cfg, origin="voix", **args):
 
 
 @pytest.mark.parametrize("args", [
-    {"projet": "chantipay", "tache": "Ajoute un bouton.", "modifier": True},
-    {"projet": "chantipay", "tache": "Ajoute un bouton."},
-    {"projet": "chantipay", "tache": "Ajoute un bouton.", "modifier": "true"},
-    {"projet": "chantipay", "tache": "Ajoute un bouton.", "modifier": "peut-être"},
-    {"tache": "Ajoute un bouton dans chantipay.", "modifier": True},
+    {"projet": "tartipay", "tache": "Ajoute un bouton.", "modifier": True},
+    {"projet": "tartipay", "tache": "Ajoute un bouton."},
+    {"projet": "tartipay", "tache": "Ajoute un bouton.", "modifier": "true"},
+    {"projet": "tartipay", "tache": "Ajoute un bouton.", "modifier": "peut-être"},
+    {"tache": "Ajoute un bouton dans tartipay.", "modifier": True},
 ], ids=["a change", "modifier absent", "a string true", "anything unreadable",
         "the project only inside the task"])
 def test_a_task_that_may_change_files_is_destructive(args):
@@ -64,9 +64,9 @@ def test_a_task_that_may_change_files_is_destructive(args):
 
 
 @pytest.mark.parametrize("args", [
-    {"projet": "chantipay", "tache": "Explique l'authentification.", "modifier": False},
-    {"projet": "chantipay", "tache": "Explique l'authentification.", "modifier": "false"},
-    {"projet": "chantipay"},
+    {"projet": "tartipay", "tache": "Explique l'authentification.", "modifier": False},
+    {"projet": "tartipay", "tache": "Explique l'authentification.", "modifier": "false"},
+    {"projet": "tartipay"},
     {"tache": ""},
     {},
 ], ids=["a question", "a string false", "no task", "an empty task", "nothing"])
@@ -105,7 +105,7 @@ def test_it_is_offered_only_once_a_folder_is_named(tmp_path, projects):
 
 def test_off_until_a_folder_is_named(tmp_path, projects, jobs):
     result = _run(make_cfg(tmp_path, projects, claude_code_projects_dir=""),
-                  projet="chantipay", tache="Ajoute un bouton.")
+                  projet="tartipay", tache="Ajoute un bouton.")
 
     assert result.success is False
     assert "claude_code_projects_dir" in result.reply_text
@@ -115,7 +115,7 @@ def test_off_until_a_folder_is_named(tmp_path, projects, jobs):
 def test_not_installed_says_so_and_runs_nothing(tmp_path, projects, jobs, monkeypatch):
     monkeypatch.setattr(dl, "resolve_claude_command", lambda command: None)
 
-    result = _run(make_cfg(tmp_path, projects), projet="chantipay", tache="Ajoute un bouton.")
+    result = _run(make_cfg(tmp_path, projects), projet="tartipay", tache="Ajoute un bouton.")
 
     assert result.success is False
     assert "Claude Code" in result.reply_text
@@ -126,16 +126,16 @@ def test_an_unknown_project_lists_those_that_exist(tmp_path, projects, jobs):
     result = _run(make_cfg(tmp_path, projects), projet="zzzzzz", tache="Ajoute un bouton.")
 
     assert result.success is False
-    for name in ("chantipay", "nikahscore"):
+    for name in ("tartipay", "pianoscore"):
         assert name in result.reply_text
     assert jobs.running() is None
 
 
 def test_an_ambiguous_project_names_the_candidates(tmp_path, projects, jobs):
-    result = _run(make_cfg(tmp_path, projects), projet="snak", tache="Ajoute un bouton.")
+    result = _run(make_cfg(tmp_path, projects), projet="tang", tache="Ajoute un bouton.")
 
     assert result.success is False
-    assert "snake" in result.reply_text and "snack" in result.reply_text
+    assert "tango" in result.reply_text and "tanga" in result.reply_text
     assert jobs.running() is None
 
 
@@ -146,7 +146,7 @@ def test_a_task_without_a_project_lists_the_projects_and_runs_nothing(
     result = _run(make_cfg(tmp_path, projects), tache="Ajoute un bouton.")
 
     assert result.success is False
-    for name in ("chantipay", "nikahscore"):
+    for name in ("tartipay", "pianoscore"):
         assert name in result.reply_text
     assert jobs.running() is None
 
@@ -157,7 +157,7 @@ def test_when_no_project_is_found_the_reply_says_how_the_last_job_went(
     """A small model files "how is Claude Code doing?" as a task with no
     project, or with a project that is not one."""
     cfg = make_cfg(tmp_path, projects)
-    _run(cfg, projet="chantipay", tache="Ajoute un bouton.")
+    _run(cfg, projet="tartipay", tache="Ajoute un bouton.")
     assert jobs.wait(20.0)
 
     result = _run(cfg, projet=projet, tache="où en est Claude Code ?", modifier=False)
@@ -170,9 +170,9 @@ def test_a_project_holding_yubas_own_store_is_refused(tmp_path, projects, jobs):
     """The core lists her permissions. An agent editing the folder that
     holds it would make them advisory."""
     cfg = make_cfg(tmp_path, projects,
-                   db_path=str(projects / "chantipay" / "data" / "jarvis.db"))
+                   db_path=str(projects / "tartipay" / "data" / "jarvis.db"))
 
-    result = _run(cfg, projet="chantipay", tache="Ajoute un bouton.")
+    result = _run(cfg, projet="tartipay", tache="Ajoute un bouton.")
 
     assert result.success is False
     assert jobs.running() is None
@@ -194,57 +194,57 @@ def test_a_project_inside_yubas_own_store_is_refused(tmp_path, jobs):
 
 
 def test_a_change_on_a_near_miss_asks_for_the_exact_name(tmp_path, projects, jobs):
-    """The card would show "chantipai" while chantipay is edited."""
-    result = _run(make_cfg(tmp_path, projects), projet="chantipai",
+    """The card would show "tartipai" while tartipay is edited."""
+    result = _run(make_cfg(tmp_path, projects), projet="tartipai",
                   tache="Ajoute un bouton.", modifier=True)
 
     assert result.success is False
-    assert "projet='chantipay'" in result.reply_text
+    assert "projet='tartipay'" in result.reply_text
     assert jobs.running() is None
 
 
 def test_a_change_named_only_inside_the_task_asks_for_the_exact_name(
         tmp_path, projects, jobs):
-    result = _run(make_cfg(tmp_path, projects), tache="Ajoute un bouton dans chantipay.")
+    result = _run(make_cfg(tmp_path, projects), tache="Ajoute un bouton dans tartipay.")
 
     assert result.success is False
-    assert "projet='chantipay'" in result.reply_text
+    assert "projet='tartipay'" in result.reply_text
     assert jobs.running() is None
 
 
 def test_a_question_on_a_near_miss_or_inside_the_task_runs(tmp_path, projects, jobs):
     cfg = make_cfg(tmp_path, projects)
 
-    first = _run(cfg, projet="chantipai", tache="Explique l'auth.", modifier=False)
+    first = _run(cfg, projet="tartipai", tache="Explique l'auth.", modifier=False)
     assert first.success is True
     assert jobs.wait(20.0)
-    second = _run(cfg, tache="Explique l'auth de nikahscore.", modifier=False)
+    second = _run(cfg, tache="Explique l'auth de pianoscore.", modifier=False)
     assert second.success is True
     assert jobs.wait(20.0)
 
-    assert [o.job.projet for o in jobs.delivered] == ["chantipay", "nikahscore"]
+    assert [o.job.projet for o in jobs.delivered] == ["tartipay", "pianoscore"]
 
 
 def test_vet_call_is_the_tools_own_decision(tmp_path, projects):
     """What the eval measures is what the tool does."""
     cfg = make_cfg(tmp_path, projects)
 
-    refusal, path = vet_call({"projet": "chantipay", "tache": "x"}, cfg)
-    assert refusal is None and path == projects / "chantipay"
+    refusal, path = vet_call({"projet": "tartipay", "tache": "x"}, cfg)
+    assert refusal is None and path == projects / "tartipay"
 
-    refusal, path = vet_call({"tache": "x dans chantipay"}, cfg)
-    assert path is None and "projet='chantipay'" in refusal
+    refusal, path = vet_call({"tache": "x dans tartipay"}, cfg)
+    assert path is None and "projet='tartipay'" in refusal
 
 
 # ── Launching, and asking how it is going ─────────────────────────────
 
 
 def test_a_launch_says_it_has_started_not_that_it_is_done(tmp_path, projects, jobs):
-    result = _run(make_cfg(tmp_path, projects), projet="chantipay",
+    result = _run(make_cfg(tmp_path, projects), projet="tartipay",
                   tache="Ajoute un bouton.", modifier=True)
 
     assert result.success is True
-    assert "chantipay" in result.reply_text
+    assert "tartipay" in result.reply_text
     assert jobs.wait(20.0)
     (outcome,) = jobs.delivered
     assert outcome.job.origin == "voix"
@@ -252,7 +252,7 @@ def test_a_launch_says_it_has_started_not_that_it_is_done(tmp_path, projects, jo
 
 
 def test_a_question_runs_read_only(tmp_path, projects, jobs):
-    _run(make_cfg(tmp_path, projects), projet="chantipay",
+    _run(make_cfg(tmp_path, projects), projet="tartipay",
          tache="Explique l'authentification.", modifier=False)
 
     assert jobs.wait(20.0)
@@ -263,18 +263,18 @@ def test_a_question_runs_read_only(tmp_path, projects, jobs):
 def test_a_second_task_names_the_one_running(tmp_path, projects, jobs, monkeypatch):
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "sleep")
     cfg = make_cfg(tmp_path, projects)
-    _run(cfg, projet="chantipay", tache="Ajoute un bouton.")
+    _run(cfg, projet="tartipay", tache="Ajoute un bouton.")
 
-    result = _run(cfg, projet="nikahscore", tache="Corrige le build.")
+    result = _run(cfg, projet="pianoscore", tache="Corrige le build.")
 
     assert result.success is False
-    assert "chantipay" in result.reply_text
+    assert "tartipay" in result.reply_text
 
 
 def test_a_task_after_yuba_stopped_its_jobs_runs_nothing(tmp_path, projects, jobs):
     jobs.close()
 
-    result = _run(make_cfg(tmp_path, projects), projet="chantipay", tache="Ajoute un bouton.")
+    result = _run(make_cfg(tmp_path, projects), projet="tartipay", tache="Ajoute un bouton.")
 
     assert result.success is False
     assert jobs.running() is None
@@ -291,20 +291,20 @@ def test_asking_with_nothing_running_says_there_is_nothing(tmp_path, projects, j
 def test_asking_while_it_runs_names_the_project(tmp_path, projects, jobs, monkeypatch):
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "sleep")
     cfg = make_cfg(tmp_path, projects)
-    _run(cfg, projet="chantipay", tache="Ajoute un bouton.")
+    _run(cfg, projet="tartipay", tache="Ajoute un bouton.")
 
     result = _run(cfg)
 
     assert result.success is True
-    assert "chantipay" in result.reply_text
+    assert "tartipay" in result.reply_text
 
 
 def test_asking_after_it_finished_gives_the_report(tmp_path, projects, jobs):
     cfg = make_cfg(tmp_path, projects)
-    _run(cfg, projet="chantipay", tache="Ajoute un bouton.")
+    _run(cfg, projet="tartipay", tache="Ajoute un bouton.")
     assert jobs.wait(20.0)
 
-    result = _run(cfg, projet="chantipay")
+    result = _run(cfg, projet="tartipay")
 
     assert result.success is True
     assert "J'ai ajouté le bouton de déconnexion." in result.reply_text

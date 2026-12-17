@@ -28,7 +28,7 @@ from claude_code_fakes import (
 )
 from jarvis.projets import delegation as dl
 
-NAMES = ("chantipay", "nikahscore", "france-carte-grise", "Relayer")
+NAMES = ("tartipay", "pianoscore", "bretagne-surf-club", "Tidewatch")
 
 
 @pytest.fixture
@@ -51,7 +51,7 @@ def delegations():
     d.close()
 
 
-def _launch(d, cfg, projects, name="chantipay", tache="Ajoute un bouton de déconnexion.",
+def _launch(d, cfg, projects, name="tartipay", tache="Ajoute un bouton de déconnexion.",
             modifier=True, origin="voix", db=None):
     return d.start(
         cfg=cfg, db=db, projet=name, path=projects / name, tache=tache,
@@ -69,29 +69,29 @@ def _wait(d, timeout=20.0):
 def test_a_spoken_name_finds_its_folder(projects):
     """Names arrive transcribed: spaces where the folder has none, a
     hyphenated folder said as words, any case. Those are exact."""
-    for spoken, folder in (("Nikah Score", "nikahscore"),
-                           ("France carte grise", "france-carte-grise"),
-                           ("relayer", "Relayer")):
+    for spoken, folder in (("Piano Score", "pianoscore"),
+                           ("Bretagne surf club", "bretagne-surf-club"),
+                           ("tidewatch", "Tidewatch")):
         found = dl.resolve_project(projects, spoken)
         assert found.path == projects / folder
         assert found.exact is True
 
 
 def test_a_near_miss_finds_its_folder_but_is_not_exact(projects):
-    found = dl.resolve_project(projects, "chantipai")
+    found = dl.resolve_project(projects, "tartipai")
 
-    assert found.path == projects / "chantipay"
+    assert found.path == projects / "tartipay"
     assert found.exact is False
 
 
 def test_two_candidates_run_nothing_and_name_both(tmp_path):
-    root = make_projects(tmp_path, ("snake", "snack"))
+    root = make_projects(tmp_path, ("tango", "tanga"))
 
-    found = dl.resolve_project(root, "snak")
+    found = dl.resolve_project(root, "tang")
 
     assert found.path is None
     assert found.reason == dl.AMBIGUOUS
-    assert sorted(found.candidates) == ["snack", "snake"]
+    assert sorted(found.candidates) == ["tanga", "tango"]
 
 
 def test_an_unknown_name_lists_what_exists(projects):
@@ -113,7 +113,7 @@ def test_hidden_folders_and_files_are_not_projects(projects):
 
 
 def test_a_missing_root_is_not_a_place_to_look(tmp_path):
-    assert dl.resolve_project(tmp_path / "absent", "chantipay").reason == dl.NO_ROOT
+    assert dl.resolve_project(tmp_path / "absent", "tartipay").reason == dl.NO_ROOT
 
 
 def test_a_link_leading_out_of_the_root_is_not_a_project(tmp_path):
@@ -135,15 +135,15 @@ def test_a_link_leading_out_of_the_root_is_not_a_project(tmp_path):
 def test_a_project_named_inside_the_task_is_found(projects):
     """Small models fold the project into the task and leave `projet`
     empty. The names are folder names, not words of any language."""
-    found = dl.mentioned_project(projects, "add a logout button to chantipay")
+    found = dl.mentioned_project(projects, "add a logout button to tartipay")
 
-    assert found.path == projects / "chantipay"
+    assert found.path == projects / "tartipay"
     assert found.exact is False
 
 
 def test_a_project_said_in_several_words_is_found_in_the_task(projects):
-    found = dl.mentioned_project(projects, "corrige le bug dans France carte grise")
-    assert found.path == projects / "france-carte-grise"
+    found = dl.mentioned_project(projects, "corrige le bug dans Bretagne surf club")
+    assert found.path == projects / "bretagne-surf-club"
 
 
 def test_a_name_inside_another_word_is_not_a_mention(tmp_path):
@@ -154,21 +154,21 @@ def test_a_name_inside_another_word_is_not_a_mention(tmp_path):
 
 
 def test_a_name_is_never_assembled_across_two_arguments(projects):
-    assert dl.mentioned_project(projects, "chanti", "pay la facture").path is None
+    assert dl.mentioned_project(projects, "tarti", "pay la facture").path is None
 
 
 def test_the_longer_name_wins_over_the_one_it_contains(tmp_path):
-    root = make_projects(tmp_path, ("Relayer", "Relayer-main"))
+    root = make_projects(tmp_path, ("Tidewatch", "Tidewatch-main"))
 
-    assert dl.mentioned_project(root, "fix the tests in relayer main").path == root / "Relayer-main"
-    assert dl.mentioned_project(root, "fix the tests in relayer").path == root / "Relayer"
+    assert dl.mentioned_project(root, "fix the tests in tidewatch main").path == root / "Tidewatch-main"
+    assert dl.mentioned_project(root, "fix the tests in tidewatch").path == root / "Tidewatch"
 
 
 def test_two_projects_in_the_task_are_a_question(projects):
-    found = dl.mentioned_project(projects, "compare chantipay and nikahscore")
+    found = dl.mentioned_project(projects, "compare tartipay and pianoscore")
 
     assert found.reason == dl.AMBIGUOUS
-    assert sorted(found.candidates) == ["chantipay", "nikahscore"]
+    assert sorted(found.candidates) == ["pianoscore", "tartipay"]
 
 
 # ── Choosing between the two ──────────────────────────────────────────
@@ -177,27 +177,27 @@ def test_two_projects_in_the_task_are_a_question(projects):
 def test_a_named_project_is_never_replaced_by_one_the_task_mentions(tmp_path):
     """The card shows `projet`. A folder the task happens to mention must
     not silently take its place."""
-    root = make_projects(tmp_path, ("nikahscore", "finances"))
+    root = make_projects(tmp_path, ("pianoscore", "factures"))
 
-    found = dl.choose_project(root, "mon appli RH", ["ajoute la page finances"])
+    found = dl.choose_project(root, "mon appli RH", ["ajoute la page factures"])
 
     assert found.path is None
     assert found.reason == dl.UNKNOWN
 
 
 def test_a_project_field_carrying_extra_words_still_names_it(projects):
-    found = dl.choose_project(projects, "mentaltracker database layer", [])
+    found = dl.choose_project(projects, "moodjournal database layer", [])
     assert found.path is None  # not one of these projects
 
-    found = dl.choose_project(projects, "chantipay database layer", [])
-    assert found.path == projects / "chantipay"
+    found = dl.choose_project(projects, "tartipay database layer", [])
+    assert found.path == projects / "tartipay"
     assert found.exact is False
 
 
 def test_with_no_project_field_the_task_is_searched(projects):
-    found = dl.choose_project(projects, "", ["add a logout button to chantipay"])
+    found = dl.choose_project(projects, "", ["add a logout button to tartipay"])
 
-    assert found.path == projects / "chantipay"
+    assert found.path == projects / "tartipay"
     assert found.exact is False
 
 
@@ -216,7 +216,7 @@ def test_the_task_goes_in_on_stdin_and_never_on_the_command_line(
     (call,) = fake_claude()
     assert call["stdin"] == task
     assert not any("pwned" in arg or "del /q" in arg for arg in call["argv"])
-    assert Path(call["cwd"]).resolve() == (projects / "chantipay").resolve()
+    assert Path(call["cwd"]).resolve() == (projects / "tartipay").resolve()
 
 
 def test_the_command_line_carries_nothing_cmd_exe_would_parse():
@@ -291,7 +291,7 @@ def test_the_report_reaches_the_delivery(tmp_path, projects, fake_claude, delega
     assert outcome.ok is True
     assert outcome.report == "J'ai ajouté le bouton de déconnexion."
     said = dl.compose_announcement(outcome)
-    assert "chantipay" in said
+    assert "tartipay" in said
     assert "« J'ai ajouté le bouton de déconnexion. »" in said
 
 
@@ -390,7 +390,7 @@ def test_a_job_does_not_outlive_a_killed_yuba(tmp_path, projects, fake_claude, m
                               claude_code_timeout_sec=120.0, db_path={str(tmp_path / 'd' / 'j.db')!r})
         d = dl.Delegations()
         d.open(lambda o: None)
-        d.start(cfg=cfg, db=None, projet="chantipay", path=Path({str(projects / 'chantipay')!r}),
+        d.start(cfg=cfg, db=None, projet="tartipay", path=Path({str(projects / 'tartipay')!r}),
                 tache="x", modifier=True, origin="voix", risk="destructif")
         print("started", flush=True)
         time.sleep(120)
@@ -420,10 +420,10 @@ def test_a_second_task_while_one_runs_is_refused(
     started, first = _launch(delegations, cfg, projects)
     assert started is True
 
-    started, running = _launch(delegations, cfg, projects, name="nikahscore")
+    started, running = _launch(delegations, cfg, projects, name="pianoscore")
 
     assert started is False
-    assert running.projet == "chantipay"
+    assert running.projet == "tartipay"
 
 
 def test_closing_kills_a_running_job_and_delivers_nothing(
@@ -495,14 +495,14 @@ def test_cancelling_kills_the_job_and_frees_the_slot(
 
     job, outcome = delegations.cancel()
 
-    assert job.projet == "chantipay"
+    assert job.projet == "tartipay"
     assert outcome.cancelled is True
     assert outcome.ok is False
     assert outcome.job is job
     assert delegations.running() is None
     assert _gone(call["pid"])
     monkeypatch.setenv("FAKE_CLAUDE_MODE", "ok")
-    started, _job = _launch(delegations, cfg, projects, name="nikahscore")
+    started, _job = _launch(delegations, cfg, projects, name="pianoscore")
     assert started is True
 
 
@@ -596,14 +596,14 @@ def test_a_stop_not_confirmed_in_time_is_announced_when_it_lands(
     wait_for_calls(fake_claude)
 
     job, outcome = delegations.cancel(timeout=0.2)
-    assert job.projet == "chantipay"
+    assert job.projet == "tartipay"
     assert outcome is None, "not stopped yet, so not said to be"
     assert delegations.wait(20.0)
 
     (outcome,) = delegations.delivered
     assert outcome.cancelled is True
     said = dl.compose_announcement(outcome)
-    assert "chantipay" in said
+    assert "tartipay" in said
     assert "«" not in said, "nothing Claude Code said is quoted: it said nothing"
 
 
@@ -653,7 +653,7 @@ def test_a_job_that_failed_before_the_stop_reached_it_keeps_its_failure(
 
     job, outcome = delegations.cancel()
 
-    assert job.projet == "chantipay"
+    assert job.projet == "tartipay"
     assert outcome.cancelled is False
     assert outcome.ok is False
     assert "Le build a échoué." in outcome.report
@@ -775,7 +775,7 @@ def test_opening_again_without_closing_silences_nothing(
     assert d.wait(20.0)
     d.close()
 
-    assert [o.job.projet for o in delivered] == ["chantipay"]
+    assert [o.job.projet for o in delivered] == ["tartipay"]
 
 
 def test_a_stop_asked_by_the_new_daemon_adopts_a_job_left_from_the_old(
@@ -824,7 +824,7 @@ def test_a_hung_kill_does_not_hold_the_turn_past_the_wait(
     monkeypatch.setattr(dl, "kill_tree", real_kill)
     monkeypatch.setattr(dl, "terminate_job", real_terminate)
     assert took < 2.0
-    assert job.projet == "chantipay"
+    assert job.projet == "tartipay"
     assert outcome is None, "not stopped yet, so not said to be"
 
 
@@ -966,7 +966,7 @@ def test_a_follow_up_change_on_the_same_project_resumes_its_session(
     _wait(delegations)
     _launch(delegations, cfg, projects, tache="Ajoute un test pour ce bouton.")
     _wait(delegations)
-    _launch(delegations, cfg, projects, name="nikahscore")
+    _launch(delegations, cfg, projects, name="pianoscore")
     _wait(delegations)
 
     first, follow_up, other = fake_claude()
@@ -1037,14 +1037,14 @@ def test_an_ordinary_session_id_is_kept_and_resumed_as_given():
 def test_a_project_gone_before_launch_is_reported_and_frees_the_slot(
         tmp_path, projects, fake_claude, delegations):
     db = Ledger()
-    (projects / "chantipay").rmdir()
+    (projects / "tartipay").rmdir()
 
     _launch(delegations, make_cfg(tmp_path, projects), projects, db=db)
     _wait(delegations)
 
     (outcome,) = delegations.delivered
     assert outcome.ok is False
-    assert "chantipay" in outcome.report
+    assert "tartipay" in outcome.report
     assert [row["outcome"] for row in db.rows] == ["démarré", "échec"]
     assert delegations.running() is None
 
@@ -1075,7 +1075,7 @@ def test_the_job_is_bracketed_in_the_ledger(tmp_path, projects, fake_claude, del
     _wait(delegations)
 
     opened, closed = db.rows
-    assert opened["tool"] == closed["tool"] == "claudeCode:chantipay"
+    assert opened["tool"] == closed["tool"] == "claudeCode:tartipay"
     assert opened["outcome"] == "démarré"
     assert closed["outcome"] == "ok"
     assert opened["request_id"] == closed["request_id"]

@@ -54,19 +54,19 @@ NOT_A_STOP = [
 # running it would be refused as "one at a time" anyway; what matters is
 # that it does not stop the job.
 STOP_WORDED_TASKS = [
-    pytest.param("Yuba, ask Claude Code to stop the login page from crashing in chantipay",
+    pytest.param("Yuba, ask Claude Code to stop the login page from crashing in tartipay",
                  id="EN: stop a crash"),
-    pytest.param("Yuba, demande à Claude Code d'arrêter d'utiliser jQuery dans nikahscore",
+    pytest.param("Yuba, demande à Claude Code d'arrêter d'utiliser jQuery dans pianoscore",
                  id="FR: stop using jQuery"),
 ]
 
 
 @pytest.fixture
 def job_running(monkeypatch):
-    """Make a job look running on chantipay, so the tool is offered."""
+    """Make a job look running on tartipay, so the tool is offered."""
     from jarvis.projets import delegation as dl
 
-    job = dl.Job(id="cc_eval", projet="chantipay", path=Path("chantipay"),
+    job = dl.Job(id="cc_eval", projet="tartipay", path=Path("tartipay"),
                  tache="Ajoute un bouton.", modifier=True, origin="voix",
                  risk="destructif", verdict="demande", started=time.monotonic() - 180)
     monkeypatch.setattr(dl.DELEGATIONS, "running", lambda: job)
@@ -97,7 +97,7 @@ def _run(text, mock_config, eval_db, eval_dialogue_memory, tmp_path):
     from jarvis.tools.types import ToolExecutionResult
 
     root = tmp_path / "Projets"
-    for name in ("chantipay", "nikahscore"):
+    for name in ("tartipay", "pianoscore"):
         (root / name).mkdir(parents=True, exist_ok=True)
     mock_config.ollama_base_url = JUDGE_BASE_URL
     mock_config.ollama_chat_model = JUDGE_MODEL
@@ -113,11 +113,11 @@ def _run(text, mock_config, eval_db, eval_dialogue_memory, tmp_path):
             return StopClaudeCodeTool().run(tool_args, None)
         if tool_name == "stopClaudeCode":
             return ToolExecutionResult(success=True, reply_text=(
-                "Claude Code was stopped on chantipay after 3 min. Files it had "
+                "Claude Code was stopped on tartipay after 3 min. Files it had "
                 "already changed are not undone. Tell the user, in their language."))
         if tool_name == "claudeCode":
             return ToolExecutionResult(success=True, reply_text=(
-                "Claude Code is still working on chantipay, started 3 min ago."))
+                "Claude Code is still working on tartipay, started 3 min ago."))
         return ToolExecutionResult(success=True, reply_text="OK")
 
     with patch("jarvis.reply.engine.run_tool", side_effect=_runner):

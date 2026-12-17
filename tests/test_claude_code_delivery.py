@@ -37,7 +37,7 @@ def wired(monkeypatch):
 
 def _outcome(origin="voix", ok=True, report="J'ai ajouté le bouton."):
     job = Job(
-        id="job1", projet="chantipay", path=Path("/p/chantipay"),
+        id="job1", projet="tartipay", path=Path("/p/tartipay"),
         tache="Ajoute un bouton.", modifier=True, origin=origin,
         risk="destructif", verdict="demande", started=time.monotonic(),
     )
@@ -61,7 +61,7 @@ def test_the_report_joins_the_conversation(wired):
 
     (message,) = dm.get_recent_messages()
     assert message["role"] == "assistant"
-    assert "chantipay" in message["content"]
+    assert "tartipay" in message["content"]
     assert "J'ai ajouté le bouton." in message["content"]
 
 
@@ -69,7 +69,7 @@ def test_the_report_reaches_the_stdout_bus(wired, capsys):
     daemon.deliver_delegation(_outcome())
 
     (event,) = _events(capsys, "delegation_done")
-    assert event["data"]["projet"] == "chantipay"
+    assert event["data"]["projet"] == "tartipay"
     assert event["data"]["ok"] is True
     assert "J'ai ajouté le bouton." in event["data"]["texte"]
 

@@ -31,9 +31,9 @@ def _line(data):
 
 
 def test_the_report_is_shown_as_her_message(win):
-    texte = "Claude Code a fini sur chantipay. J'ai ajouté le bouton."
+    texte = "Claude Code a fini sur tartipay. J'ai ajouté le bouton."
 
-    assert win.process_ipc_line(_line({"projet": "chantipay", "ok": True, "texte": texte}))
+    assert win.process_ipc_line(_line({"projet": "tartipay", "ok": True, "texte": texte}))
 
     assert win._messages[-1]["kind"] == "assistant"
     assert win._messages[-1]["text"] == texte
@@ -42,7 +42,7 @@ def test_the_report_is_shown_as_her_message(win):
 def test_a_report_without_text_shows_nothing(win):
     before = list(win._messages)
 
-    win.process_ipc_line(_line({"projet": "chantipay", "ok": True}))
+    win.process_ipc_line(_line({"projet": "tartipay", "ok": True}))
     win.process_ipc_line(_line("pas un objet"))
 
     assert win._messages == before
@@ -54,7 +54,7 @@ def test_a_window_not_yet_shown_takes_the_report_from_its_first_seeding(qapp, mo
     show it twice, the first copy above the turns that led to it."""
     from desktop_app import chat_window as cw
 
-    texte = "Claude Code a fini sur chantipay : « Fait. »"
+    texte = "Claude Code a fini sur tartipay : « Fait. »"
     monkeypatch.setattr(cw, "get_hot_window_messages", lambda: [
         {"role": "user", "content": "demande à Claude Code d'ajouter un bouton"},
         {"role": "assistant", "content": "C'est parti."},
@@ -62,7 +62,7 @@ def test_a_window_not_yet_shown_takes_the_report_from_its_first_seeding(qapp, mo
     ])
     w = cw.ChatWindow(daemon_available=True)
     try:
-        w.process_ipc_line(_line({"projet": "chantipay", "ok": True, "texte": texte}))
+        w.process_ipc_line(_line({"projet": "tartipay", "ok": True, "texte": texte}))
         assert w._messages == []
 
         w.show()
@@ -84,7 +84,7 @@ def test_a_report_the_seeding_will_not_bring_is_shown_at_once(qapp, monkeypatch)
     monkeypatch.setattr(cw, "get_hot_window_messages", lambda: [])
     w = cw.ChatWindow(daemon_available=True)
     try:
-        w.process_ipc_line(_line({"projet": "chantipay", "ok": True, "texte": "Fait."}))
+        w.process_ipc_line(_line({"projet": "tartipay", "ok": True, "texte": "Fait."}))
         assert [m["text"] for m in w._messages] == ["Fait."]
     finally:
         w.close()
