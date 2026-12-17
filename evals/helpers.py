@@ -44,17 +44,20 @@ JUDGE_BASE_URL = os.environ.get("EVAL_JUDGE_BASE_URL", "http://localhost:11434")
 #   EVAL_LLM_PROVIDER=openai_compatible \
 #   EVAL_LLM_BASE_URL=https://openrouter.ai/api/v1 \
 #   EVAL_LLM_API_KEY_ENV=OPENROUTER_API_KEY \
-#   EVAL_JUDGE_MODEL=openai/gpt-oss-120b ./scripts/run_evals.sh <suite>
+#   EVAL_JUDGE_MODEL=openai/gpt-oss-120b ./scripts/run_evals.sh --single <suite>
 #
 # Anthropic has a fixed endpoint, so it needs no base URL, but the judge
 # model must be one it serves: the default above is a local Ollama tag,
-# which the backend would send to local Ollama instead.
+# which Anthropic refuses.
 #
 #   EVAL_LLM_PROVIDER=anthropic EVAL_LLM_API_KEY_ENV=<variable holding the key> \
-#   EVAL_JUDGE_MODEL=claude-haiku-5-5 ./scripts/run_evals.sh <suite>
+#   EVAL_JUDGE_MODEL=claude-haiku-5-5 ./scripts/run_evals.sh --single <suite>
 #
 # Without it every `@requires_judge_llm` eval is skipped, and the skip
-# says which variable to set (`judge_llm_unavailable_reason`).
+# says which variable to set (`judge_llm_unavailable_reason`). A remote
+# provider takes `--single`: without it, and with local Ollama up, the
+# script runs its two local Ollama models in turn, each one set as
+# EVAL_JUDGE_MODEL.
 #
 # This is not a detail: the reply engine forces text-based tool calling
 # for models it classifies as SMALL, so a local small-model run never
@@ -561,14 +564,13 @@ KEPT_FROM_THE_USER = frozenset({
     "llm_thinking_enabled", "intent_judge_thinking_enabled", "dictation_thinking_enabled",
     # Profiles and behaviour.
     "active_profiles", "use_stdin", "voice_debug", "allowlist_bundles",
-    # Her voice, chosen by name or bundled.
+    # Her voice: the engine, its settings, the downloaded Piper models.
     "tts_enabled", "tts_engine", "tts_voice", "tts_rate",
     "tts_chatterbox_device", "tts_chatterbox_exaggeration", "tts_chatterbox_cfg_weight",
     "tts_piper_model_path", "tts_piper_voices", "tts_piper_speaker",
     "tts_piper_length_scale", "tts_piper_noise_scale", "tts_piper_noise_w",
     "tts_piper_sentence_silence",
     "tts_kokoro_voice", "tts_kokoro_lang_code", "tts_kokoro_speed",
-    "tts_kyutai_voice",
     "face_enabled", "face_framing",
     # Hearing: the device, the timings, her name, the recogniser.
     "voice_device", "sample_rate", "voice_min_energy",
@@ -602,8 +604,8 @@ KEPT_FROM_THE_USER = frozenset({
     "memory_digest_enabled", "tool_result_digest_enabled",
     "agentic_max_turns", "tool_selection_strategy", "tool_router_model",
     "tool_search_max_calls", "planner_model", "planner_enabled", "planner_timeout_sec",
-    # Location, inert while it is off; the web.
-    "location_cache_minutes", "location_cgnat_resolve_public_ip",
+    # How long a place is remembered; the web.
+    "location_cache_minutes",
     "web_search_enabled", "brave_search_api_key", "wikipedia_fallback_enabled",
     # Dictation and the reply language.
     "dictation_enabled", "dictation_hotkey", "dictation_filler_removal",
@@ -627,6 +629,10 @@ def _blanked(sandbox) -> Dict[str, Any]:
         "location_enabled": False,
         "location_auto_detect": False,
         "location_ip_address": None,
+        # The weather tool looks the place up whether location is on or
+        # not: behind a carrier's shared address (100.64.0.0/10) it would
+        # ask OpenDNS for the public one, and find the city from there.
+        "location_cgnat_resolve_public_ip": False,
         # His home city, and the names he taught the recogniser and the
         # dictation.
         "weather_city": "",
@@ -637,9 +643,11 @@ def _blanked(sandbox) -> Dict[str, Any]:
         "agenda_source": "",
         "claude_code_projects_dir": "",
         "mcps": {},
-        # A photograph of a face, and a recording of a voice to clone.
+        # A photograph of a face, a recording of a voice to clone, and a
+        # Kyutai voice, which can be a file made from one. No eval speaks.
         "face_portrait_path": "",
         "tts_chatterbox_audio_prompt": None,
+        "tts_kyutai_voice": "",
     }
 
 
@@ -729,15 +737,16 @@ def _anthropic_judge_missing() -> Optional[str]:
 
     if not names_provider_model("anthropic", JUDGE_MODEL):
         return (
-            f"EVAL_JUDGE_MODEL is {JUDGE_MODEL!r}, which is no Anthropic model and "
-            "would run on local Ollama: set EVAL_JUDGE_MODEL to a model Anthropic "
-            "serves (claude-...)"
+            f"EVAL_JUDGE_MODEL is {JUDGE_MODEL!r}, which is not a model Anthropic "
+            "serves: set EVAL_JUDGE_MODEL to an Anthropic model (claude-...)"
         )
     if not EVAL_LLM_API_KEY_ENV:
         return "EVAL_LLM_API_KEY_ENV is not set: name the variable that holds the Anthropic key"
     key = os.environ.get(EVAL_LLM_API_KEY_ENV, "")
     if not key:
         return f"{EVAL_LLM_API_KEY_ENV} is empty: it should hold the Anthropic key"
+    if not key.startswith("sk-ant-"):
+        return f"{EVAL_LLM_API_KEY_ENV} does not hold an Anthropic key (sk-ant-...)"
     served = get_llm_backend(MockConfig(llm_provider="anthropic", llm_api_key=key)).list_models(
         timeout_sec=10.0,
     )
@@ -756,9 +765,13 @@ def _openai_compatible_judge_missing() -> Optional[str]:
     """What keeps the judge from the OpenAI-compatible endpoint, or None."""
     import requests
 
+    from urllib.parse import urlparse
+
     if not EVAL_LLM_BASE_URL:
         return "EVAL_LLM_BASE_URL is not set: name the OpenAI-compatible endpoint"
     url = f"{EVAL_LLM_BASE_URL.rstrip('/')}/models"
+    # Named by its host alone: an address can carry an account token.
+    host = urlparse(EVAL_LLM_BASE_URL).hostname or "EVAL_LLM_BASE_URL"
     headers = {}
     key = os.environ.get(EVAL_LLM_API_KEY_ENV, "") if EVAL_LLM_API_KEY_ENV else ""
     if key:
@@ -766,9 +779,9 @@ def _openai_compatible_judge_missing() -> Optional[str]:
     try:
         resp = requests.get(url, headers=headers, timeout=10)
     except Exception as e:
-        return f"{url} could not be reached ({type(e).__name__})"
+        return f"the endpoint at {host} could not be reached ({type(e).__name__})"
     if resp.status_code != 200:
-        return f"{url} answered {resp.status_code}"
+        return f"the endpoint at {host} answered {resp.status_code} to /models"
     return None
 
 
@@ -797,23 +810,30 @@ def _ollama_judge_missing() -> Optional[str]:
 def judge_llm_unavailable_reason() -> Optional[str]:
     """What keeps the judge model out of reach, or None when it can be reached.
 
-    Asked of the provider the suite runs on (``EVAL_LLM_PROVIDER``), the
-    way ``call_judge_llm`` reaches it: Anthropic through its own backend,
-    an OpenAI-compatible endpoint through its free model listing, Ollama
+    Asked of the provider the suite runs on (``EVAL_LLM_PROVIDER``, read as
+    the backend factory reads it): Anthropic through its own backend, an
+    OpenAI-compatible endpoint through its free model listing, Ollama
     through ``/api/tags``. The answer is the skip reason of every
-    ``@requires_judge_llm`` eval, so it names what to set.
+    ``@requires_judge_llm`` eval, so it names what to set. A check that
+    fails is a reason too: it runs when the evals' conftest is imported,
+    where an exception would stop the whole run.
     """
-    if EVAL_LLM_PROVIDER == "anthropic":
-        return _anthropic_judge_missing()
-    if EVAL_LLM_PROVIDER != "ollama":
-        return _openai_compatible_judge_missing()
-    return _ollama_judge_missing()
+    from jarvis.config import LLM_PROVIDERS
 
-
-def is_judge_llm_available() -> bool:
-    """Whether the configured judge model can be reached
-    (``judge_llm_unavailable_reason`` says why not)."""
-    return judge_llm_unavailable_reason() is None
+    provider = (EVAL_LLM_PROVIDER or "").strip().lower()
+    if provider not in LLM_PROVIDERS:
+        return (
+            f"EVAL_LLM_PROVIDER is {EVAL_LLM_PROVIDER!r}, not one of "
+            f"{', '.join(LLM_PROVIDERS)}"
+        )
+    try:
+        if provider == "anthropic":
+            return _anthropic_judge_missing()
+        if provider == "openai_compatible":
+            return _openai_compatible_judge_missing()
+        return _ollama_judge_missing()
+    except Exception as e:
+        return f"the judge check failed ({type(e).__name__})"
 
 
 def call_judge_llm(system_prompt: str, user_prompt: str, timeout_sec: float = 120.0) -> Optional[str]:

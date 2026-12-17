@@ -34,8 +34,9 @@ class _Provider:
 
 @pytest.fixture
 def no_http(monkeypatch):
-    """The old check probed ``{base}/models`` with a Bearer header, which
-    Anthropic refuses. Nothing here goes through ``requests``."""
+    """Anthropic refuses the Bearer header an OpenAI-style ``/models``
+    probe sends, so the check asks through the backend: nothing here goes
+    through ``requests``."""
     import requests
 
     def refused(*args, **kwargs):
@@ -78,7 +79,6 @@ class TestOnAnthropic:
         provider = anthropic_lists(["claude-autre-modele", _MODEL])
 
         assert helpers.judge_llm_unavailable_reason() is None
-        assert helpers.is_judge_llm_available() is True
         asked = provider.asked_with[-1]
         assert asked.llm_provider == "anthropic"
         assert asked.llm_api_key == _KEY
@@ -101,7 +101,6 @@ class TestOnAnthropic:
         assert reason is not None
         assert "EVAL_JUDGE_MODEL" in reason
         assert "modele-local-invente:2b" in reason
-        assert helpers.is_judge_llm_available() is False
         assert provider.asked_with == [], "a tag Anthropic cannot serve needs no request"
 
     def test_no_variable_named_for_the_key_says_so(
@@ -137,9 +136,67 @@ class TestOnAnthropic:
 
         assert reason is not None and repr(_MODEL) in reason
 
+    def test_a_key_of_another_provider_is_named_as_such(
+        self, on_anthropic, anthropic_lists, monkeypatch,
+    ):
+        provider = anthropic_lists([_MODEL])
+        monkeypatch.setenv(_KEY_VAR, "sk-or-cle-inventee-0000")
+
+        reason = helpers.judge_llm_unavailable_reason()
+
+        assert reason is not None and _KEY_VAR in reason and "Anthropic key" in reason
+        assert provider.asked_with == []
+
+    def test_the_provider_is_read_as_the_backend_reads_it(
+        self, on_anthropic, anthropic_lists, monkeypatch,
+    ):
+        anthropic_lists([_MODEL])
+        monkeypatch.setattr(helpers, "EVAL_LLM_PROVIDER", " Anthropic ")
+
+        assert helpers.judge_llm_unavailable_reason() is None
+
+    def test_a_backend_that_raises_is_a_reason_not_a_crash(self, on_anthropic, monkeypatch):
+        import jarvis.llm
+
+        def broken(settings, model=None):
+            raise OSError("invented failure")
+
+        monkeypatch.setattr(jarvis.llm, "get_llm_backend", broken)
+
+        reason = helpers.judge_llm_unavailable_reason()
+
+        assert reason is not None and "OSError" in reason
+
 
 @pytest.mark.unit
 class TestOnTheOtherProviders:
+
+    def test_a_provider_the_backend_does_not_know_is_named(self, monkeypatch, no_http):
+        monkeypatch.setattr(helpers, "EVAL_LLM_PROVIDER", "fournisseur-invente")
+
+        reason = helpers.judge_llm_unavailable_reason()
+
+        assert reason is not None
+        assert "EVAL_LLM_PROVIDER" in reason and "fournisseur-invente" in reason
+
+    def test_an_endpoint_answering_no_is_named_by_its_host_alone(self, monkeypatch):
+        import requests
+
+        class _Refused:
+            status_code = 401
+
+        monkeypatch.setattr(helpers, "EVAL_LLM_PROVIDER", "openai_compatible")
+        monkeypatch.setattr(
+            helpers, "EVAL_LLM_BASE_URL",
+            "https://passerelle.example.invalid/v1?jeton=jeton-invente",
+        )
+        monkeypatch.setattr(requests, "get", lambda url, **kwargs: _Refused())
+
+        reason = helpers.judge_llm_unavailable_reason()
+
+        assert reason is not None
+        assert "passerelle.example.invalid" in reason and "401" in reason
+        assert "jeton-invente" not in reason
 
     def test_an_openai_compatible_endpoint_without_an_address_says_so(
         self, monkeypatch, no_http,
@@ -198,4 +255,3 @@ class TestOnTheOtherProviders:
         monkeypatch.setattr(requests, "get", lambda url, **kwargs: _Tags())
 
         assert helpers.judge_llm_unavailable_reason() is None
-        assert helpers.is_judge_llm_available() is True

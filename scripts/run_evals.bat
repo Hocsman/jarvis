@@ -14,9 +14,10 @@ REM
 REM An eval that runs the real chat model takes the real_model_config
 REM fixture (evals/conftest.py), never load_settings(): the fixture keeps the
 REM provider, the models and the keys, and blanks every field that describes
-REM the user or points at their data (the database moves into the sandbox,
-REM location goes off, the home city, the calendar, the projects folder and
-REM the MCP servers are unset), so nothing of the user's reaches a provider
+REM the user or points at their data (among them: the database moves into
+REM the sandbox, location goes off, the home city, the calendar, the
+REM projects folder and the MCP servers are unset), so nothing of the
+REM user's settings reaches a provider
 REM from a measurement. The guards in
 REM evals/test_evals_keep_the_core_out_of_the_repository.py and
 REM tests/test_evals_take_nothing_of_the_user.py hold it to that.
@@ -29,7 +30,10 @@ REM   EVAL_JUDGE_BASE_URL - Ollama base URL (default: http://localhost:11434)
 REM   EVAL_LLM_PROVIDER   - ollama (default), openai_compatible or anthropic.
 REM                         On anthropic, EVAL_JUDGE_MODEL must be an Anthropic
 REM                         model (e.g. claude-haiku-5-5), or the judged evals
-REM                         are skipped with the reason
+REM                         are skipped with the reason. A remote provider
+REM                         takes --single: with local Ollama up, the
+REM                         two-model pass sets EVAL_JUDGE_MODEL to its
+REM                         local Ollama models
 REM   EVAL_LLM_BASE_URL   - The OpenAI-compatible endpoint (Anthropic needs none)
 REM   EVAL_LLM_API_KEY_ENV - Name of the variable that holds the provider's key
 REM   EVAL_REPEAT_COUNT   - Number of times to run each test (default: 1; use 3

@@ -801,10 +801,12 @@ def real_model_config(_bac_a_sable, request):
       beside the database into its system prompt, so the real ``db_path``
       would send the user's own ``profil.md`` and ``regles.md`` to whichever
       provider the settings name. The model starts from an empty memory.
-    - Location is off, with no address. With it on, the engine resolves the
-      user's city from caches and a GeoIP database kept under the data home,
-      may probe the network for the public address, and puts the city in
-      the prompt.
+    - Location is off, with no address and no public address looked up
+      (``location_cgnat_resolve_public_ip``). With it on, the engine
+      resolves the user's city from caches and a GeoIP database kept under
+      the data home, may probe the network for the public address, and puts
+      the city in the prompt; the weather tool looks the place up even with
+      it off.
     - The home city (``weather_city``) and the names taught to the
       recogniser and the dictation (``whisper_vocabulary``,
       ``dictation_custom_dictionary``) are empty.
@@ -813,13 +815,17 @@ def real_model_config(_bac_a_sable, request):
       unset, so an eval that offers every tool reaches none of the user's
       data through ``readAgenda``, ``projectActivity``, ``claudeCode`` or a
       server of theirs.
-    - The portrait (``face_portrait_path``) and the voice recording to clone
-      (``tts_chatterbox_audio_prompt``) are unset.
+    - The portrait (``face_portrait_path``), the voice recording to clone
+      (``tts_chatterbox_audio_prompt``) and the Kyutai voice
+      (``tts_kyutai_voice``, which can be a file made from a recording) are
+      unset.
 
     An eval that needs one of these sets an invented value of its own with
     ``dataclasses.replace``. What still reaches the provider is the query
-    the eval types and the prompt the engine builds around an empty memory,
-    no location and none of the user's data.
+    the eval types and the prompt the engine builds around an empty memory
+    and no location. The settings do not fence the file system: a tool that
+    reads the home folder (``localFiles``) still reaches the user's files if
+    the model calls it.
     """
     from jarvis.config import load_settings
 

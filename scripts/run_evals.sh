@@ -13,9 +13,10 @@
 # An eval that runs the real chat model takes the `real_model_config`
 # fixture (evals/conftest.py), never `load_settings()`: the fixture keeps the
 # provider, the models and the keys, and blanks every field that describes
-# the user or points at their data (the database moves into the sandbox,
-# location goes off, the home city, the calendar, the projects folder and
-# the MCP servers are unset), so nothing of the user's reaches a provider
+# the user or points at their data (among them: the database moves into
+# the sandbox, location goes off, the home city, the calendar, the
+# projects folder and the MCP servers are unset), so nothing of the
+# user's settings reaches a provider
 # from a measurement. The guards in
 # evals/test_evals_keep_the_core_out_of_the_repository.py and
 # tests/test_evals_take_nothing_of_the_user.py hold it to that.
@@ -28,7 +29,10 @@
 #   EVAL_LLM_PROVIDER   - ollama (default), openai_compatible or anthropic.
 #                         On anthropic, EVAL_JUDGE_MODEL must be an Anthropic
 #                         model (e.g. claude-haiku-5-5), or the judged evals
-#                         are skipped with the reason
+#                         are skipped with the reason. A remote provider
+#                         takes --single: with local Ollama up, the
+#                         two-model pass sets EVAL_JUDGE_MODEL to its
+#                         local Ollama models
 #   EVAL_LLM_BASE_URL   - The OpenAI-compatible endpoint (Anthropic needs none)
 #   EVAL_LLM_API_KEY_ENV - Name of the variable that holds the provider's key
 #   EVAL_REPEAT_COUNT   - Number of times to run each test (default: 1; use 3 when tuning prompts to surface flakiness)

@@ -61,9 +61,11 @@ def _an_invented_life(home: Path) -> dict:
         },
         "face_portrait_path": str(home / "portrait.png"),
         "tts_chatterbox_audio_prompt": str(home / "voix.wav"),
+        "tts_kyutai_voice": str(home / "voix-clonee.safetensors"),
         "location_enabled": True,
         "location_auto_detect": True,
         "location_ip_address": "203.0.113.42",
+        "location_cgnat_resolve_public_ip": True,
     }
 
 
@@ -95,6 +97,10 @@ def test_nothing_that_describes_the_user_reaches_an_eval(monkeypatch, tmp_path):
     assert sandbox in Path(evaluated.db_path).parents, evaluated.db_path
     assert evaluated.location_enabled is False
     assert evaluated.location_auto_detect is False
+    # The weather tool looks the place up without asking whether location
+    # is on: behind a carrier's shared address it would ask OpenDNS for the
+    # public one, and find the city from there.
+    assert evaluated.location_cgnat_resolve_public_ip is False
 
 
 @pytest.mark.unit
@@ -144,3 +150,21 @@ def test_a_setting_nobody_decided_on_stops_the_evals(monkeypatch, tmp_path):
 
     with pytest.raises(RuntimeError, match="favourite_bakery"):
         settings_without_the_user(newer, tmp_path / "bac-a-sable")
+
+
+@pytest.mark.unit
+def test_a_name_settings_no_longer_has_stops_the_evals(monkeypatch, tmp_path):
+    """The lists name the fields as they are, so they read as the record of
+    what an eval takes from the user."""
+    settings = _load(monkeypatch, tmp_path, {})
+    gone = "brave_search_api_key"
+    fewer = dataclasses.make_dataclass(
+        "WithOneLess",
+        [(f.name, f.type) for f in dataclasses.fields(settings) if f.name != gone],
+        frozen=True,
+    )
+    older = fewer(**{f.name: getattr(settings, f.name)
+                     for f in dataclasses.fields(settings) if f.name != gone})
+
+    with pytest.raises(RuntimeError, match=gone):
+        settings_without_the_user(older, tmp_path / "bac-a-sable")
