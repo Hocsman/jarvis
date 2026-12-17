@@ -44,7 +44,20 @@ JUDGE_BASE_URL = os.environ.get("EVAL_JUDGE_BASE_URL", "http://localhost:11434")
 #   EVAL_LLM_PROVIDER=openai_compatible \
 #   EVAL_LLM_BASE_URL=https://openrouter.ai/api/v1 \
 #   EVAL_LLM_API_KEY_ENV=OPENROUTER_API_KEY \
-#   EVAL_JUDGE_MODEL=openai/gpt-oss-120b ./scripts/run_evals.sh <suite>
+#   EVAL_JUDGE_MODEL=openai/gpt-oss-120b ./scripts/run_evals.sh --single <suite>
+#
+# Anthropic has a fixed endpoint, so it needs no base URL, but the judge
+# model must be one it serves: the default above is a local Ollama tag,
+# which Anthropic refuses.
+#
+#   EVAL_LLM_PROVIDER=anthropic EVAL_LLM_API_KEY_ENV=<variable holding the key> \
+#   EVAL_JUDGE_MODEL=claude-haiku-5-5 ./scripts/run_evals.sh --single <suite>
+#
+# Without it every `@requires_judge_llm` eval is skipped, and the skip
+# says which variable to set (`judge_llm_unavailable_reason`). A remote
+# provider takes `--single`: without it, and with local Ollama up, the
+# script runs its two local Ollama models in turn, each one set as
+# EVAL_JUDGE_MODEL.
 #
 # This is not a detail: the reply engine forces text-based tool calling
 # for models it classifies as SMALL, so a local small-model run never
@@ -524,6 +537,146 @@ class MockConfig:
             ) from None
 
 
+# =============================================================================
+# The user's settings, without the user
+# =============================================================================
+#
+# The evals that must run the real chat model take the user's own settings
+# (``real_model_config`` in conftest.py), since mocking the model would test
+# the mock. What an eval takes from them is named here, field by field:
+# the provider, the models, the keys, and how the assistant behaves. Every
+# other field describes the user or points at their data, and is blanked.
+#
+# A field of ``Settings`` that is in neither list stops the evals that run
+# on the real settings until someone decides which list it belongs to: it
+# could be the next one that describes the user.
+
+KEPT_FROM_THE_USER = frozenset({
+    # Storage: the vector extension is a library, not the user's data.
+    "sqlite_vss_path",
+    # The provider, the models and the keys.
+    "llm_provider", "llm_base_url", "llm_api_key", "llm_api_key_env",
+    "llm_chat_model", "llm_extra_body", "auto_redact_before_cloud",
+    "embedding_provider", "embedding_base_url", "embedding_api_key", "embedding_model",
+    "ollama_base_url", "ollama_embed_model", "ollama_chat_model",
+    "llm_chat_timeout_sec", "llm_tools_timeout_sec", "tool_router_timeout_sec",
+    "llm_digest_timeout_sec", "llm_embedding_timeout_sec", "llm_profile_select_timeout_sec",
+    "llm_thinking_enabled", "intent_judge_thinking_enabled", "dictation_thinking_enabled",
+    # Profiles and behaviour.
+    "active_profiles", "use_stdin", "voice_debug", "allowlist_bundles",
+    # Her voice: the engine, its settings, the downloaded Piper models.
+    "tts_enabled", "tts_engine", "tts_voice", "tts_rate",
+    "tts_chatterbox_device", "tts_chatterbox_exaggeration", "tts_chatterbox_cfg_weight",
+    "tts_piper_model_path", "tts_piper_voices", "tts_piper_speaker",
+    "tts_piper_length_scale", "tts_piper_noise_scale", "tts_piper_noise_w",
+    "tts_piper_sentence_silence",
+    "tts_kokoro_voice", "tts_kokoro_lang_code", "tts_kokoro_speed",
+    "face_enabled", "face_framing",
+    # Hearing: the device, the timings, her name, the recogniser.
+    "voice_device", "sample_rate", "voice_min_energy",
+    "voice_block_seconds", "voice_collect_seconds", "voice_max_collect_seconds",
+    "wake_word", "wake_aliases", "wake_fuzzy_ratio",
+    "whisper_model", "whisper_backend", "whisper_device", "whisper_compute_type",
+    "whisper_vad", "whisper_min_confidence", "whisper_no_speech_threshold",
+    "whisper_language", "whisper_min_audio_duration", "whisper_min_word_length",
+    "vad_enabled", "vad_aggressiveness", "vad_frame_ms", "vad_pre_roll_ms",
+    "endpoint_silence_ms", "max_utterance_ms", "tts_max_utterance_ms",
+    "echo_energy_threshold", "echo_tolerance", "voice_echo_cancellation",
+    "stop_commands", "stop_command_fuzzy_ratio",
+    # The app.
+    "tune_enabled", "hot_window_enabled", "hot_window_seconds", "low_power_mode",
+    "update_check_enabled", "restart_on_new_code", "ui",
+    # What she does on her own, and with whom she checks.
+    "reminders_enabled", "reminder_model", "reminder_timeout_sec", "reminder_default_hour",
+    "reminder_tick_sec", "reminder_late_grace_sec", "reminder_max_attempts",
+    "appris_model", "appris_jours", "appris_max_propositions", "appris_seuil_doublon",
+    "appris_timeout_sec",
+    "routines_enabled", "routine_tick_sec", "routine_late_grace_sec", "routine_max_steriles",
+    "claude_code_command", "claude_code_timeout_sec",
+    "confirmation_ttl_sec", "confirmation_hot_window_sec", "confirmation_model",
+    "confirmation_timeout_sec",
+    "latency_journal_enabled", "latency_journal_days",
+    "intent_judge_model", "intent_judge_timeout_sec", "transcript_buffer_duration_sec",
+    # Memory and the reply loop.
+    "dialogue_memory_timeout", "dialogue_context_max_chars",
+    "memory_enrichment_max_results", "memory_enrichment_source", "memory_extractor_model",
+    "tool_carryover_max_turns", "tool_carryover_per_entry_chars",
+    "memory_digest_enabled", "tool_result_digest_enabled",
+    "agentic_max_turns", "tool_selection_strategy", "tool_router_model",
+    "tool_search_max_calls", "planner_model", "planner_enabled", "planner_timeout_sec",
+    # How long a place is remembered; the web.
+    "location_cache_minutes",
+    "web_search_enabled", "brave_search_api_key", "wikipedia_fallback_enabled",
+    # Dictation and the reply language.
+    "dictation_enabled", "dictation_hotkey", "dictation_filler_removal",
+    "response_language",
+})
+
+
+def _blanked(sandbox) -> Dict[str, Any]:
+    """Every field that describes the user or points at their data, with
+    the value an eval takes instead."""
+    from pathlib import Path
+
+    return {
+        # The engine reads the memory core beside the database (his
+        # ``profil.md``, ``regles.md``, goals and tool policy) into its
+        # system prompt, and the provider would receive it.
+        "db_path": str(Path(sandbox) / "jarvis.db"),
+        # With location on, the engine resolves his city from caches and a
+        # GeoIP database under the data home, may probe the network for
+        # the public address, and puts the city in the prompt.
+        "location_enabled": False,
+        "location_auto_detect": False,
+        "location_ip_address": None,
+        # The weather tool looks the place up whether location is on or
+        # not: behind a carrier's shared address (100.64.0.0/10) it would
+        # ask OpenDNS for the public one, and find the city from there.
+        "location_cgnat_resolve_public_ip": False,
+        # His home city, and the names he taught the recogniser and the
+        # dictation.
+        "weather_city": "",
+        "whisper_vocabulary": [],
+        "dictation_custom_dictionary": [],
+        # His calendar (the address is a credential), his repositories,
+        # and the servers that reach his files and accounts.
+        "agenda_source": "",
+        "claude_code_projects_dir": "",
+        "mcps": {},
+        # A photograph of a face, a recording of a voice to clone, and a
+        # Kyutai voice, which can be a file made from one. No eval speaks.
+        "face_portrait_path": "",
+        "tts_chatterbox_audio_prompt": None,
+        "tts_kyutai_voice": "",
+    }
+
+
+def settings_without_the_user(settings, sandbox):
+    """``settings`` with every field that describes the user blanked.
+
+    The fields in ``KEPT_FROM_THE_USER`` stay as the user set them; the
+    others take the values ``_blanked`` gives, the database inside
+    ``sandbox``. A field of ``settings`` in neither raises, naming it.
+    """
+    import dataclasses
+
+    blanks = _blanked(sandbox)
+    names = {f.name for f in dataclasses.fields(settings)}
+    undecided = sorted(names - KEPT_FROM_THE_USER - blanks.keys())
+    if undecided:
+        raise RuntimeError(
+            f"Settings fields neither kept nor blanked for the evals: {undecided}. "
+            "Add each to KEPT_FROM_THE_USER or to _blanked in evals/helpers.py; "
+            "a field that describes the user or points at their data is blanked."
+        )
+    unknown = sorted((KEPT_FROM_THE_USER | blanks.keys()) - names)
+    if unknown:
+        raise RuntimeError(
+            f"evals/helpers.py names fields Settings does not have: {unknown}"
+        )
+    return dataclasses.replace(settings, **blanks)
+
+
 def is_generic_greeting(response: str) -> bool:
     """Check if response is a generic greeting that ignores the query."""
     generic_patterns = [
@@ -571,46 +724,116 @@ class JudgeVerdict:
     criteria_scores: Dict[str, float] = field(default_factory=dict)
 
 
-def is_judge_llm_available() -> bool:
-    """Check whether the configured judge model can be reached.
+def _anthropic_judge_missing() -> Optional[str]:
+    """What keeps the judge from Anthropic, or None when it serves it.
 
-    Provider-aware: an OpenAI-compatible endpoint is probed with a free
-    model listing rather than Ollama's ``/api/tags``, which would report
-    every remote model as missing and silently skip the whole suite.
+    Asked through the backend ``call_judge_llm`` uses. The model listing is
+    free; Anthropic refuses the Bearer header an OpenAI-compatible probe
+    sends, so that probe would report it out of reach every time.
     """
+    import re
+    from jarvis.config import names_provider_model
+    from jarvis.llm import get_llm_backend
+
+    if not names_provider_model("anthropic", JUDGE_MODEL):
+        return (
+            f"EVAL_JUDGE_MODEL is {JUDGE_MODEL!r}, which is not a model Anthropic "
+            "serves: set EVAL_JUDGE_MODEL to an Anthropic model (claude-...)"
+        )
+    if not EVAL_LLM_API_KEY_ENV:
+        return "EVAL_LLM_API_KEY_ENV is not set: name the variable that holds the Anthropic key"
+    key = os.environ.get(EVAL_LLM_API_KEY_ENV, "")
+    if not key:
+        return f"{EVAL_LLM_API_KEY_ENV} is empty: it should hold the Anthropic key"
+    if not key.startswith("sk-ant-"):
+        return f"{EVAL_LLM_API_KEY_ENV} does not hold an Anthropic key (sk-ant-...)"
+    served = get_llm_backend(MockConfig(llm_provider="anthropic", llm_api_key=key)).list_models(
+        timeout_sec=10.0,
+    )
+    if not served:
+        return (
+            f"Anthropic listed no model: the key in {EVAL_LLM_API_KEY_ENV} was refused, "
+            "or the API is out of reach"
+        )
+    # An older model is listed with its date, and answers to its name without it.
+    if JUDGE_MODEL not in {re.sub(r"-\d{8}$", "", name) for name in served} | set(served):
+        return f"Anthropic does not serve {JUDGE_MODEL!r}: set EVAL_JUDGE_MODEL to a model it lists"
+    return None
+
+
+def _openai_compatible_judge_missing() -> Optional[str]:
+    """What keeps the judge from the OpenAI-compatible endpoint, or None."""
     import requests
 
-    if EVAL_LLM_PROVIDER != "ollama":
-        if not EVAL_LLM_BASE_URL:
-            return False
-        headers = {}
-        key = os.environ.get(EVAL_LLM_API_KEY_ENV, "") if EVAL_LLM_API_KEY_ENV else ""
-        if key:
-            headers["Authorization"] = f"Bearer {key}"
-        try:
-            resp = requests.get(
-                f"{EVAL_LLM_BASE_URL.rstrip('/')}/models", headers=headers, timeout=10,
-            )
-            return resp.status_code == 200
-        except Exception:
-            return False
+    from urllib.parse import urlparse
 
+    if not EVAL_LLM_BASE_URL:
+        return "EVAL_LLM_BASE_URL is not set: name the OpenAI-compatible endpoint"
+    url = f"{EVAL_LLM_BASE_URL.rstrip('/')}/models"
+    # Named by its host alone: an address can carry an account token.
+    host = urlparse(EVAL_LLM_BASE_URL).hostname or "EVAL_LLM_BASE_URL"
+    headers = {}
+    key = os.environ.get(EVAL_LLM_API_KEY_ENV, "") if EVAL_LLM_API_KEY_ENV else ""
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
     try:
-        # First check if Ollama is running
-        resp = requests.get(f"{JUDGE_BASE_URL.rstrip('/')}/api/tags", timeout=2)
+        resp = requests.get(url, headers=headers, timeout=10)
+    except Exception as e:
+        return f"the endpoint at {host} could not be reached ({type(e).__name__})"
+    if resp.status_code != 200:
+        return f"the endpoint at {host} answered {resp.status_code} to /models"
+    return None
+
+
+def _ollama_judge_missing() -> Optional[str]:
+    """What keeps the judge from local Ollama, or None when it has it."""
+    import requests
+
+    url = f"{JUDGE_BASE_URL.rstrip('/')}/api/tags"
+    try:
+        resp = requests.get(url, timeout=2)
         if resp.status_code != 200:
-            return False
+            return f"Ollama at {JUDGE_BASE_URL} answered {resp.status_code}"
+        models = resp.json().get("models", [])
+    except Exception as e:
+        return f"Ollama could not be reached at {JUDGE_BASE_URL} ({type(e).__name__})"
+    # The judge model, or another tag of it.
+    judge_base = JUDGE_MODEL.split(":")[0]
+    if any(judge_base in m.get("name", "").split(":")[0] for m in models):
+        return None
+    return (
+        f"Ollama at {JUDGE_BASE_URL} has no {JUDGE_MODEL}: pull it, or set "
+        "EVAL_JUDGE_MODEL to a model it has"
+    )
 
-        # Check if the judge model is available
-        data = resp.json()
-        models = data.get("models", [])
-        model_names = [m.get("name", "").split(":")[0] for m in models]
 
-        # Check if our judge model (or a variant) is available
-        judge_base = JUDGE_MODEL.split(":")[0]
-        return any(judge_base in name for name in model_names)
-    except Exception:
-        return False
+def judge_llm_unavailable_reason() -> Optional[str]:
+    """What keeps the judge model out of reach, or None when it can be reached.
+
+    Asked of the provider the suite runs on (``EVAL_LLM_PROVIDER``, read as
+    the backend factory reads it): Anthropic through its own backend, an
+    OpenAI-compatible endpoint through its free model listing, Ollama
+    through ``/api/tags``. The answer is the skip reason of every
+    ``@requires_judge_llm`` eval, so it names what to set. A check that
+    fails is a reason too: it runs when the evals' conftest is imported,
+    where an exception would stop the whole run.
+    """
+    from jarvis.config import LLM_PROVIDERS
+
+    provider = (EVAL_LLM_PROVIDER or "").strip().lower()
+    if provider not in LLM_PROVIDERS:
+        return (
+            f"EVAL_LLM_PROVIDER is {EVAL_LLM_PROVIDER!r}, not one of "
+            f"{', '.join(LLM_PROVIDERS)}"
+        )
+    try:
+        if provider == "anthropic":
+            return _anthropic_judge_missing()
+        if provider == "openai_compatible":
+            return _openai_compatible_judge_missing()
+        return _ollama_judge_missing()
+    except Exception as e:
+        return f"the judge check failed ({type(e).__name__})"
 
 
 def call_judge_llm(system_prompt: str, user_prompt: str, timeout_sec: float = 120.0) -> Optional[str]:

@@ -14,9 +14,10 @@ plausible-looking one is easy to produce. So the contract this file pins is:
 These run against the **real** chat model (only the tool layer is faked):
 mocking the model would test the mock, not the behaviour the system prompt is
 supposed to produce. They take ``real_model_config``: the user's settings with
-the database moved into the sandbox and location off, so the model starts from
-an empty memory and neither the user's own profile nor their whereabouts leave
-the machine for a measurement.
+every field that describes the user blanked (the database moved into the
+sandbox, location off, no home city, calendar, projects folder or MCP server),
+so the model starts from an empty memory and neither the user's own profile
+nor their whereabouts leave the machine for a measurement.
 
 ``TestTheNoteOnAPlannedStep`` measures the failure note where the engine
 runs a planned step itself (the planner's direct execution, a small chat

@@ -9,11 +9,13 @@ eval run from there would then read it back into its prompt, and measure a
 different assistant from the one under test.
 
 The evals that need the real chat model take ``real_model_config``: the
-user's settings with the database moved into the sandbox. The engine reads
-the core beside the database into its system prompt, and a real ``db_path``
-would send the user's own ``profil.md`` and ``regles.md`` to whichever
-provider the settings name. The model is the thing under test; the user's
-life is not part of it.
+user's settings with every field that describes the user blanked, the
+database moved into the sandbox among them. The engine reads the core
+beside the database into its system prompt, and a real ``db_path`` would
+send the user's own ``profil.md`` and ``regles.md`` to whichever provider
+the settings name; the home city, the calendar, the projects folder and
+the MCP servers would let a turn reach the rest. The model is the thing
+under test; the user's life is not part of it.
 
 Nor does an eval move the orb of a running Jarvis: the assistant's state
 reaches the desktop app through a file in the system temp directory, and
@@ -82,6 +84,29 @@ def _settings_from_a_marker_config(monkeypatch, tmp_path):
     monkeypatch.setenv("JARVIS_CONFIG_PATH", str(marque))
 
 
+# An invented user: who they are, where they are, where their data lives.
+_AN_INVENTED_LIFE = {
+    "weather_city": "Port-Ondine",
+    "whisper_vocabulary": ["Maelys Quervran"],
+    "dictation_custom_dictionary": ["Ondinexa"],
+    "agenda_source": "https://calendrier.example.invalid/prive/7f3a9c/basic.ics",
+    "claude_code_projects_dir": "C:/maison-inventee/Projets",
+    "mcps": {"fichiers": {"command": "serveur-de-fichiers-invente"}},
+    "face_portrait_path": "C:/maison-inventee/portrait.png",
+    "location_ip_address": "203.0.113.42",
+}
+
+
+@pytest.fixture
+def _settings_from_an_invented_life(monkeypatch, tmp_path):
+    """Load the settings from a config file that describes an invented user."""
+    import json
+
+    vie = tmp_path / "config.json"
+    vie.write_text(json.dumps(_AN_INVENTED_LIFE), encoding="utf-8")
+    monkeypatch.setenv("JARVIS_CONFIG_PATH", str(vie))
+
+
 @pytest.mark.unit
 def test_what_an_eval_remembers_is_written_outside_the_repository(mock_config):
     from jarvis.memory.core import MemoryCore, SECTION_PROFILE
@@ -130,7 +155,7 @@ def test_the_real_model_config_keeps_the_user_out_of_the_prompt(
 def test_the_real_model_config_keeps_the_real_model(
     _settings_from_a_marker_config, real_model_config
 ):
-    """Only the database and the location move: the models are the point.
+    """What describes the user goes, the models stay: they are the point.
 
     Measured against values no default carries, so a fixture that rebuilt
     the settings from scratch would fail here."""
@@ -138,6 +163,23 @@ def test_the_real_model_config_keeps_the_real_model(
     assert real_model_config.llm_chat_model == _MARKER_CONFIG["ollama_chat_model"]
     assert real_model_config.ollama_base_url == _MARKER_CONFIG["ollama_base_url"]
     assert real_model_config.intent_judge_model == _MARKER_CONFIG["intent_judge_model"]
+
+
+@pytest.mark.unit
+def test_the_real_model_config_carries_nothing_that_describes_the_user(
+    _settings_from_an_invented_life, real_model_config
+):
+    """The fixture blanks them, so an eval that offers every tool reaches
+    neither a calendar, nor a repository, nor a server of the user's."""
+    from jarvis.config import load_settings
+
+    loaded = load_settings()
+    assert all(getattr(loaded, name) for name in _AN_INVENTED_LIFE), (
+        "the invented life did not load, so the test proves nothing"
+    )
+    carried = {name: getattr(real_model_config, name) for name in _AN_INVENTED_LIFE
+               if getattr(real_model_config, name)}
+    assert not carried, f"real_model_config still carries {carried}"
 
 
 @pytest.mark.unit

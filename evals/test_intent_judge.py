@@ -105,7 +105,7 @@ from dataclasses import dataclass
 from typing import Optional, List, Union
 
 from helpers import (JUDGE_MODEL, JUDGE_BASE_URL, MockConfig, fisher_two_sided,
-                     is_judge_llm_available, rate, to_terminal)
+                     rate, to_terminal)
 from jarvis.listening.echo_detection import (
     carries_a_word_she_did_not_say, picks_her_words_out,
 )
