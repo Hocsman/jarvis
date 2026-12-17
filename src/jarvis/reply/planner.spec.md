@@ -94,15 +94,20 @@ argument is listed only when its name and every one of its values are
 plain names (`tools/naming.py`), whole numbers included but not true and
 false, and there are at most `MAX_LISTED_VALUES` (12) of them; a longer
 list is left out rather than cut, since a cut list reads as the whole
-set. An argument that fails any of these is not written, and the planner
-reads it as it reads an argument with no list.
+set. A server can also declare as many listed arguments as it likes, so
+one entry's listed part stays within `MAX_LISTED_CHARS` (200 characters):
+arguments are taken in schema order, and one whose list would pass the
+budget is left out whole. An argument that fails any of these is not
+written, the planner reads it as it reads an argument with no list, and a
+debug line counts the tool's arguments left out.
 
 Measured on `readAgenda`, Claude Haiku 5.5 as planner and chat model: a
 question naming a weekday had its first call name that day 58 times in
 60 with the values shown against 44 in 60 without (p = 0.0005), and
 `remember`, whose `kind` is listed on every turn, was called on no turn
-of either arm (`tools/builtin/agenda/read_agenda.spec.md`, What the
-evals hold). Small models have not been measured on it.
+of either arm, on sentences none of which asks for anything to be
+remembered (`tools/builtin/agenda/read_agenda.spec.md`, What the evals
+hold). Small models have not been measured on it.
 
 ### Prompt contract (plan_query)
 

@@ -167,7 +167,7 @@ Every miss of the free-text arm is the user's own word handed to the tool (`mard
 | `remember`, which lists its values too, is left alone | 100 of 100 | 100 of 100 | p = 1 |
 | a sentence about something else leaves the agenda alone | 40 of 40 | 40 of 40 | p = 1 |
 
-Every miss on either arm is a French weekday handed to the tool as said (`mardi`, `samedi`, `mercredi`); the two left with the words shown are both "J'ai quoi mardi ?".
+Every miss on either arm is a French weekday handed to the tool as said (`mardi`, `samedi`, `mercredi`); the two left with the words shown are both "J'ai quoi mardi ?". None of the sentences asks for anything to be remembered, so the `remember` row says the listed `kind` drew no call there, not how it moves calls near what `remember` is for.
 
 **The other tools, with it in the catalogue.** The descriptions are read together, so a new one can move requests meant for another (`../../selection.spec.md`). The router alone, on the catalogue the settings offer with `readAgenda` in it against the same catalogue without, interleaved call by call, 14 rounds:
 

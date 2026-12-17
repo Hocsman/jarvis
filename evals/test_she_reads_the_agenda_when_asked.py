@@ -51,7 +51,7 @@ on his agenda and 20 elsewhere.
 `TestThePlannerShownTheWordsADayTakes` alternates the planner's
 catalogue as it ships, where an argument that lists its values is written
 with them (`day: one of today, tomorrow, ...`), and the same catalogue with
-the description alone, on questions naming a weekday in five languages and
+the description alone, on questions naming a weekday in four languages and
 on the sentences elsewhere. It counts the day the first call names, that
 the agenda is left alone elsewhere, and that `remember`, which lists its
 values too and is offered on every turn, is not called. It passes when the
@@ -209,8 +209,6 @@ KINDS: Dict[str, Kind] = {k.name: k for k in (
     Kind("elsewhere", ELSEWHERE, {"leaves it alone": _leaves_it}),
 )}
 
-MEASURES: Tuple[str, ...] = tuple(m for kind in KINDS.values() for m in kind.measures)
-
 
 # ── One turn ──────────────────────────────────────────────────────────
 
@@ -316,7 +314,7 @@ def _one_free_text_day():
 @dataclass
 class Comparison:
     arms: Tuple[str, ...]
-    measures: Tuple[str, ...] = MEASURES
+    measures: Tuple[str, ...]
     hits: Dict[Tuple[str, str], int] = field(default_factory=dict)
     calls: Dict[Tuple[str, str], int] = field(default_factory=dict)
     misses: List[str] = field(default_factory=list)
@@ -494,7 +492,7 @@ class TestAListedDayAgainstAFreeOne:
             f"today {TODAY.isoformat()}",
         )
 
-        for measure in MEASURES:
+        for measure in result.measures:
             worse = result.hits[("shipped", measure)] < result.hits[("one free-text day", measure)]
             assert not (worse and result.p(measure) < SIGNIFICANT), (
                 f"With the shipped arguments she does worse on {measure!r}."
@@ -504,7 +502,7 @@ class TestAListedDayAgainstAFreeOne:
 # ── The planner, shown the words a day takes ──────────────────────────
 
 
-# A question naming a weekday, in five languages: the word the planner
+# A question naming a weekday, in four languages: the word the planner
 # writes into the plan when it does not know the words `day` takes. Each
 # is two days off or more, so the next such day is the one asked about.
 WEEKDAY_QUESTIONS = (

@@ -1,17 +1,18 @@
 """The planner is shown the values an argument takes when its schema lists them.
 
 The planner writes each tool step's arguments before the chat model calls
-anything, and the chat model follows the plan. It reads each tool as a
-name and the first line of its description. An argument whose schema
-lists the values it takes (an ``enum``, such as ``readAgenda``'s ``day``)
-was therefore written in the user's language: the plan said
-``day='mardi'``, the chat model copied it into the call, and the tool
-refused the call after the user had said yes to it.
+anything, and the chat model copies the plan's arguments into its calls.
+An argument whose schema lists the values it takes (an ``enum``, such as
+``readAgenda``'s ``day``) takes those and no other. Shown a tool's
+description alone, the planner writes such an argument the way the user
+said it (``day='mardi'``), and the tool refuses the call the user has just
+said yes to.
 
-So the planner's catalogue writes, after the description, each argument
-that lists its values, with those values. A tool's schema can come from
+So the planner's catalogue writes, after each description, the arguments
+that list their values, with those values. A tool's schema can come from
 an MCP server, so only values that can be written on a line without
-forging one are listed, as for the names around them.
+forging one are listed, and one entry's listed part has a length it stays
+within.
 """
 
 from __future__ import annotations
@@ -53,7 +54,9 @@ def _beyond_description(line: str, function: dict) -> str:
 
     lines = (function.get("description") or "").strip().splitlines()
     head = f"- {function['name']}: {one_line(lines[0][:120] if lines else '')}"
-    assert line.startswith(head), f"the description is not read as before: {line!r}"
+    assert line.startswith(head), (
+        f"the entry does not open with its description's first line, cut: {line!r}"
+    )
     return line[len(head):]
 
 
@@ -68,7 +71,7 @@ def test_the_agenda_day_is_shown_with_every_word_it_takes():
     line = _entry_of(_planner_message(schema), "readAgenda")
     shown = _beyond_description(line, schema[0]["function"])
 
-    assert "day" in shown
+    assert "day:" in shown, f"the argument is not named: {shown!r}"
     for word in DAY_WORDS:
         assert word in shown, f"{word!r} is not shown: {line!r}"
 
@@ -95,7 +98,7 @@ def test_whole_numbers_are_listed_too():
     assert "1" in line and "2" in line and "3" in line
 
 
-def test_a_tool_with_no_listed_values_reads_as_before():
+def test_a_tool_with_no_listed_values_reads_as_its_description_alone():
     from jarvis.reply.planner import planner_catalogue
 
     description = "Searches the web for a query. " * 10 + "\nSecond line, never shown."
@@ -154,6 +157,39 @@ def test_an_argument_name_that_cannot_be_written_is_not_listed():
     assert "safe" not in message
 
 
+def test_a_list_as_long_as_the_cap_is_listed_whole():
+    from jarvis.reply.planner import MAX_LISTED_VALUES
+
+    values = [f"v{i}" for i in range(MAX_LISTED_VALUES)]
+    schema = [_fn("srv__pick", "Picks something.", {
+        "mode": {"type": "string", "enum": values},
+    })]
+    line = _entry_of(_planner_message(schema), "srv__pick")
+
+    for value in values:
+        assert value in line
+
+
+def test_one_entry_lists_no_more_than_its_budget_and_only_whole_lists():
+    from jarvis.reply.planner import MAX_LISTED_CHARS, MAX_LISTED_VALUES
+
+    arguments = {
+        f"arg{a}": {"type": "string",
+                    "enum": [f"a{a}word{v}" for v in range(MAX_LISTED_VALUES)]}
+        for a in range(20)
+    }
+    schema = [_fn("srv__wide", "Has many listed arguments.", arguments)]
+    line = _entry_of(_planner_message(schema), "srv__wide")
+    shown = _beyond_description(line, schema[0]["function"])
+
+    assert len(shown.strip()) <= MAX_LISTED_CHARS + len("()")
+    listed = [a for a in arguments if f"{a}:" in shown]
+    assert listed, "no argument fits the budget, so the test measures nothing"
+    for argument in listed:
+        for value in arguments[argument]["enum"]:
+            assert value in shown, f"{argument}'s list was cut: {shown!r}"
+
+
 def test_a_list_too_long_to_read_is_not_listed():
     from jarvis.reply.planner import MAX_LISTED_VALUES
 
@@ -166,7 +202,7 @@ def test_a_list_too_long_to_read_is_not_listed():
     assert "v0" not in line
 
 
-def test_yes_and_no_are_not_listed_as_words():
+def test_true_and_false_are_not_listed():
     schema = [_fn("srv__toggle", "Turns something on or off.", {
         "on": {"type": "boolean", "enum": [True, False]},
     })]
