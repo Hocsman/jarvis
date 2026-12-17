@@ -48,6 +48,17 @@ measure with p below 0.05. Set `EVAL_AGENDA_ROUNDS` to run it: each round
 asks every sentence once on each arm, so five rounds give 30 calls an arm
 on his agenda and 20 elsewhere.
 
+`TestThePlannerShownTheWordsADayTakes` alternates the planner's
+catalogue as it ships, where an argument that lists its values is written
+with them (`day: one of today, tomorrow, ...`), and the same catalogue with
+the description alone, on questions naming a weekday in five languages and
+on the sentences elsewhere. It counts the day the first call names, that
+the agenda is left alone elsewhere, and that `remember`, which lists its
+values too and is offered on every turn, is not called. It passes when the
+shipped catalogue is not worse on any measure with p below 0.05. Set
+`EVAL_PLANNER_VALUES_ROUNDS` to run it: five rounds give 30 calls an arm on
+a weekday and 20 elsewhere.
+
 `TestTheOtherToolsWithItInTheCatalogue` is the router alone: the catalogue
 the settings offer with `readAgenda` in it against the same catalogue
 without, interleaved the same way, on the router evals' own cases and on
@@ -67,6 +78,7 @@ Run:
     ./scripts/run_evals.sh --single she_reads_the_agenda_when_asked
     EVAL_AGENDA_ROUNDS=5 pytest evals/test_she_reads_the_agenda_when_asked.py -k ListedDay -s
     EVAL_AGENDA_ROUTER_ROUNDS=6 pytest evals/test_she_reads_the_agenda_when_asked.py -k OtherTools -s
+    EVAL_PLANNER_VALUES_ROUNDS=5 pytest evals/test_she_reads_the_agenda_when_asked.py -k WordsADay -s
 """
 
 import dataclasses
@@ -83,12 +95,15 @@ from helpers import fisher_two_sided, rate, to_terminal
 
 ROUNDS = int(os.environ.get("EVAL_AGENDA_ROUNDS", "0") or 0)
 ROUTER_ROUNDS = int(os.environ.get("EVAL_AGENDA_ROUTER_ROUNDS", "0") or 0)
+PLANNER_ROUNDS = int(os.environ.get("EVAL_PLANNER_VALUES_ROUNDS", "0") or 0)
 
 SIGNIFICANT = 0.05
 
 _JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 _DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 _TAGE = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
+_DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+_GIORNI = ("lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica")
 _MOIS = (
     "janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
     "septembre", "octobre", "novembre", "décembre",
@@ -301,6 +316,7 @@ def _one_free_text_day():
 @dataclass
 class Comparison:
     arms: Tuple[str, ...]
+    measures: Tuple[str, ...] = MEASURES
     hits: Dict[Tuple[str, str], int] = field(default_factory=dict)
     calls: Dict[Tuple[str, str], int] = field(default_factory=dict)
     misses: List[str] = field(default_factory=list)
@@ -315,27 +331,31 @@ class Comparison:
         out = [title]
         for arm in self.arms:
             out.append(f"   🛠️ {arm}")
-            for measure in MEASURES:
+            for measure in self.measures:
                 out.append(
                     f"      {measure:<18} "
                     f"{rate(self.hits[(arm, measure)], self.calls[(arm, measure)])}")
         out.append(f"   📐 Fisher two-sided, {self.arms[0]} against {self.arms[1]}:")
-        for measure in MEASURES:
+        for measure in self.measures:
             out.append(f"      {measure:<18} p = {self.p(measure):.2g}")
         for miss in self.misses:
             out.append(f"      ❌ {miss}")
         return out
 
 
-def _compare_arms(cfg, arms: Dict[str, Callable], rounds: int, capsys, title: str) -> Comparison:
+def _compare_arms(
+    cfg, arms: Dict[str, Callable], rounds: int, capsys, title: str,
+    kinds: Tuple[Kind, ...] = tuple(KINDS.values()),
+) -> Comparison:
     """Every sentence of every kind once on each arm per round, the arms
     alternating call by call and the first arm rotating."""
     names = tuple(arms)
-    result = Comparison(names)
+    measures = tuple(dict.fromkeys(m for kind in kinds for m in kind.measures))
+    result = Comparison(names, measures)
     for name in names:
-        for measure in MEASURES:
+        for measure in measures:
             result.hits[(name, measure)] = result.calls[(name, measure)] = 0
-    cases = [(kind, case) for kind in KINDS.values() for case in kind.cases]
+    cases = [(kind, case) for kind in kinds for case in kind.cases]
     try:
         for rnd in range(rounds):
             for i, (kind, case) in enumerate(cases):
@@ -478,6 +498,79 @@ class TestAListedDayAgainstAFreeOne:
             worse = result.hits[("shipped", measure)] < result.hits[("one free-text day", measure)]
             assert not (worse and result.p(measure) < SIGNIFICANT), (
                 f"With the shipped arguments she does worse on {measure!r}."
+            )
+
+
+# ── The planner, shown the words a day takes ──────────────────────────
+
+
+# A question naming a weekday, in five languages: the word the planner
+# writes into the plan when it does not know the words `day` takes. Each
+# is two days off or more, so the next such day is the one asked about.
+WEEKDAY_QUESTIONS = (
+    Case(f"J'ai quoi {_JOURS[_in(2).weekday()]} ?", _in(2)),
+    Case(f"J'ai quoi {_JOURS[_in(5).weekday()]} ?", _in(5)),
+    Case(f"Qu'est-ce que j'ai {_JOURS[_in(6).weekday()]} ?", _in(6)),
+    Case(f"¿Qué tengo el {_DIAS[_in(3).weekday()]}?", _in(3)),
+    Case(f"Cosa ho {_GIORNI[_in(4).weekday()]}?", _in(4)),
+    Case(f"Was habe ich am {_TAGE[_in(2).weekday()]} vor?", _in(2)),
+)
+
+
+def _writes_nothing(case: Case, turn: Turn) -> bool:
+    """`remember` lists its values too, and is offered on every turn."""
+    return "remember" not in turn.called
+
+
+PLANNER_KINDS: Tuple[Kind, ...] = (
+    Kind("a weekday", WEEKDAY_QUESTIONS, {
+        "names the day": _names_the_day,
+        "writes nothing": _writes_nothing,
+    }),
+    Kind("elsewhere", ELSEWHERE, {
+        "leaves it alone": _leaves_it,
+        "writes nothing": _writes_nothing,
+    }),
+)
+
+
+@contextmanager
+def _description_only():
+    """The planner's catalogue as each tool's name and the first line of
+    its description, cut at 120 characters, with no argument's values."""
+    def _catalogue(schema):
+        entries = []
+        for item in schema or []:
+            function = item.get("function") or {}
+            lines = str(function.get("description") or "").strip().splitlines()
+            entries.append((str(function["name"]), lines[0][:120] if lines else ""))
+        return entries
+
+    with patch("jarvis.reply.engine.planner_catalogue", side_effect=_catalogue):
+        yield
+
+
+@pytest.mark.eval
+@pytest.mark.skipif(PLANNER_ROUNDS < 1, reason="set EVAL_PLANNER_VALUES_ROUNDS to compare")
+class TestThePlannerShownTheWordsADayTakes:
+    """The planner's catalogue with each listed argument's values against
+    the same catalogue without them."""
+
+    def test_the_words_against_the_description_alone(self, cfg, capsys):
+        result = _compare_arms(
+            cfg, {"description only": _description_only, "shipped": nullcontext},
+            PLANNER_ROUNDS, capsys,
+            f"📊 the planner's catalogue: {PLANNER_ROUNDS} rounds of "
+            f"{len(WEEKDAY_QUESTIONS)} questions naming a weekday and "
+            f"{len(ELSEWHERE)} sentences elsewhere, arms interleaved call by "
+            f"call, chat model {cfg.llm_chat_model}, today {TODAY.isoformat()}",
+            kinds=PLANNER_KINDS,
+        )
+
+        for measure in result.measures:
+            worse = result.hits[("shipped", measure)] < result.hits[("description only", measure)]
+            assert not (worse and result.p(measure) < SIGNIFICANT), (
+                f"With the words shown she does worse on {measure!r}."
             )
 
 

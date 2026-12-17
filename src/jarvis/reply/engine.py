@@ -72,6 +72,7 @@ from .prompts import ModelSize, detect_model_size, get_system_prompts
 from .compound_query import split_compound_query
 from .planner import (
     plan_query,
+    planner_catalogue,
     format_plan_block,
     lookup_terms_of,
     plan_step_args,
@@ -1731,16 +1732,9 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
                 "planning",
             )
 
-    _planner_schema = generate_tools_json_schema(routed_tools, mcp_tools)
-    _planner_tool_catalog: list[tuple[str, str]] = []
-    for _schema in (_planner_schema or []):
-        _fn = _schema.get("function", {}) if isinstance(_schema, dict) else {}
-        if isinstance(_fn, dict):
-            _nm = _fn.get("name")
-            _desc = (_fn.get("description") or "").strip().splitlines()
-            _first = _desc[0] if _desc else ""
-            if _nm:
-                _planner_tool_catalog.append((str(_nm), _first[:120]))
+    _planner_tool_catalog = planner_catalogue(
+        generate_tools_json_schema(routed_tools, mcp_tools)
+    )
 
     action_plan: list[str] = []
     try:

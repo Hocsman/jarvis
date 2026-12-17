@@ -43,8 +43,9 @@ integration in `src/jarvis/reply/engine.py`.
 - After the dialogue context is assembled, MCP tools are loaded, and
   the tool router has produced a narrowed catalogue. Memory search
   runs *after* the planner so it can be gated on its output.
-- The planner sees the **router-narrowed** tool catalogue (name +
-  one-line description), not the full 30+ list. It does not see memory
+- The planner sees the **router-narrowed** tool catalogue (name,
+  one-line description and listed values: What the planner reads of a
+  tool, below), not the full 30+ list. It does not see memory
   content — it decides whether memory is needed, via the
   `searchMemory` directive.
 - Only when the query is at least `MIN_QUERY_CHARS` long (default 4).
@@ -68,6 +69,40 @@ Note: the planner pays a cache miss relative to the tool router, which
 *does* ride the warm small model. This is the intended trade-off —
 plan quality drives everything downstream, router quality only narrows
 one turn's allow-list.
+
+### What the planner reads of a tool
+
+`planner_catalogue(schema)` builds the catalogue from the native tool
+schema of the tools on offer, one entry a tool:
+
+- its name;
+- the first line of its description, cut at 120 characters, so whatever
+  decides when a tool is planned has to sit in that window;
+- then each argument whose schema lists the values it takes (an `enum`),
+  with those values: `(day: one of today, tomorrow, yesterday, monday, …)`.
+
+The values are there because the plan's arguments are copied into the
+calls, by the chat model following the `ACTION PLAN` block and by direct
+execution, and a listed argument takes those values and no other. Shown
+the description alone, the planner writes a listed argument the way the
+user said it, in the user's language (`readAgenda day='mardi'`, from
+"J'ai quoi mardi ?"), and the chat model copies it into a call the tool
+refuses (`tools/builtin/agenda/read_agenda.spec.md`).
+
+A tool's schema can be a server's, and every entry is one line. So an
+argument is listed only when its name and every one of its values are
+plain names (`tools/naming.py`), whole numbers included but not true and
+false, and there are at most `MAX_LISTED_VALUES` (12) of them; a longer
+list is left out rather than cut, since a cut list reads as the whole
+set. An argument that fails any of these is not written, and the planner
+reads it as it reads an argument with no list.
+
+Measured on `readAgenda`, Claude Haiku 5.5 as planner and chat model: a
+question naming a weekday had its first call name that day 58 times in
+60 with the values shown against 44 in 60 without (p = 0.0005), and
+`remember`, whose `kind` is listed on every turn, was called on no turn
+of either arm (`tools/builtin/agenda/read_agenda.spec.md`, What the
+evals hold). Small models have not been measured on it.
 
 ### Prompt contract (plan_query)
 

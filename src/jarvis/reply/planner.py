@@ -247,6 +247,71 @@ _PROMPT_TEMPLATE = (
 )
 
 
+# How many values an argument may list and still be shown to the planner.
+# A weekday, a unit, a kind: lists short enough to read whole. A longer
+# one is left out rather than cut, since a cut list reads as the whole set.
+MAX_LISTED_VALUES = 12
+
+
+def _listed_values(parameters) -> List[Tuple[str, List[str]]]:
+    """Each argument whose schema lists the values it takes, with them.
+
+    A schema can be a server's (`tools/list`), and what is listed here is
+    written into the planner's one-tool-per-line catalogue. So an argument
+    is listed only when its name and every value are plain names
+    (`is_plain_name`), whole numbers included but not true and false, and
+    there are at most `MAX_LISTED_VALUES` of them. Anything else lists
+    nothing, and the planner reads that argument as it reads one with no
+    list.
+    """
+    properties = parameters.get("properties") if isinstance(parameters, dict) else None
+    if not isinstance(properties, dict):
+        return []
+    listed: List[Tuple[str, List[str]]] = []
+    for argument, schema in properties.items():
+        values = schema.get("enum") if isinstance(schema, dict) else None
+        if not isinstance(values, list) or not 0 < len(values) <= MAX_LISTED_VALUES:
+            continue
+        if not is_plain_name(str(argument)):
+            continue
+        words = [
+            str(value) for value in values
+            if isinstance(value, (str, int)) and not isinstance(value, bool)
+        ]
+        if len(words) != len(values) or not all(is_plain_name(word) for word in words):
+            continue
+        listed.append((str(argument), words))
+    return listed
+
+
+def planner_catalogue(schema: Sequence[dict]) -> List[Tuple[str, str]]:
+    """The tools as the planner reads them, one `(name, description)` each.
+
+    `schema` is the native tool schema of the tools on offer
+    (`generate_tools_json_schema`). The description is the first line of
+    the tool's own, cut at 120 characters, then the values of each argument
+    whose schema lists them. The plan's arguments are copied into the
+    calls, and a listed argument takes those values and no other: shown
+    only the description, the planner wrote one in the user's language
+    (`day='mardi'`), which the tool refuses.
+    """
+    entries: List[Tuple[str, str]] = []
+    for item in schema or []:
+        function = item.get("function") if isinstance(item, dict) else None
+        if not isinstance(function, dict) or not function.get("name"):
+            continue
+        lines = str(function.get("description") or "").strip().splitlines()
+        description = lines[0][:120] if lines else ""
+        listed = _listed_values(function.get("parameters"))
+        if listed:
+            values = "; ".join(
+                f"{argument}: one of {', '.join(words)}" for argument, words in listed
+            )
+            description = " ".join(part for part in (description, f"({values})") if part)
+        entries.append((str(function["name"]), description))
+    return entries
+
+
 def _build_user_message(
     query: str,
     dialogue_context: str,
