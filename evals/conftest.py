@@ -32,7 +32,7 @@ if str(SRC) not in sys.path:
 if str(EVALS) not in sys.path:
     sys.path.insert(0, str(EVALS))
 
-from helpers import MockConfig, JUDGE_MODEL, is_judge_llm_available
+from helpers import MockConfig, JUDGE_MODEL, judge_llm_unavailable_reason, settings_without_the_user
 
 # Where the eval report lands when nothing names another path. It quotes
 # the model's replies, so it belongs to the developer's machine, never to
@@ -44,10 +44,12 @@ EVAL_REPORT_DEFAULT = ROOT / "EVALS.md"
 # Shared Markers
 # =============================================================================
 
-_JUDGE_LLM_AVAILABLE = is_judge_llm_available()
+# Asked once, of the provider the suite runs on. The skip says what is
+# missing, so a run that skipped every judged case says why.
+_JUDGE_LLM_MISSING = judge_llm_unavailable_reason()
 requires_judge_llm = pytest.mark.skipif(
-    not _JUDGE_LLM_AVAILABLE,
-    reason="Judge LLM not available"
+    _JUDGE_LLM_MISSING is not None,
+    reason=f"Judge LLM not available: {_JUDGE_LLM_MISSING}",
 )
 
 
@@ -791,31 +793,38 @@ def real_model_config(_bac_a_sable, request):
     """The user's settings, minus what describes the user.
 
     For the evals that must run the real chat model: mocking the model would
-    test the mock. The provider, the models and the keys stay. Two things
-    do not:
+    test the mock. The provider, the models, the keys and how the assistant
+    behaves stay (``KEPT_FROM_THE_USER`` in helpers.py). Everything else is
+    blanked (``settings_without_the_user``):
 
     - The database moves into the sandbox. The engine reads the memory core
       beside the database into its system prompt, so the real ``db_path``
       would send the user's own ``profil.md`` and ``regles.md`` to whichever
       provider the settings name. The model starts from an empty memory.
-    - Location is off. With it on, the engine resolves the user's city from
-      caches and a GeoIP database kept under the data home, may probe the
-      network for the public address, and puts the city in the prompt.
+    - Location is off, with no address. With it on, the engine resolves the
+      user's city from caches and a GeoIP database kept under the data home,
+      may probe the network for the public address, and puts the city in
+      the prompt.
+    - The home city (``weather_city``) and the names taught to the
+      recogniser and the dictation (``whisper_vocabulary``,
+      ``dictation_custom_dictionary``) are empty.
+    - The calendar (``agenda_source``, a secret), the projects folder
+      (``claude_code_projects_dir``) and the MCP servers (``mcps``) are
+      unset, so an eval that offers every tool reaches none of the user's
+      data through ``readAgenda``, ``projectActivity``, ``claudeCode`` or a
+      server of theirs.
+    - The portrait (``face_portrait_path``) and the voice recording to clone
+      (``tts_chatterbox_audio_prompt``) are unset.
 
-    What still reaches the provider is the query the eval types and the
-    prompt the engine builds around an empty memory and no location.
+    An eval that needs one of these sets an invented value of its own with
+    ``dataclasses.replace``. What still reaches the provider is the query
+    the eval types and the prompt the engine builds around an empty memory,
+    no location and none of the user's data.
     """
-    import dataclasses
     from jarvis.config import load_settings
 
     sandbox = _bac_a_sable / f"real-{abs(hash(request.node.nodeid)):x}"
-    return dataclasses.replace(
-        load_settings(),
-        db_path=str(sandbox / "jarvis.db"),
-        location_enabled=False,
-        location_auto_detect=False,
-        location_ip_address=None,
-    )
+    return settings_without_the_user(load_settings(), sandbox)
 
 
 @pytest.fixture
