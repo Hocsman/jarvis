@@ -447,8 +447,13 @@ class MockConfig:
     llm_api_key_env: str = EVAL_LLM_API_KEY_ENV
     # Resolved here rather than left to ``Settings``, which reads the env
     # var named by ``llm_api_key_env`` only while loading a real config
-    # file. The key is never written to disk or printed by the suite.
-    llm_api_key: str = os.environ.get(EVAL_LLM_API_KEY_ENV, "") if EVAL_LLM_API_KEY_ENV else ""
+    # file. The key is never written to disk or printed by the suite: like
+    # the secret fields of ``Settings``, it stays out of the repr a failing
+    # eval prints.
+    llm_api_key: str = field(
+        default=os.environ.get(EVAL_LLM_API_KEY_ENV, "") if EVAL_LLM_API_KEY_ENV else "",
+        repr=False,
+    )
     llm_chat_model: str = JUDGE_MODEL
     # The small chain follows the suite's model, rather than falling
     # through to `Settings`' Ollama defaults.
@@ -487,7 +492,7 @@ class MockConfig:
     tts_chatterbox_exaggeration: float = 0.5
     tts_chatterbox_cfg_weight: float = 0.5
     web_search_enabled: bool = True
-    brave_search_api_key: str = ""
+    brave_search_api_key: str = field(default="", repr=False)
     wikipedia_fallback_enabled: bool = True
     llm_profile_select_timeout_sec: float = 10.0
     llm_tools_timeout_sec: float = 8.0
@@ -502,7 +507,7 @@ class MockConfig:
     location_auto_detect: bool = False
     location_cgnat_resolve_public_ip: bool = False
     dialogue_memory_timeout: int = 300
-    mcps: Dict[str, Any] = field(default_factory=dict)
+    mcps: Dict[str, Any] = field(default_factory=dict, repr=False)
     use_stdin: bool = True
 
     def __getattr__(self, name: str):

@@ -19,7 +19,7 @@ An address over plain `http://` is refused: the address is the secret, and the c
 
 **The source is the user's and no call can change it.** It is a setting, not an argument: the model chooses days, never where to read. There is no account and no OAuth, so nothing this code holds could write to the calendar even if it tried.
 
-**The address is a secret.** It lives in `config.json` with the other credentials and appears nowhere else: not in a reply, not in a failure, not in a debug line, not in the console. A failed fetch is reported by its status code or by the kind of failure (the exception's class name), never by the exception's message, which quotes the address. A file's path stays out of the replies, the failures and the debug lines too: the reply model may be remote, and the path names the user's account.
+**The address is a secret.** It lives in `config.json` with the other credentials and appears nowhere else: not in a reply, not in a failure, not in a debug line, not in the console, not in the repr of the settings (`field(repr=False)`, see `src/jarvis/llm/llm.spec.md`, Configuration). A failed fetch is reported by its status code or by the kind of failure (the exception's class name), never by the exception's message, which quotes the address. A file's path stays out of the replies, the failures and the debug lines too: the reply model may be remote, and the path names the user's account.
 
 **Read anew on every call.** Nothing is cached and nothing is written: the calendar text is held in memory for the length of the call. An event added a minute ago is there if the source has it.
 
