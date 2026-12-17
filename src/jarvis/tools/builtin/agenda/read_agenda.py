@@ -293,10 +293,11 @@ class ReadAgendaTool(Tool):
 
     @property
     def description(self) -> str:
-        # The planner reads the first 120 characters, the router the first
-        # sentence, the chat model all of it: what the tool is for comes
-        # first, in the words he asks with. The last sentence is for a
-        # model that is shown the arguments' names and types and no more.
+        # The planner reads the first 120 characters and the words `day`
+        # takes, the router the first sentence, the chat model all of it:
+        # what the tool is for comes first, in the words he asks with. The
+        # last sentence is for a model that is shown the arguments' names
+        # and types and no more.
         return (
             "Read the user's own agenda (calendar) to answer what they have "
             "planned or scheduled on a day, today, tomorrow or any other, and "

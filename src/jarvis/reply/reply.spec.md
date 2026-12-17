@@ -42,7 +42,7 @@ Design principles enforced by the engine:
      - Lifetime: entries persist until (a) the `stop` signal clears the whole cache, (b) the engine detects a new conversation at turn entry (`has_recent_messages()` was False) and clears it before running, or (c) targeted invalidation (core profile only) on core writes. Entries are *not* bounded by age, so a long active session keeps them warm.
 
 3. Pre-flight Planner
-   - The task-list planner (`plan_query` in `src/jarvis/reply/planner.py`) runs **after the tool router** (see **Tool allow-list per turn** below) and **before any memory lookup**. It sees the query, a compact dialogue snippet, and the router-narrowed tool catalogue (names + one-line descriptions), not the full builtin + MCP list.
+   - The task-list planner (`plan_query` in `src/jarvis/reply/planner.py`) runs **after the tool router** (see **Tool allow-list per turn** below) and **before any memory lookup**. It sees the query, a compact dialogue snippet, and the router-narrowed tool catalogue (names, one-line descriptions and the values of the arguments that list them: `planner.spec.md`, What the planner reads of a tool), not the full builtin + MCP list.
    - The planner emits an ordered list of short sub-tasks (max 5). Two of the tokens are structural for the engine:
      - `searchMemory topic='...'` as a leading step means "answering requires information from prior conversations"; the engine runs memory enrichment. Omitting it means "no memory needed".
      - Concrete tool steps (e.g. `webSearch query='...'`) name specific tools; the engine unions those names into the router's allow-list, never replacing it.

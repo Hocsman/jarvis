@@ -63,7 +63,7 @@ The result skips the tool-result digest (`_DIGEST_SKIP_TOOLS`, `docs/llm_context
 
 The model names the days; the code works out the dates. No sentence of the user's is matched against a word list: the arguments are a small fixed vocabulary of the tool's own, like a JSON key, and the chat model maps whatever language was spoken onto it.
 
-- `day` (string, optional, default `today`): the first day to read, named by a word. The schema lists the words as an `enum` (`DAY_WORDS`), which is what holds a model to them:
+- `day` (string, optional, default `today`): the first day to read, named by a word. The schema lists the words as an `enum` (`DAY_WORDS`), which is what holds a model to them, and the planner is shown them beside the tool's description (`../../../reply/planner.spec.md`, What the planner reads of a tool), since the chat model copies the day the plan names:
   - `today`, `tomorrow`, `yesterday`;
   - a weekday, `monday` to `sunday`: the first such day after today, never today itself.
 - `date` (string, optional): the first day to read, as a calendar date, `YYYY-MM-DD` (a time written after the date is ignored). Given beside a `day`, the date is the one read, being the more exact of the two.
@@ -140,7 +140,7 @@ Thursday 26 November 2026
 
 ## What the evals hold
 
-The description is read in three lengths: the router reads its first sentence, the planner its first 120 characters, the chat model all of it (`docs/llm_contexts.md`, #7, #12, #1). So the first sentence says what the tool is for in the words he asks with, and the sentences that hold it back and name its arguments are ones only the chat model reads.
+The description is read in three lengths: the router reads its first sentence, the planner its first 120 characters and the words `day` takes, the chat model all of it (`docs/llm_contexts.md`, #7, #12, #1). So the first sentence says what the tool is for in the words he asks with, and the sentences that hold it back and name its arguments are ones only the chat model reads.
 
 `evals/test_she_reads_the_agenda_when_asked.py`, on the real engine (planner, router, chat model) with an invented calendar in a temporary `.ics` file that the real tool reads:
 
@@ -158,6 +158,16 @@ Measured on 2026-11-20 with the router on `qwen2.5:3b` and Claude Haiku 5.5 as t
 | a sentence about something else leaves it alone | 20 of 20 | 20 of 20 | p = 1 |
 
 Every miss of the free-text arm is the user's own word handed to the tool (`mardi`, `mercredi`, `demain`), which it refuses: nine calls that would each have cost him a yes.
+
+**The planner shown the words.** The chat model copies the day the plan names, and the planner reads the tool from its catalogue (`../../../reply/planner.spec.md`, What the planner reads of a tool). The catalogue with the words `day` takes against the same catalogue with the description alone, interleaved call by call, 10 rounds on six questions naming a weekday (three in French, one each in Spanish, Italian and German) and the four sentences elsewhere:
+
+| | the words shown | the description alone | Fisher, two-sided |
+|---|---|---|---|
+| its first call names the day he asked about | 58 of 60 | 44 of 60 | p = 0.0005 |
+| `remember`, which lists its values too, is left alone | 100 of 100 | 100 of 100 | p = 1 |
+| a sentence about something else leaves the agenda alone | 40 of 40 | 40 of 40 | p = 1 |
+
+Every miss on either arm is a French weekday handed to the tool as said (`mardi`, `samedi`, `mercredi`); the two left with the words shown are both "J'ai quoi mardi ?". None of the sentences asks for anything to be remembered, so the `remember` row says the listed `kind` drew no call there, not how it moves calls near what `remember` is for.
 
 **The other tools, with it in the catalogue.** The descriptions are read together, so a new one can move requests meant for another (`../../selection.spec.md`). The router alone, on the catalogue the settings offer with `readAgenda` in it against the same catalogue without, interleaved call by call, 14 rounds:
 

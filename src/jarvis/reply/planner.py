@@ -247,6 +247,98 @@ _PROMPT_TEMPLATE = (
 )
 
 
+# How many values an argument may list and still be shown to the planner.
+# A weekday, a unit, a kind: lists short enough to read whole. A longer
+# one is left out rather than cut, since a cut list reads as the whole set.
+MAX_LISTED_VALUES = 12
+
+# How long the listed part of one tool's entry may grow, in characters.
+# `readAgenda`'s ten day words take about a hundred. A server can declare
+# as many listed arguments as it likes, and the entry is one line of the
+# planner's prompt, so an argument whose list would pass this is left out
+# whole, for the same reason a list over `MAX_LISTED_VALUES` is.
+MAX_LISTED_CHARS = 200
+
+
+def _listed_values(parameters) -> Tuple[List[Tuple[str, List[str]]], int]:
+    """Each argument whose schema lists the values it takes, with them,
+    and how many such arguments cannot be written.
+
+    A schema can be a server's (`tools/list`), and what is listed here is
+    written into the planner's one-tool-per-line catalogue. So an argument
+    is listed only when its name and every value are plain names
+    (`is_plain_name`), whole numbers included but not true and false, and
+    there are at most `MAX_LISTED_VALUES` of them. Any other argument with
+    an `enum` is counted as left out, and the planner reads it as it reads
+    an argument with no list.
+    """
+    properties = parameters.get("properties") if isinstance(parameters, dict) else None
+    if not isinstance(properties, dict):
+        return [], 0
+    listed: List[Tuple[str, List[str]]] = []
+    left_out = 0
+    for argument, schema in properties.items():
+        values = schema.get("enum") if isinstance(schema, dict) else None
+        if values is None:
+            continue
+        if (
+            isinstance(values, list)
+            and 0 < len(values) <= MAX_LISTED_VALUES
+            and is_plain_name(str(argument))
+        ):
+            words = [
+                str(value) for value in values
+                if isinstance(value, (str, int)) and not isinstance(value, bool)
+            ]
+            if len(words) == len(values) and all(is_plain_name(word) for word in words):
+                listed.append((str(argument), words))
+                continue
+        left_out += 1
+    return listed, left_out
+
+
+def planner_catalogue(schema: Sequence[dict]) -> List[Tuple[str, str]]:
+    """The tools as the planner reads them, one `(name, description)` each.
+
+    `schema` is the native tool schema of the tools on offer
+    (`generate_tools_json_schema`). The description is the first line of
+    the tool's own, cut at 120 characters, then the values of each argument
+    whose schema lists them, in schema order and within
+    `MAX_LISTED_CHARS`. The plan's arguments are copied into the calls, and
+    a listed argument takes those values and no other: shown only the
+    description, the planner writes one in the user's language
+    (`day='mardi'`), which the tool refuses.
+    """
+    entries: List[Tuple[str, str]] = []
+    for item in schema or []:
+        function = item.get("function") if isinstance(item, dict) else None
+        if not isinstance(function, dict) or not function.get("name"):
+            continue
+        name = str(function["name"])
+        lines = str(function.get("description") or "").strip().splitlines()
+        description = lines[0][:120] if lines else ""
+        listed, left_out = _listed_values(function.get("parameters"))
+        parts: List[str] = []
+        for argument, words in listed:
+            part = f"{argument}: one of {', '.join(words)}"
+            if len("; ".join(parts + [part])) > MAX_LISTED_CHARS:
+                left_out += 1
+                continue
+            parts.append(part)
+        if parts:
+            description = " ".join(
+                text for text in (description, f"({'; '.join(parts)})") if text
+            )
+        if left_out:
+            debug_log(
+                f"planner catalogue: {name if is_plain_name(name) else 'a tool'}: "
+                f"{left_out} argument(s) with listed values left out",
+                "planning",
+            )
+        entries.append((name, description))
+    return entries
+
+
 def _build_user_message(
     query: str,
     dialogue_context: str,
