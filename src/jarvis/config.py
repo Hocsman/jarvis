@@ -5,7 +5,7 @@ import sys
 import json
 import tempfile
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Optional
 from urllib.parse import urlparse
@@ -150,6 +150,10 @@ class UISettings:
 
 @dataclass(frozen=True)
 class Settings:
+    # The fields that hold a credential are declared ``field(repr=False)``:
+    # a failing assertion on a call that took the settings, or a debug line
+    # that formats them, prints the repr whole. They still compare.
+
     # Database & Storage
     db_path: str
     sqlite_vss_path: str | None
@@ -165,7 +169,7 @@ class Settings:
     # parser populates this from that variable so the secret never has
     # to live in config.json. Otherwise it falls back to the literal
     # ``llm_api_key`` value from the config file.
-    llm_api_key: str
+    llm_api_key: str = field(repr=False)
     # Name of the environment variable to read the API key from (e.g.
     # "OPENROUTER_API_KEY", or one of the user's own for Anthropic: never
     # "ANTHROPIC_API_KEY", which Claude Code would bill against). Empty =
@@ -184,7 +188,7 @@ class Settings:
     auto_redact_before_cloud: bool
     embedding_provider: str  # "" (= same as llm_provider; Ollama under anthropic) | "ollama" | "openai_compatible"
     embedding_base_url: str
-    embedding_api_key: str
+    embedding_api_key: str = field(repr=False)
     embedding_model: str
     # Disk-format aliases. Older config files name these fields, so they
     # stay readable here; the loader promotes their values into the
@@ -424,7 +428,7 @@ class Settings:
     # fallback when DuckDuckGo is rate-limited or returns no usable content.
     # Empty string means "not configured" — the tool then falls through to
     # the always-on Wikipedia fallback. Free tier is 2,000 queries/month.
-    brave_search_api_key: str
+    brave_search_api_key: str = field(repr=False)
     # Zero-config Wikipedia fallback toggle. When True (default), the tool
     # queries Wikipedia's REST summary API as a last resort before giving up
     # with the honest "blocked" envelope. Privacy-light (public API, no key,
@@ -436,7 +440,7 @@ class Settings:
     # an .ics file, or the https:// address that serves the calendar in
     # iCalendar form. Empty means "not configured" and the tool is off.
     # The address is a credential: whoever holds it reads the calendar.
-    agenda_source: str
+    agenda_source: str = field(repr=False)
 
     # Dictation (hold-to-dictate)
     dictation_enabled: bool
@@ -444,8 +448,8 @@ class Settings:
     dictation_filler_removal: bool
     dictation_custom_dictionary: list
 
-    # MCP Integration
-    mcps: Dict[str, Any]
+    # MCP Integration. A server's ``env`` and ``headers`` carry its tokens.
+    mcps: Dict[str, Any] = field(repr=False)
 
     # Force the assistant's reply language regardless of input language.
     # Empty = mirror the user's language (model default). Example:
