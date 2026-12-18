@@ -1249,7 +1249,7 @@ def load_settings() -> Settings:
     )
     allowlist_bundles = _ensure_list(merged.get("allowlist_bundles"))
 
-    ollama_base_url = str(merged.get("ollama_base_url"))
+    ollama_base_url = str(merged.get("ollama_base_url")).strip()
     ollama_embed_model = str(merged.get("ollama_embed_model"))
     ollama_chat_model = str(merged.get("ollama_chat_model"))
 

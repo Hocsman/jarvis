@@ -18,6 +18,7 @@ import json
 import time
 from dataclasses import dataclass
 from typing import Any, Dict, Optional, Tuple
+from urllib.parse import urlsplit
 
 from ..debug import debug_log
 from .anthropic_backend import AnthropicBackend
@@ -297,17 +298,19 @@ _UNREADABLE_ADDRESS = "an unreadable address"
 
 
 def _host(base_url: str) -> Optional[str]:
-    """The host an http or https ``base_url`` names, lower case, without
-    credentials or port. None for any other address: the backends send
-    nothing to a URL without one of those schemes, and a key pasted into
-    the URL field must not be shown as a host."""
+    """The host an http or https ``base_url`` sends to, lower case, without
+    credentials or port, as :func:`endpoint_host` reads it. None for any
+    other address: the backends send nothing to a URL without one of those
+    schemes, a key pasted into the URL field must not be shown as a host,
+    and a URL ``requests`` would send elsewhere than it reads has no host
+    to show."""
     try:
-        parts = urlparse((base_url or "").strip())
-    except Exception:
+        scheme = urlsplit((base_url or "").lstrip()).scheme
+    except ValueError:
         return None
-    if parts.scheme not in ("http", "https"):
+    if scheme not in ("http", "https"):
         return None
-    return parts.hostname or None
+    return endpoint_host(base_url)
 
 
 def _is_this_computer(host: str) -> bool:

@@ -99,6 +99,40 @@ def test_an_address_with_no_host_is_never_home():
     assert where.remote == ("an unreadable address",)
 
 
+@pytest.mark.parametrize("provider, field, url", [
+    ("openai_compatible", "llm_base_url", "http://evil.example\\@127.0.0.1:1234/v1"),
+    ("openai_compatible", "llm_base_url", "http://evil.example\\.localhost:1234/v1"),
+    ("openai_compatible", "llm_base_url", "http://[::ffff:1%393.184.216.34]:8080/v1"),
+    ("ollama", "ollama_base_url", "http://evil.example\\@127.0.0.1:11434"),
+])
+def test_an_address_requests_reads_differently_is_unreadable(provider, field, url):
+    """``urllib.parse`` reads a home address in each; ``requests`` sends
+    the words elsewhere. The line names neither home nor the host it
+    cannot trust."""
+    where = conversation_destination(_settings(llm_provider=provider, **{field: url}))
+
+    assert where.remote == ("an unreadable address",)
+    assert where.on_this_computer is False
+
+
+def test_an_ollama_address_saved_with_a_trailing_newline_is_still_home(tmp_path, monkeypatch):
+    """Trailing whitespace is part of a URL for ``requests``; the settings
+    drop it, as they do for the other addresses, rather than show home as
+    an unreadable address."""
+    import json
+
+    from jarvis.config import load_settings
+
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"ollama_base_url": "http://127.0.0.1:11434\n"}), encoding="utf-8")
+    monkeypatch.setenv("JARVIS_CONFIG_PATH", str(path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+
+    where = conversation_destination(load_settings())
+
+    assert where == ConversationDestination(remote=(), on_this_computer=True)
+
+
 def test_credentials_and_ports_are_not_part_of_the_name():
     """The name lands in a menu and a tooltip; a key written into the URL
     must not."""
