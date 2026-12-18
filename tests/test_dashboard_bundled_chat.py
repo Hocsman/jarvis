@@ -154,7 +154,7 @@ def tray(qapp, monkeypatch):
     it kills stray daemon processes and builds a dozen windows; the call to
     that wiring method from it is therefore not covered here.
     """
-    from PyQt6.QtWidgets import QWidget
+    from PyQt6.QtWidgets import QMenu, QWidget
 
     import desktop_app.app as app_mod
     from desktop_app.face_widget import JarvisState, get_jarvis_state
@@ -208,6 +208,7 @@ def tray(qapp, monkeypatch):
     t.quick_stop_action = MagicMock()
     t.setup_wizard_action = MagicMock()
     t.status_action = MagicMock()
+    t._attach_conversation_destination(QMenu())
     t._confirm_signals = MagicMock()
     t.update_icon = lambda: None
     t._connect_dictation_history = lambda *args, **kwargs: None

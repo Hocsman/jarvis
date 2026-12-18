@@ -245,6 +245,7 @@ def tray(qapp, monkeypatch):
     ``tray.logs`` is what reached the log viewer.
     """
     from PyQt6.QtGui import QAction
+    from PyQt6.QtWidgets import QMenu
 
     import desktop_app.app as app_mod
     from jarvis import daemon
@@ -294,6 +295,7 @@ def tray(qapp, monkeypatch):
     t.quick_stop_action = QAction()
     t.setup_wizard_action = QAction()
     t.status_action = QAction()
+    t._attach_conversation_destination(QMenu())
     t._refresh_daemon_actions()
     t._wire_chat_signals()
     yield t
