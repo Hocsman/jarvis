@@ -5,11 +5,13 @@ import sys
 import json
 import tempfile
 import time
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Optional
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 from dotenv import load_dotenv
+from urllib3.util import parse_url
 
 
 # ============================================================================
@@ -644,6 +646,51 @@ def _whisper_language(value: Any) -> Optional[str]:
     return None
 
 
+def _with_authority(url: str) -> str:
+    """``url`` without leading whitespace, which ``requests`` drops, read
+    as starting with an authority when it has no ``//`` (``localhost:1234``),
+    as the settings let the user write it."""
+    raw = (url or "").lstrip()
+    return raw if "//" in raw else f"//{raw}"
+
+
+def endpoint_host(url: str) -> Optional[str]:
+    """The host a request to ``url`` connects to, lower-cased and without
+    an IPv6 literal's brackets, or None when the URL cannot be trusted to
+    name one.
+
+    ``requests`` reads the host with urllib3, then decodes the percent
+    escapes of letters, digits and ``-._~`` before it connects;
+    ``urllib.parse`` does neither. So the host is read only where the two
+    cannot part:
+
+    - urllib3 ends the authority at a backslash and ``urllib.parse`` does
+      not (``http://evil.example\\@127.0.0.1`` reaches evil.example), and
+      ``urllib.parse`` deletes tab and newline without a word: a URL that
+      holds a backslash, whitespace or a control character has no host.
+      Leading whitespace is not part of it; trailing whitespace is, since
+      ``requests`` keeps it.
+    - The two parsers' hosts must be the same, which leaves out a host
+      urllib3 rewrites, such as an internationalised name it sends as
+      punycode.
+    - A host holding ``%`` has none: decoded, an escape can change the
+      address (``[::ffff:1%393.184.216.34]`` reads as ``::ffff:1`` with a
+      zone and reaches a public IPv4 address), and it is how an IPv6 zone
+      is written.
+    """
+    raw = _with_authority(url)
+    if any(ch == "\\" or ch.isspace() or unicodedata.category(ch) == "Cc" for ch in raw):
+        return None
+    try:
+        host = urlsplit(raw).hostname
+        connected = parse_url(raw).host
+    except Exception:
+        return None
+    if not host or not connected or "%" in host or connected.strip("[]").lower() != host:
+        return None
+    return host
+
+
 def is_local_endpoint(base_url: str) -> bool:
     """Whether this URL points at a server on this machine or this network.
 
@@ -659,17 +706,13 @@ def is_local_endpoint(base_url: str) -> bool:
     as remote, which is the safe direction — the pin is discarded, and
     the announcement tells the user to write the address as an IP if it
     was actually theirs.
+
+    The host is :func:`endpoint_host`'s, so a URL ``requests`` would send
+    elsewhere than it reads is remote.
     """
-    raw = (base_url or "").strip()
-    if not raw:
-        return False
-    try:
-        host = urlparse(raw if "//" in raw else f"//{raw}").hostname
-    except Exception:
-        return False
+    host = endpoint_host(base_url)
     if not host:
         return False
-    host = host.lower()
     if host == "localhost" or host.endswith(".localhost") or host.endswith(".local"):
         return True
     try:
@@ -724,10 +767,11 @@ def is_ollama_reachable(base_url: str = "http://127.0.0.1:11434", timeout: float
 
     reachable = False
     try:
-        parsed = urlparse(base_url if "//" in base_url else f"//{base_url}")
-        host = parsed.hostname
-        port = parsed.port or 11434
+        # The host the Ollama backend's requests would reach, so the probe
+        # never vouches for one address while the requests go to another.
+        host = endpoint_host(base_url)
         if host:
+            port = urlsplit(_with_authority(base_url)).port or 11434
             with socket.create_connection((host, port), timeout=timeout):
                 reachable = True
     except Exception:
@@ -1205,7 +1249,7 @@ def load_settings() -> Settings:
     )
     allowlist_bundles = _ensure_list(merged.get("allowlist_bundles"))
 
-    ollama_base_url = str(merged.get("ollama_base_url"))
+    ollama_base_url = str(merged.get("ollama_base_url")).strip()
     ollama_embed_model = str(merged.get("ollama_embed_model"))
     ollama_chat_model = str(merged.get("ollama_chat_model"))
 
