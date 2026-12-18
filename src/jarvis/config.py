@@ -647,9 +647,10 @@ def _whisper_language(value: Any) -> Optional[str]:
 
 
 def _with_authority(url: str) -> str:
-    """``url`` stripped, read as starting with an authority when it has no
-    ``//`` (``localhost:1234``), as the settings let the user write it."""
-    raw = (url or "").strip()
+    """``url`` without leading whitespace, which ``requests`` drops, read
+    as starting with an authority when it has no ``//`` (``localhost:1234``),
+    as the settings let the user write it."""
+    raw = (url or "").lstrip()
     return raw if "//" in raw else f"//{raw}"
 
 
@@ -658,20 +659,24 @@ def endpoint_host(url: str) -> Optional[str]:
     an IPv6 literal's brackets, or None when the URL cannot be trusted to
     name one.
 
-    The backends hand a configured URL to ``requests``, which parses it
-    with urllib3, while the guards that decide where words and keys may go
-    (:func:`is_local_endpoint`, the factory's Anthropic key check) read
-    the same URL with ``urllib.parse``. The two parsers disagree at a
-    backslash, which ends the authority for urllib3 only:
-    ``http://evil.example\\@127.0.0.1`` reads as this machine and reaches
-    evil.example. So a host is returned only when both name the same one,
-    and never for a URL that holds a backslash, whitespace or a control
-    character (``urllib.parse`` deletes tab and newline without a word).
-    Surrounding whitespace is not part of the URL: ``requests`` drops it
-    too. None reads as remote, and an Anthropic key is not sent to it.
+    ``requests`` reads the host with urllib3, then decodes the percent
+    escapes of letters, digits and ``-._~`` before it connects;
+    ``urllib.parse`` does neither. So the host is read only where the two
+    cannot part:
 
-    A host urllib3 rewrites has none here, the safe direction: an
-    internationalised name, which it sends as punycode, and an IPv6 zone.
+    - urllib3 ends the authority at a backslash and ``urllib.parse`` does
+      not (``http://evil.example\\@127.0.0.1`` reaches evil.example), and
+      ``urllib.parse`` deletes tab and newline without a word: a URL that
+      holds a backslash, whitespace or a control character has no host.
+      Leading whitespace is not part of it; trailing whitespace is, since
+      ``requests`` keeps it.
+    - The two parsers' hosts must be the same, which leaves out a host
+      urllib3 rewrites, such as an internationalised name it sends as
+      punycode.
+    - A host holding ``%`` has none: decoded, an escape can change the
+      address (``[::ffff:1%393.184.216.34]`` reads as ``::ffff:1`` with a
+      zone and reaches a public IPv4 address), and it is how an IPv6 zone
+      is written.
     """
     raw = _with_authority(url)
     if any(ch == "\\" or ch.isspace() or unicodedata.category(ch) == "Cc" for ch in raw):
@@ -681,7 +686,7 @@ def endpoint_host(url: str) -> Optional[str]:
         connected = parse_url(raw).host
     except Exception:
         return None
-    if not host or not connected or connected.strip("[]").lower() != host:
+    if not host or not connected or "%" in host or connected.strip("[]").lower() != host:
         return None
     return host
 
