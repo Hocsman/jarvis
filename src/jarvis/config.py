@@ -5,11 +5,13 @@ import sys
 import json
 import tempfile
 import time
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Optional
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 from dotenv import load_dotenv
+from urllib3.util import parse_url
 
 
 # ============================================================================
@@ -644,6 +646,46 @@ def _whisper_language(value: Any) -> Optional[str]:
     return None
 
 
+def _with_authority(url: str) -> str:
+    """``url`` stripped, read as starting with an authority when it has no
+    ``//`` (``localhost:1234``), as the settings let the user write it."""
+    raw = (url or "").strip()
+    return raw if "//" in raw else f"//{raw}"
+
+
+def endpoint_host(url: str) -> Optional[str]:
+    """The host a request to ``url`` connects to, lower-cased and without
+    an IPv6 literal's brackets, or None when the URL cannot be trusted to
+    name one.
+
+    The backends hand a configured URL to ``requests``, which parses it
+    with urllib3, while the guards that decide where words and keys may go
+    (:func:`is_local_endpoint`, the factory's Anthropic key check) read
+    the same URL with ``urllib.parse``. The two parsers disagree at a
+    backslash, which ends the authority for urllib3 only:
+    ``http://evil.example\\@127.0.0.1`` reads as this machine and reaches
+    evil.example. So a host is returned only when both name the same one,
+    and never for a URL that holds a backslash, whitespace or a control
+    character (``urllib.parse`` deletes tab and newline without a word).
+    Surrounding whitespace is not part of the URL: ``requests`` drops it
+    too. None reads as remote, and an Anthropic key is not sent to it.
+
+    A host urllib3 rewrites has none here, the safe direction: an
+    internationalised name, which it sends as punycode, and an IPv6 zone.
+    """
+    raw = _with_authority(url)
+    if any(ch == "\\" or ch.isspace() or unicodedata.category(ch) == "Cc" for ch in raw):
+        return None
+    try:
+        host = urlsplit(raw).hostname
+        connected = parse_url(raw).host
+    except Exception:
+        return None
+    if not host or not connected or connected.strip("[]").lower() != host:
+        return None
+    return host
+
+
 def is_local_endpoint(base_url: str) -> bool:
     """Whether this URL points at a server on this machine or this network.
 
@@ -659,17 +701,13 @@ def is_local_endpoint(base_url: str) -> bool:
     as remote, which is the safe direction — the pin is discarded, and
     the announcement tells the user to write the address as an IP if it
     was actually theirs.
+
+    The host is :func:`endpoint_host`'s, so a URL ``requests`` would send
+    elsewhere than it reads is remote.
     """
-    raw = (base_url or "").strip()
-    if not raw:
-        return False
-    try:
-        host = urlparse(raw if "//" in raw else f"//{raw}").hostname
-    except Exception:
-        return False
+    host = endpoint_host(base_url)
     if not host:
         return False
-    host = host.lower()
     if host == "localhost" or host.endswith(".localhost") or host.endswith(".local"):
         return True
     try:
@@ -724,10 +762,11 @@ def is_ollama_reachable(base_url: str = "http://127.0.0.1:11434", timeout: float
 
     reachable = False
     try:
-        parsed = urlparse(base_url if "//" in base_url else f"//{base_url}")
-        host = parsed.hostname
-        port = parsed.port or 11434
+        # The host the Ollama backend's requests would reach, so the probe
+        # never vouches for one address while the requests go to another.
+        host = endpoint_host(base_url)
         if host:
+            port = urlsplit(_with_authority(base_url)).port or 11434
             with socket.create_connection((host, port), timeout=timeout):
                 reachable = True
     except Exception:
