@@ -263,9 +263,8 @@ def _embedding_endpoint(settings: Any) -> Tuple[str, str]:
     if provider == _ANTHROPIC:
         provider = _OLLAMA
 
-    # The chat settings' URL and key are never inherited from the Anthropic
-    # provider: its key belongs to Anthropic alone, and ``llm_base_url`` is
-    # not its endpoint.
+    # The chat settings' URL is never inherited from the Anthropic
+    # provider: ``llm_base_url`` is not its endpoint.
     inherits = chat_provider != _ANTHROPIC
     base_url = _str_attr(settings, "embedding_base_url")
     if not base_url:
@@ -296,14 +295,17 @@ _UNREADABLE_ADDRESS = "an unreadable address"
 
 
 def _host(base_url: str) -> Optional[str]:
-    """The host ``base_url`` names, read as ``is_local_endpoint`` reads it:
-    lower case, without credentials or port. None when there is none."""
-    raw = (base_url or "").strip()
+    """The host an http or https ``base_url`` names, lower case, without
+    credentials or port. None for any other address: the backends send
+    nothing to a URL without one of those schemes, and a key pasted into
+    the URL field must not be shown as a host."""
     try:
-        host = urlparse(raw if "//" in raw else f"//{raw}").hostname
+        parts = urlparse((base_url or "").strip())
     except Exception:
         return None
-    return host.lower() if host else None
+    if parts.scheme not in ("http", "https"):
+        return None
+    return parts.hostname or None
 
 
 def _is_this_computer(host: str) -> bool:
@@ -364,7 +366,7 @@ def get_embedding_backend(settings: Any) -> LLMBackend:
     embeddings, so a chat provider of ``anthropic`` embeds on Ollama.
     """
     provider, base_url = _embedding_endpoint(settings)
-    # Like the URL, the key is never inherited from the Anthropic provider.
+    # Nor is its key: it belongs to Anthropic alone.
     inherits = _resolve_provider(getattr(settings, "llm_provider", None)) != _ANTHROPIC
     api_key = _str_attr(settings, "embedding_api_key") or (
         _str_attr(settings, "llm_api_key") if inherits else ""

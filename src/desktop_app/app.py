@@ -41,6 +41,7 @@ from typing import Optional, Tuple, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from desktop_app.cuda_recovery import CudaRecoveryAction
+    from jarvis.llm import ConversationDestination
 from PyQt6.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QMainWindow, QTextEdit, QVBoxLayout, QHBoxLayout, QWidget, QLabel, QDialog, QPushButton
 from PyQt6.QtGui import QIcon, QAction, QFont, QTextCursor
 from PyQt6.QtCore import QTimer, Qt, pyqtSignal, QObject, QThread, QUrl
@@ -419,18 +420,44 @@ def _format_runtime_status(snapshot: RuntimeStatusSnapshot) -> str:
     )
 
 
-def _conversation_destination_texts() -> Tuple[str, str]:
-    """The tray's menu line and the icon's tooltip saying where the
-    conversation goes, read from the settings now.
+def _read_conversation_destination() -> Tuple[Optional["ConversationDestination"], str]:
+    """Where the conversation goes, read from the settings now.
 
-    Settings that cannot be read say so: never home on a guess.
+    Returns the destination and an empty reason, or None and the name of
+    what stopped the settings from being read: never home on a guess.
+    Only the exception's type is kept, as its message may quote a value
+    from the settings.
     """
     try:
         from jarvis.config import load_settings
         from jarvis.llm import conversation_destination
 
-        where = conversation_destination(load_settings())
-    except Exception:
+        return conversation_destination(load_settings()), ""
+    except Exception as exc:
+        return None, type(exc).__name__
+
+
+def _either_destination(
+    first: "ConversationDestination", second: "ConversationDestination"
+) -> "ConversationDestination":
+    """Every receiver of either reading, ``first``'s first: home only when
+    both are."""
+    from jarvis.llm import ConversationDestination
+
+    names = list(first.remote)
+    names.extend(name for name in second.remote if name not in names)
+    return ConversationDestination(
+        remote=tuple(names),
+        on_this_computer=first.on_this_computer and second.on_this_computer,
+    )
+
+
+def _conversation_destination_texts(
+    where: Optional["ConversationDestination"],
+) -> Tuple[str, str]:
+    """The tray's menu line and the icon's tooltip for ``where``; None is a
+    destination that could not be read."""
+    if where is None:
         return ("❔ Conversation: destination unknown",
                 "Jarvis: conversation destination unknown")
     if where.remote:
@@ -2201,22 +2228,31 @@ class JarvisSystemTray:
 
     def _refresh_conversation_destination(self) -> None:
         """Bring the destination line and the icon's tooltip in line with
-        what she sends to: while she listens, what she read at her start,
-        and otherwise what her next start will read."""
-        action = getattr(self, "conversation_destination_action", None)
-        if action is None:
-            return
-        texts = None
-        if self.is_listening:
-            texts = self._conversation_destination_at_start
-        if texts is None:
-            texts = _conversation_destination_texts()
-        line, tooltip = texts
-        action.setText(line)
+        where the conversation can go.
+
+        Stopped, that is what her next start will read. While she listens
+        it is every receiver of what she read at her start and of what the
+        settings say now: she reads them once, as she starts, but a reading
+        taken as she started may come before hers, and the Memory Viewer's
+        passes read the settings when they are clicked.
+        """
+        where, reason = _read_conversation_destination()
+        at_start = self._conversation_destination_at_start
+        if self.is_listening and at_start is not None:
+            started_where, started_reason = at_start
+            if started_where is None:
+                where, reason = None, started_reason
+            elif where is not None:
+                where = _either_destination(started_where, where)
+            else:
+                where, reason = started_where, ""
+        line, tooltip = _conversation_destination_texts(where)
+        self.conversation_destination_action.setText(line)
         self.tray_icon.setToolTip(tooltip)
         if line != self._conversation_destination_shown:
             self._conversation_destination_shown = line
-            debug_log(f"conversation destination: {line}", "desktop")
+            why = f" ({reason})" if reason else ""
+            debug_log(f"conversation destination: {line}{why}", "desktop")
 
     def _maybe_add_cuda_recovery_action(self) -> None:
         """Add the GPU-libraries reinstall action to the tray menu, when applicable."""
@@ -2309,8 +2345,9 @@ class JarvisSystemTray:
         wizard = SetupWizard()
         result = wizard.exec()
         # Its pages save as they go, so even a cancelled wizard may have
-        # changed what the dashboard shows.
+        # changed what the dashboard shows and where the conversation goes.
         self._reload_dashboard_settings()
+        self._refresh_conversation_destination()
 
         # Restart daemon after wizard completes (finished or cancelled)
         # This ensures any config changes (model selection, etc.) are applied
@@ -3227,9 +3264,9 @@ class JarvisSystemTray:
                 self._daemon_reader = log_thread
                 self.log_signals.new_log.emit("🚀 Jarvis daemon started\n")
 
-            # She reads her settings once, as she starts: the line keeps
-            # this reading until she stops.
-            self._conversation_destination_at_start = _conversation_destination_texts()
+            # She reads her settings once, as she starts: this reading is
+            # named until she stops.
+            self._conversation_destination_at_start = _read_conversation_destination()
             self.is_listening = True
             self._refresh_daemon_actions()
             self._set_chat_daemon_status("running")
@@ -3256,6 +3293,9 @@ class JarvisSystemTray:
             debug_log(f"failed to start daemon: {e}", "desktop")
             self._clear_chat_hooks()
             self._set_chat_daemon_status("crashed")
+            # The settings may have changed on the way here (the setup
+            # wizard saves as it goes); she is not listening.
+            self._refresh_conversation_destination()
             self.log_signals.new_log.emit(f"❌ Failed to start: {str(e)}\n{traceback.format_exc()}\n")
             self.tray_icon.showMessage(
                 "Error Starting Jarvis",

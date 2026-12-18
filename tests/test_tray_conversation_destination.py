@@ -4,6 +4,10 @@ Privacy is the point of this assistant, and with a cloud chat model what
 he says does leave the machine. A line under the status line and the
 icon's tooltip say so in plain words, or that everything stays home, and
 never claim home on a guess.
+
+She reads her settings once, as she starts, but other readers do not
+wait for her (the Memory Viewer's passes read them when clicked), so
+while she listens the line names the receivers of both readings.
 """
 
 from __future__ import annotations
@@ -26,16 +30,33 @@ def _settings(**overrides):
     return SimpleNamespace(**base)
 
 
+def _shown_for(**overrides) -> str:
+    """The menu line the tray words for settings with ``overrides``."""
+    import desktop_app.app as app_mod
+    from jarvis.llm import conversation_destination
+
+    where = conversation_destination(_settings(**overrides))
+    return app_mod._conversation_destination_texts(where)[0]
+
+
+HOME = {}
+CLOUD = {"llm_provider": "anthropic"}
+
+
 class _Settings:
-    """What load_settings returns, changeable mid-test like the file."""
+    """What load_settings returns, changeable mid-test like the file.
+
+    ``rejected`` is a value the loader cannot convert, the one way the
+    real loader fails: a file that is not JSON reads as the defaults.
+    """
 
     def __init__(self):
         self.current = _settings()
-        self.unreadable = False
+        self.rejected = False
 
     def load(self):
-        if self.unreadable:
-            raise ValueError("config.json is not valid JSON")
+        if self.rejected:
+            raise ValueError("could not convert string to float: 'sk-secret-value'")
         return self.current
 
 
@@ -64,10 +85,10 @@ class _DaemonProcess:
         return self.returncode
 
 
-@pytest.fixture
-def launched(monkeypatch):
-    """Daemon subprocesses the tray launches are stand-ins; anything else it
-    runs, such as git reading the checkout's commit, runs for real."""
+def _daemon_launches(monkeypatch, launch):
+    """Daemon subprocesses the tray launches come from ``launch``; anything
+    else it runs, such as git reading the checkout's commit, runs for
+    real."""
     import desktop_app.app as app_mod
 
     real_popen = app_mod.subprocess.Popen
@@ -75,10 +96,23 @@ def launched(monkeypatch):
     def popen(args, *rest, **kwargs):
         if "jarvis.main" not in args:
             return real_popen(args, *rest, **kwargs)
-        return _DaemonProcess()
+        return launch()
 
     monkeypatch.setattr(app_mod.subprocess, "Popen", popen)
     monkeypatch.setattr("desktop_app.chat_window._decision_writer", None)
+
+
+@pytest.fixture
+def launched(monkeypatch):
+    _daemon_launches(monkeypatch, _DaemonProcess)
+
+
+@pytest.fixture
+def launch_fails(monkeypatch):
+    def refuse():
+        raise OSError("the interpreter could not be started")
+
+    _daemon_launches(monkeypatch, refuse)
 
 
 @pytest.fixture
@@ -138,19 +172,23 @@ def _tooltip(tray) -> str:
     return tray.tray_icon.setToolTip.call_args.args[0]
 
 
+def _menu_opened(tray) -> None:
+    tray.menu.aboutToShow.emit()
+
+
 # ── What it says ──────────────────────────────────────────────────────
 
 
 def test_a_cloud_chat_is_named(tray, settings):
-    settings.current = _settings(llm_provider="anthropic")
-    tray._refresh_conversation_destination()
+    settings.current = _settings(**CLOUD)
+    _menu_opened(tray)
 
     assert _line(tray) == "☁️ Conversation → Anthropic"
     assert _tooltip(tray) == "Jarvis: conversation → Anthropic"
 
 
 def test_everything_on_this_computer_says_so(tray, settings):
-    tray._refresh_conversation_destination()
+    _menu_opened(tray)
 
     assert _line(tray) == "🏠 Conversation stays on this computer"
     assert _tooltip(tray) == "Jarvis: conversation stays on this computer"
@@ -159,7 +197,7 @@ def test_everything_on_this_computer_says_so(tray, settings):
 def test_a_server_on_the_network_says_your_network(tray, settings):
     settings.current = _settings(llm_provider="openai_compatible",
                                  llm_base_url="http://192.168.1.20:1234/v1")
-    tray._refresh_conversation_destination()
+    _menu_opened(tray)
 
     assert _line(tray) == "🏠 Conversation stays on your network"
 
@@ -168,15 +206,15 @@ def test_several_receivers_are_all_named(tray, settings):
     settings.current = _settings(llm_provider="anthropic",
                                  embedding_provider="openai_compatible",
                                  embedding_base_url="https://embed.example.net/v1")
-    tray._refresh_conversation_destination()
+    _menu_opened(tray)
 
     assert _line(tray) == "☁️ Conversation → Anthropic, embed.example.net"
 
 
-def test_unreadable_settings_never_keep_an_old_answer(tray, settings):
-    tray._refresh_conversation_destination()
-    settings.unreadable = True
-    tray._refresh_conversation_destination()
+def test_rejected_settings_never_keep_an_old_answer(tray, settings):
+    _menu_opened(tray)
+    settings.rejected = True
+    _menu_opened(tray)
 
     assert _line(tray) == "❔ Conversation: destination unknown"
     assert _tooltip(tray) == "Jarvis: conversation destination unknown"
@@ -194,92 +232,149 @@ def test_the_line_is_in_the_menu(tray):
 
 
 def test_it_is_read_when_the_menu_is_built(tray):
-    assert _line(tray) == "🏠 Conversation stays on this computer"
+    assert _line(tray) == _shown_for(**HOME)
 
 
 def test_it_is_read_again_when_the_menu_opens(tray, settings):
-    settings.current = _settings(llm_provider="anthropic")
-    tray.menu.aboutToShow.emit()
+    settings.current = _settings(**CLOUD)
+    _menu_opened(tray)
 
-    assert _line(tray) == "☁️ Conversation → Anthropic"
+    assert _line(tray) == _shown_for(**CLOUD)
 
 
 def test_a_start_reads_it(tray, settings, launched):
-    settings.current = _settings(llm_provider="anthropic")
+    settings.current = _settings(**CLOUD)
 
     tray.start_daemon()
 
     assert tray.is_listening
-    assert _line(tray) == "☁️ Conversation → Anthropic"
+    assert _line(tray) == _shown_for(**CLOUD)
 
 
 def test_settings_saved_while_she_is_stopped_are_shown_at_once(tray, settings, monkeypatch):
     """Stopped, the line says what her next start will read."""
-    _settings_saved(monkeypatch, settings, restart=False, llm_provider="anthropic")
+    _settings_saved(monkeypatch, settings, restart=False, **CLOUD)
 
     tray.show_settings()
 
-    assert _line(tray) == "☁️ Conversation → Anthropic"
+    assert _line(tray) == _shown_for(**CLOUD)
 
 
-def test_while_she_listens_it_says_what_she_read_at_her_start(
+def test_while_she_listens_what_she_read_at_her_start_stays_named(
     tray, settings, launched, monkeypatch
 ):
     """She reads her settings once, when she starts. A provider changed in
-    Settings without the restart still has her sending to the old one, and
-    the line must not claim the new one before she does."""
-    settings.current = _settings(llm_provider="anthropic")
+    Settings without the restart still has her sending to the old one."""
+    settings.current = _settings(**CLOUD)
     tray.start_daemon()
-    _settings_saved(monkeypatch, settings, restart=False)
+    _settings_saved(monkeypatch, settings, restart=False, **HOME)
 
     tray.show_settings()
-    tray.menu.aboutToShow.emit()
+    _menu_opened(tray)
 
-    assert _line(tray) == "☁️ Conversation → Anthropic"
+    assert _line(tray) == _shown_for(**CLOUD)
+
+
+def test_while_she_listens_a_receiver_saved_without_restart_is_named_at_once(
+    tray, settings, launched, monkeypatch
+):
+    """The Memory Viewer's passes read the settings when clicked, not when
+    she started: a cloud saved without the restart is reachable at once,
+    and a line still saying home would be the one lie this line exists to
+    prevent."""
+    tray.start_daemon()
+    _settings_saved(monkeypatch, settings, restart=False, **CLOUD)
+
+    tray.show_settings()
+
+    assert _line(tray) == _shown_for(**CLOUD)
 
 
 def test_a_restart_after_saving_shows_the_new_settings(
     tray, settings, launched, monkeypatch
 ):
-    settings.current = _settings(llm_provider="anthropic")
+    settings.current = _settings(**CLOUD)
     tray.start_daemon()
-    _settings_saved(monkeypatch, settings, restart=True)
+    _settings_saved(monkeypatch, settings, restart=True, **HOME)
     monkeypatch.setattr(tray, "stop_daemon", lambda *a, **k: setattr(tray, "is_listening", False))
 
     tray.show_settings()
 
     assert tray.is_listening
-    assert _line(tray) == "🏠 Conversation stays on this computer"
+    assert _line(tray) == _shown_for(**HOME)
 
 
 def test_once_she_stops_it_says_what_her_next_start_will_read(
     tray, settings, launched, monkeypatch
 ):
-    settings.current = _settings(llm_provider="anthropic")
+    settings.current = _settings(**CLOUD)
     tray.start_daemon()
-    _settings_saved(monkeypatch, settings, restart=False)
+    _settings_saved(monkeypatch, settings, restart=False, **HOME)
     tray.show_settings()
 
     tray.is_listening = False
     tray._refresh_daemon_actions()
 
-    assert _line(tray) == "🏠 Conversation stays on this computer"
+    assert _line(tray) == _shown_for(**HOME)
+
+
+def test_a_cancelled_setup_wizard_that_saved_a_page_is_shown(tray, settings, monkeypatch):
+    """The wizard's pages save as they go: cancelled while she is stopped,
+    nothing starts her, and the tooltip must not keep the old answer."""
+    from PyQt6.QtWidgets import QWizard
+
+    class _Wizard:
+        def exec(self):
+            settings.current = _settings(**CLOUD)
+            return QWizard.DialogCode.Rejected
+
+    monkeypatch.setattr("desktop_app.setup_wizard.SetupWizard", _Wizard)
+
+    tray.show_setup_wizard()
+
+    assert not tray.is_listening
+    assert _tooltip(tray) == "Jarvis: conversation → Anthropic"
+
+
+def test_a_failed_start_shows_what_the_settings_say(tray, settings, launch_fails):
+    settings.current = _settings(**CLOUD)
+
+    tray.start_daemon()
+
+    assert not tray.is_listening
+    assert _line(tray) == _shown_for(**CLOUD)
 
 
 # ── What it leaves in the log ─────────────────────────────────────────
 
 
-def test_only_a_change_leaves_a_debug_line(tray, settings, monkeypatch):
+@pytest.fixture
+def debug_lines(monkeypatch):
     import desktop_app.app
 
     lines = []
     monkeypatch.setattr(desktop_app.app, "debug_log",
                         lambda message, category="": lines.append((message, category)))
+    return lines
 
-    tray._refresh_conversation_destination()
-    tray._refresh_conversation_destination()
-    settings.current = _settings(llm_provider="anthropic")
-    tray._refresh_conversation_destination()
 
-    assert len(lines) == 1
-    assert lines[0][1] == "desktop"
+def test_only_a_change_leaves_a_debug_line(tray, settings, debug_lines):
+    _menu_opened(tray)
+    _menu_opened(tray)
+    settings.current = _settings(**CLOUD)
+    _menu_opened(tray)
+
+    assert len(debug_lines) == 1
+    assert debug_lines[0][1] == "desktop"
+
+
+def test_the_unknown_line_names_the_kind_of_error_not_its_message(
+    tray, settings, debug_lines
+):
+    """The message may quote a value from the settings, a key included."""
+    settings.rejected = True
+    _menu_opened(tray)
+
+    (message, _category), = debug_lines
+    assert "ValueError" in message
+    assert "sk-secret-value" not in message

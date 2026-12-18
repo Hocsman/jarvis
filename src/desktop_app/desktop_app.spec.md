@@ -202,7 +202,9 @@ The desktop app publishes one value itself: `ASLEEP`, when the daemon stops and 
 
 ### Where the Conversation Goes
 
-The tray says, unasked, where what is said to her leaves the machine for: a line in its menu, just under the status line, and the same words in the icon's tooltip. The conversation is his words, what she knows of him and her replies, as they travel to the chat model, the embedding model and the Ollama server the auxiliary and private contexts use. The tray reads that from the settings through `conversation_destination` (`jarvis.llm`, see `llm.spec.md`), never from the network, so the line holds whether she is listening or stopped; the status line beside it says which. She reads her settings once, when she starts, so while she listens the line says what the settings said at her start, and while she is stopped it says what her next start will read: settings saved without the restart Settings offers change the line only once she has stopped.
+The tray says, unasked, where what is said to her leaves the machine for: a line in its menu, just under the status line, and the same words in the icon's tooltip. The conversation is his words, what she knows of him and her replies, as they travel to the chat model, the embedding model and the Ollama server the auxiliary and private contexts use. The tray reads that from the settings through `conversation_destination` (`jarvis.llm`, see `llm.spec.md`), which asks nothing of the network: loading the settings may check whether local Ollama answers, as every settings load does, and that answer never changes the line. The line holds whether she is listening or stopped; the status line beside it says which.
+
+Stopped, the line says what her next start will read. While she listens it names every receiver of what the settings said at her start and of what they say now, and says home only when both readings do. She reads her settings once, as she starts, but the tray's reading at a start may come a few seconds before hers, and the Memory Viewer's passes (diary import, consolidation, summary rewrites) read the settings when they are clicked. So settings saved without the restart Settings offers add their receivers to the line at once, and the receivers of her start leave it only once she has stopped.
 
 | Settings | Menu line | Tooltip |
 |---|---|---|
@@ -213,10 +215,10 @@ The tray says, unasked, where what is said to her leaves the machine for: a line
 | Every endpoint on this computer or its network | `🏠 Conversation stays on your network` | `Jarvis: conversation stays on your network` |
 | Settings that cannot be read | `❔ Conversation: destination unknown` | `Jarvis: conversation destination unknown` |
 
-- **Never home on a guess.** Settings that cannot be read say so rather than show the last answer or claim home, and an address with no host to read is named as `an unreadable address`.
-- **Addresses, not intentions.** Home is an address `is_local_endpoint` recognises. A server there that forwards elsewhere (a gateway, a tunnel) still reads as home: the line says what the addresses say.
+- **Never home on a guess.** Settings the loader rejects (a value it cannot convert) say so rather than show the last answer or claim home; the debug line names the kind of error, never its message, which may quote a value. A `config.json` that is not valid JSON reads as the defaults, for the line as for her. An address that is not `http` or `https`, or has no host to read, is named as `an unreadable address`: the backends send nothing there, and a key pasted into a URL field is never shown as a host.
+- **Addresses, not intentions.** Home is an address `is_local_endpoint` recognises. A server there that forwards elsewhere (a gateway, a tunnel) still reads as home, and so does an address reached through a proxy set for this machine (`HTTP_PROXY`, the system proxy): the line says what the addresses say.
 - **Only the conversation.** Tools that reach the web when he asks for them (web search, page fetches, weather, the calendar, Claude Code, MCP servers) and the update check are not in it.
-- **When it is read.** When the menu is built and each time it opens, when the settings are saved, and when the daemon's status line changes (a start, a stop); the reading a start takes is the one shown until she stops. The line is not clickable.
+- **When it is read.** When the menu is built and each time it opens, when Settings or the setup wizard has saved (a cancelled wizard may have saved some pages), when a start fails, and when the daemon's status line changes (a start, a stop). The line is not clickable.
 - A change of what it says leaves a debug line (`desktop`), and only a change.
 
 ### Tray Menu: GPU Library Recovery (Windows)

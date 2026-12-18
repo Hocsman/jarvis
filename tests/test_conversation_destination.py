@@ -110,6 +110,32 @@ def test_credentials_and_ports_are_not_part_of_the_name():
     assert not any("s3cr3t" in name or "8443" in name for name in where.remote)
 
 
+@pytest.mark.parametrize("url, on_this_computer", [
+    ("http://[::1]:1234/v1", True),
+    ("http://lm.localhost:1234/v1", True),
+    ("http://127.0.1.1:1234/v1", True),
+    ("http://box.local:1234/v1", False),
+])
+def test_where_home_is(url, on_this_computer):
+    where = conversation_destination(_settings(llm_provider="openai_compatible", llm_base_url=url))
+
+    assert where == ConversationDestination(remote=(), on_this_computer=on_this_computer)
+
+
+@pytest.mark.parametrize("url", [
+    "http://[bad",
+    "localhost:1234",
+    "ftp://files.example.org",
+    "sk-or-v1-0123456789abcdef",
+])
+def test_what_is_not_an_http_address_is_unreadable(url):
+    """The backends send nothing to a URL without http or https, and a key
+    pasted into the URL field must never be shown as a host."""
+    where = conversation_destination(_settings(llm_provider="openai_compatible", llm_base_url=url))
+
+    assert where.remote == ("an unreadable address",)
+
+
 @pytest.mark.parametrize("provider", ["ollama", "openai_compatible", "anthropic"])
 def test_nothing_is_asked_of_the_network(provider, monkeypatch):
     import socket
