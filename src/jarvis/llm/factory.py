@@ -13,8 +13,10 @@ Two factories share one provider catalogue:
 """
 
 from __future__ import annotations
+import ipaddress
 import json
 import time
+from dataclasses import dataclass
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import urlparse
 
@@ -250,15 +252,8 @@ def get_llm_backend(settings: Any, model: Optional[str] = None) -> LLMBackend:
     return _build(provider, base_url, api_key, redact=redact, extra_body=extra_body)
 
 
-def get_embedding_backend(settings: Any) -> LLMBackend:
-    """Return the configured embedding backend.
-
-    Falls through ``embedding_provider`` → ``llm_provider`` → ``"ollama"``.
-    Users can pin embeddings to Ollama (recommended when chat runs on a
-    runtime without embedding support) by setting
-    ``embedding_provider: "ollama"`` in their config. Anthropic serves no
-    embeddings, so a chat provider of ``anthropic`` embeds on Ollama.
-    """
+def _embedding_endpoint(settings: Any) -> Tuple[str, str]:
+    """The provider embeddings go to, and the URL its requests go to."""
     chat_provider = _resolve_provider(getattr(settings, "llm_provider", None))
     raw = getattr(settings, "embedding_provider", None)
     if isinstance(raw, str) and raw.strip():
@@ -280,7 +275,97 @@ def get_embedding_backend(settings: Any) -> LLMBackend:
             base_url = _str_attr(settings, "ollama_base_url", _DEFAULT_OLLAMA_URL)
     if not base_url:
         base_url = _DEFAULT_OLLAMA_URL
+    return provider, base_url
 
+
+@dataclass(frozen=True)
+class ConversationDestination:
+    """Who receives the conversation off home.
+
+    ``remote`` names them, the chat's first, each once; empty when every
+    endpoint is at home. ``on_this_computer`` says whether every endpoint
+    is on this computer rather than elsewhere on its network or off home.
+    """
+
+    remote: Tuple[str, ...]
+    on_this_computer: bool
+
+
+_ANTHROPIC_NAME = "Anthropic"
+_UNREADABLE_ADDRESS = "an unreadable address"
+
+
+def _host(base_url: str) -> Optional[str]:
+    """The host ``base_url`` names, read as ``is_local_endpoint`` reads it:
+    lower case, without credentials or port. None when there is none."""
+    raw = (base_url or "").strip()
+    try:
+        host = urlparse(raw if "//" in raw else f"//{raw}").hostname
+    except Exception:
+        return None
+    return host.lower() if host else None
+
+
+def _is_this_computer(host: str) -> bool:
+    """Whether ``host`` is this computer: a loopback address, or
+    ``localhost`` and the names under it. Without DNS."""
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def conversation_destination(settings: Any) -> ConversationDestination:
+    """Who receives the conversation off home, read from ``settings`` alone.
+
+    The endpoints are where the conversation travels: the chat's, read as
+    :func:`get_llm_backend` reads it, the embeddings', read as
+    :func:`get_embedding_backend` reads it, and ``ollama_base_url``, where
+    the auxiliary and private contexts' local models run. Unlike
+    :func:`chat_is_remote`, an Ollama at an address off home is named:
+    the question is where the words go, not which route they take.
+    """
+    chat_provider, chat_url = _chat_endpoint(settings)
+    endpoints = [
+        (chat_provider, chat_url),
+        _embedding_endpoint(settings),
+        (_OLLAMA, _str_attr(settings, "ollama_base_url", _DEFAULT_OLLAMA_URL)),
+    ]
+    remote: list = []
+    on_this_computer = True
+    for provider, base_url in endpoints:
+        if provider == _ANTHROPIC:
+            name: Optional[str] = _ANTHROPIC_NAME
+        else:
+            host = _host(base_url)
+            if host is None:
+                name = _UNREADABLE_ADDRESS
+            elif is_local_endpoint(base_url):
+                name = None
+                on_this_computer = on_this_computer and _is_this_computer(host)
+            else:
+                name = host
+        if name is not None:
+            on_this_computer = False
+            if name not in remote:
+                remote.append(name)
+    return ConversationDestination(remote=tuple(remote), on_this_computer=on_this_computer)
+
+
+def get_embedding_backend(settings: Any) -> LLMBackend:
+    """Return the configured embedding backend.
+
+    Falls through ``embedding_provider`` → ``llm_provider`` → ``"ollama"``.
+    Users can pin embeddings to Ollama (recommended when chat runs on a
+    runtime without embedding support) by setting
+    ``embedding_provider: "ollama"`` in their config. Anthropic serves no
+    embeddings, so a chat provider of ``anthropic`` embeds on Ollama.
+    """
+    provider, base_url = _embedding_endpoint(settings)
+    # Like the URL, the key is never inherited from the Anthropic provider.
+    inherits = _resolve_provider(getattr(settings, "llm_provider", None)) != _ANTHROPIC
     api_key = _str_attr(settings, "embedding_api_key") or (
         _str_attr(settings, "llm_api_key") if inherits else ""
     ) or None

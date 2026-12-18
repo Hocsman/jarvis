@@ -92,6 +92,7 @@ The central controller that manages:
 - **Restarting for new code**: run from a source checkout, the daemon is restarted on a new commit once nothing is in hand (switchable off with `restart_on_new_code`, see "Restarting for New Code")
 - **Runtime diagnostics** (`🩺 Runtime Status`): shows whether the assistant is listening, the daemon mode/PID, whether Low Power Mode is active, whether Ollama is needed/running, whether Jarvis owns the current Ollama runtime, active chat/embedding models, and configured MCP server count. The dialog is informational and never starts or stops services.
 - **Fast stop** (`⚡ Stop Now (Skip Diary)`): available only while the daemon is running and no stop is in progress (see Stopping under Daemon Integration). It stops the voice daemon without the final shutdown diary LLM pass so local model resources are released quickly. Normal `⏸️ Stop Listening` still performs the shutdown diary save.
+- **Where the conversation goes**: a line under the status line and the icon's tooltip say who receives the conversation off this machine, or that it stays home (see "Where the Conversation Goes").
 
 ### Windows
 
@@ -198,6 +199,25 @@ The orb, the dashboard and the face show what the assistant is doing by reading 
 - The drawn face polls each frame.
 
 The desktop app publishes one value itself: `ASLEEP`, when the daemon stops and while the setup wizard is open, so nothing looks ready while nothing is listening. It defines no state of its own.
+
+### Where the Conversation Goes
+
+The tray says, unasked, where what is said to her leaves the machine for: a line in its menu, just under the status line, and the same words in the icon's tooltip. The conversation is his words, what she knows of him and her replies, as they travel to the chat model, the embedding model and the Ollama server the auxiliary and private contexts use. The tray reads that from the settings through `conversation_destination` (`jarvis.llm`, see `llm.spec.md`), never from the network, so the line holds whether she is listening or stopped; the status line beside it says which. She reads her settings once, when she starts, so while she listens the line says what the settings said at her start, and while she is stopped it says what her next start will read: settings saved without the restart Settings offers change the line only once she has stopped.
+
+| Settings | Menu line | Tooltip |
+|---|---|---|
+| Chat on the Anthropic provider | `☁️ Conversation → Anthropic` | `Jarvis: conversation → Anthropic` |
+| An endpoint at an address off home | `☁️ Conversation → <host>` | `Jarvis: conversation → <host>` |
+| Several of them | every name once, the chat's first, separated by commas | the same |
+| Every endpoint on this computer (a loopback address, a `localhost` name) | `🏠 Conversation stays on this computer` | `Jarvis: conversation stays on this computer` |
+| Every endpoint on this computer or its network | `🏠 Conversation stays on your network` | `Jarvis: conversation stays on your network` |
+| Settings that cannot be read | `❔ Conversation: destination unknown` | `Jarvis: conversation destination unknown` |
+
+- **Never home on a guess.** Settings that cannot be read say so rather than show the last answer or claim home, and an address with no host to read is named as `an unreadable address`.
+- **Addresses, not intentions.** Home is an address `is_local_endpoint` recognises. A server there that forwards elsewhere (a gateway, a tunnel) still reads as home: the line says what the addresses say.
+- **Only the conversation.** Tools that reach the web when he asks for them (web search, page fetches, weather, the calendar, Claude Code, MCP servers) and the update check are not in it.
+- **When it is read.** When the menu is built and each time it opens, when the settings are saved, and when the daemon's status line changes (a start, a stop); the reading a start takes is the one shown until she stops. The line is not clickable.
+- A change of what it says leaves a debug line (`desktop`), and only a change.
 
 ### Tray Menu: GPU Library Recovery (Windows)
 

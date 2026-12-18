@@ -37,7 +37,7 @@ import webbrowser
 import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional, TYPE_CHECKING
+from typing import Optional, Tuple, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from desktop_app.cuda_recovery import CudaRecoveryAction
@@ -417,6 +417,30 @@ def _format_runtime_status(snapshot: RuntimeStatusSnapshot) -> str:
             f"  Configured servers: {snapshot.mcp_count}",
         ]
     )
+
+
+def _conversation_destination_texts() -> Tuple[str, str]:
+    """The tray's menu line and the icon's tooltip saying where the
+    conversation goes, read from the settings now.
+
+    Settings that cannot be read say so: never home on a guess.
+    """
+    try:
+        from jarvis.config import load_settings
+        from jarvis.llm import conversation_destination
+
+        where = conversation_destination(load_settings())
+    except Exception:
+        return ("❔ Conversation: destination unknown",
+                "Jarvis: conversation destination unknown")
+    if where.remote:
+        names = ", ".join(where.remote)
+        return (f"☁️ Conversation → {names}", f"Jarvis: conversation → {names}")
+    if where.on_this_computer:
+        return ("🏠 Conversation stays on this computer",
+                "Jarvis: conversation stays on this computer")
+    return ("🏠 Conversation stays on your network",
+            "Jarvis: conversation stays on your network")
 
 
 def _stop_owned_ollama_runtime(
@@ -2152,6 +2176,7 @@ class JarvisSystemTray:
         self.status_action = QAction("⚪ Status: Stopped")
         self.status_action.setEnabled(False)
         self.menu.addAction(self.status_action)
+        self._attach_conversation_destination(self.menu)
 
         self.menu.addSeparator()
 
@@ -2161,6 +2186,37 @@ class JarvisSystemTray:
         self.menu.addAction(self.quit_action)
 
         self.tray_icon.setContextMenu(self.menu)
+
+    def _attach_conversation_destination(self, menu: QMenu) -> None:
+        """Put the line saying where the conversation goes into ``menu``,
+        read it now and each time the menu opens (see "Where the
+        Conversation Goes" in the spec)."""
+        self.conversation_destination_action = QAction("")
+        self.conversation_destination_action.setEnabled(False)
+        menu.addAction(self.conversation_destination_action)
+        menu.aboutToShow.connect(self._refresh_conversation_destination)
+        self._conversation_destination_at_start = None
+        self._conversation_destination_shown = None
+        self._refresh_conversation_destination()
+
+    def _refresh_conversation_destination(self) -> None:
+        """Bring the destination line and the icon's tooltip in line with
+        what she sends to: while she listens, what she read at her start,
+        and otherwise what her next start will read."""
+        action = getattr(self, "conversation_destination_action", None)
+        if action is None:
+            return
+        texts = None
+        if self.is_listening:
+            texts = self._conversation_destination_at_start
+        if texts is None:
+            texts = _conversation_destination_texts()
+        line, tooltip = texts
+        action.setText(line)
+        self.tray_icon.setToolTip(tooltip)
+        if line != self._conversation_destination_shown:
+            self._conversation_destination_shown = line
+            debug_log(f"conversation destination: {line}", "desktop")
 
     def _maybe_add_cuda_recovery_action(self) -> None:
         """Add the GPU-libraries reinstall action to the tray menu, when applicable."""
@@ -2272,6 +2328,7 @@ class JarvisSystemTray:
         result = dialog.exec()
         if result == QDialog.DialogCode.Accepted:
             self._reload_dashboard_settings()
+            self._refresh_conversation_destination()
 
         # Saved while a stop is in progress (Settings stays reachable during
         # it, from the tray and from the dashboard's gear): she is going
@@ -2948,6 +3005,7 @@ class JarvisSystemTray:
         self.toggle_action.setEnabled(not stopping)
         self.quick_stop_action.setEnabled(self.is_listening and not stopping)
         self.setup_wizard_action.setEnabled(not stopping)
+        self._refresh_conversation_destination()
         self.update_icon()
 
     def toggle_listening(self) -> None:
@@ -3169,6 +3227,9 @@ class JarvisSystemTray:
                 self._daemon_reader = log_thread
                 self.log_signals.new_log.emit("🚀 Jarvis daemon started\n")
 
+            # She reads her settings once, as she starts: the line keeps
+            # this reading until she stops.
+            self._conversation_destination_at_start = _conversation_destination_texts()
             self.is_listening = True
             self._refresh_daemon_actions()
             self._set_chat_daemon_status("running")

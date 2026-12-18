@@ -278,6 +278,8 @@ The task and whatever files Claude Code reads go to Anthropic, under your Claude
 
 By default Jarvis runs everything locally through [Ollama](https://ollama.com): no API keys, nothing leaves your machine. If you already run an OpenAI-compatible server (**LM Studio**, **oMLX**, **llama.cpp**'s `llama-server`, **vLLM**, **LocalAI**, …) you can point Jarvis at it instead. Your data still only travels to the servers you control.
 
+The tray always shows where the conversation goes: a line under the status in its menu, and the icon's tooltip, read **☁️ Conversation → Anthropic** (or the server's name) when a model is off your network, and **🏠 Conversation stays on this computer** (or **on your network**) when it is not. It is read from the settings, and while Jarvis is listening it shows what Jarvis read when it started. It covers the conversation only: tools you ask for that reach the web (web search, weather, MCP servers, Claude Code) are not in it.
+
 Pick the provider in the Setup Wizard's first step, or under **⚙️ Settings → 🔌 LLM Provider**. No JSON editing required. For reference, the underlying keys are:
 
 ```json

@@ -39,8 +39,10 @@ from .backend import (
 from .ollama import OllamaBackend, extract_text_from_response
 from .openai_compatible import OpenAICompatibleBackend
 from .factory import (
+    ConversationDestination,
     chat_is_remote,
     clear_backend_cache,
+    conversation_destination,
     get_auxiliary_backend,
     get_embedding_backend,
     get_llm_backend,
@@ -51,6 +53,8 @@ __all__ = [
     "CACHE_MARKS",
     "CHAT_NUM_CTX",
     "chat_is_remote",
+    "conversation_destination",
+    "ConversationDestination",
     "get_auxiliary_backend",
     "get_private_backend",
     "LLMBackend",
