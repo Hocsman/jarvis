@@ -278,6 +278,8 @@ The task and whatever files Claude Code reads go to Anthropic, under your Claude
 
 By default Jarvis runs everything locally through [Ollama](https://ollama.com): no API keys, nothing leaves your machine. If you already run an OpenAI-compatible server (**LM Studio**, **oMLX**, **llama.cpp**'s `llama-server`, **vLLM**, **LocalAI**, …) you can point Jarvis at it instead. Your data still only travels to the servers you control.
 
+The tray always shows where the conversation goes: a line under the status in its menu, and the icon's tooltip, read **☁️ Conversation → Anthropic** (or the server's name) when a model is off your network, and **🏠 Conversation stays on this computer** (or **on your network**) when it is not. It is read from the settings; while Jarvis is listening it also names what Jarvis read when it started, so settings saved without a restart never hide where it still sends. It covers the conversation only: tools you ask for that reach the web (web search, weather, MCP servers, Claude Code) are not in it.
+
 Pick the provider in the Setup Wizard's first step, or under **⚙️ Settings → 🔌 LLM Provider**. No JSON editing required. For reference, the underlying keys are:
 
 ```json
@@ -859,7 +861,7 @@ provider can't run out the voice-assistant latency budget.
 - **Local storage** - Everything in `~/.local/share/jarvis`
 - **No record of what it read** - The action log has no column for tool output, structurally. A log that kept results would accumulate the contents of every page fetched and every file opened, somewhere you read casually
 - **No record of what you said in the timing log** - The latency journal has no free-text column either: durations, counts and model names only
-- **A cloud model only if you pick one** - With the default Ollama nothing leaves your machine. Choosing a hosted provider (an OpenAI-compatible endpoint such as OpenRouter, or Anthropic) sends your conversations there, after auto-redaction; small roles you pin to a local model stay local
+- **A cloud model only if you pick one** - With the default Ollama nothing leaves your machine. Choosing a hosted provider (an OpenAI-compatible endpoint such as OpenRouter, or Anthropic) sends your conversations there, after auto-redaction; small roles you pin to a local model stay local. The tray menu and the icon's tooltip always say where the conversation goes
 - **Claude Code, off by default** - Handing a project to Claude Code sends the task and the code it reads to Anthropic. Nothing reaches it until you name a projects folder (`claude_code_projects_dir`)
 - **Your projects' history, read locally** - Naming that folder also lets her read what changed in your projects from git. Only commit titles, file names and dates reach the chat model, never a file's content, a commit's author or the folder's path
 - **Your agenda, off by default and read-only** - Nothing reads your calendar until you name a file or a private iCal address (`agenda_source`). Only the time, title and place of the events you ask about reach the chat model, after you say yes; with an address, each reading is one HTTPS request to the host that holds your calendar. An `.ics` file keeps the reading entirely on your machine
