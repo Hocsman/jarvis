@@ -68,6 +68,8 @@ _global_reminders = None
 # surface with this.
 _global_routines = None
 _global_routine_runner = None
+# The doors voice devices of the local network knock on, when they are open.
+_global_satellites = None
 
 # Surfaces the desktop app wires in bundled mode, where stdout IPC is not
 # how the two halves talk.
@@ -648,6 +650,9 @@ def _nothing_in_hand() -> bool:
             return False
         if _chat_query_lock.locked():
             return False
+        satellites = _global_satellites
+        if satellites is not None and satellites.talking():
+            return False
         from .projets.delegation import DELEGATIONS
 
         if DELEGATIONS.running() is not None:
@@ -906,6 +911,72 @@ def _resume_after_confirmation(action) -> None:
         debug_log(f"confirmation resume failed: {e}", "tools")
     finally:
         _chat_query_lock.release()
+
+
+def answer_satellite(text: str, language: Optional[str], on_token, wanted) -> Optional[str]:
+    """Her reply to something said into a satellite (`satellite.spec.md`).
+
+    The same conversation as the microphone and the chat window, so it waits
+    its turn as a spoken question does. ``wanted`` is asked again once the
+    turn has come: the device may have hung up while another reply was being
+    written, and a question nobody is waiting on is not run.
+    """
+    from .reply.engine import run_reply_engine
+    from .satellite import SATELLITE_ORIGIN
+
+    with query_lock():
+        if is_stop_requested() or not wanted():
+            return None
+        return run_reply_engine(
+            _global_db, _global_cfg, None, text, _global_dialogue_memory,
+            language=language, on_token=on_token, origin=SATELLITE_ORIGIN,
+        )
+
+
+def start_satellites(cfg, listener, tts):
+    """The satellite server, open, or None when it is off or cannot open."""
+    if not cfg.satellite_enabled:
+        return None
+    try:
+        import dataclasses
+
+        from .output.tts import PiperTTS
+        from .satellite.audio import Utterance, voice_detector
+        from .satellite.brain import build_brain
+        from .satellite.server import SatelliteServer, key_path, read_or_create_key
+        from .satellite.session import Session
+
+        # Piper hands over samples; the other engines only play. The one
+        # already loaded for the computer serves both.
+        voice = tts if isinstance(tts, PiperTTS) and tts.enabled else build_tts_engine(
+            dataclasses.replace(cfg, tts_engine="piper", tts_enabled=True))
+        brain = build_brain(cfg, listener, voice, answer_satellite)
+
+        def new_session(link, header_version):
+            return Session(link, brain, Utterance(
+                voice_detector(cfg.vad_aggressiveness),
+                silence_ms=cfg.endpoint_silence_ms,
+                pre_roll_ms=cfg.vad_pre_roll_ms,
+                longest_ms=cfg.max_utterance_ms,
+            ), header_version=header_version)
+
+        server = SatelliteServer(
+            host=cfg.satellite_host, voice_port=cfg.satellite_voice_port,
+            config_port=cfg.satellite_config_port,
+            key=read_or_create_key(key_path(cfg)), new_session=new_session,
+        )
+        server.start()
+        if voice is not tts:
+            # Loaded now (fetched, the first time) rather than while he waits
+            # for the first answer.
+            threading.Thread(target=voice._ensure_initialized,
+                             name="satellite-voice-load", daemon=True).start()
+    except Exception as e:
+        debug_log(f"satellites not started: {e!r}", "satellite")
+        print(f"  ⚠️ Satellites not available: {e}", flush=True)
+        return None
+    print("📡 Satellites on (address for a device: python -m jarvis.satellite)", flush=True)
+    return server
 
 
 def _speak_from_worker(text: str, on_spoken=None) -> bool:
@@ -1486,6 +1557,11 @@ def _shut_down(db: Database, cfg, *, dictation, voice_thread, tts, face) -> None
 
     _shutdown_step("Claude Code job", _close_delegations)
 
+    # Before the chat worker is waited on: a satellite's turn holds the same
+    # lock, and a device that connected now would find her half gone.
+    if _global_satellites is not None:
+        _shutdown_step("satellites", _global_satellites.stop)
+
     if voice_thread is not None:
         def _stop_listener() -> None:
             voice_thread.stop()
@@ -1820,6 +1896,12 @@ def main() -> None:
         print("🛠️ Claude Code projects on", flush=True)
     else:
         print("🛠️ Claude Code projects off", flush=True)
+
+    # Satellites. After the listener, whose Whisper they hear with.
+    global _global_satellites
+    _global_satellites = start_satellites(cfg, voice_thread, tts)
+    if not cfg.satellite_enabled:
+        print("📡 Satellites off", flush=True)
 
     # Initialize dictation engine (hold-to-dictate)
     dictation = None

@@ -594,6 +594,25 @@ Voice cloning with Chatterbox - add a 3-10 second .wav sample:
 </details>
 
 <details>
+<summary><strong>Satellites: talking to it through a small robot</strong></summary>
+
+A StackChan, or any ESP32 board running the open-source [xiaozhi firmware](https://github.com/78/xiaozhi-esp32), can be its ears and mouth elsewhere in the house. The device only records and plays: hearing, thinking, memory and voice stay on this computer, in the same conversation as the microphone and the chat window.
+
+1. Turn on **Satellites** in the settings (`"satellite_enabled": true`) and restart.
+2. On Windows, let the local network reach the two ports, from an administrator PowerShell:
+   ```powershell
+   New-NetFirewallRule -DisplayName "Jarvis satellites" -Direction Inbound -Protocol TCP -LocalPort 8000,8003 -RemoteAddress LocalSubnet -Profile Private -Action Allow
+   ```
+3. Print the address to write into the device: `python -m jarvis.satellite` (with `PYTHONPATH=src` from a checkout).
+4. Write it into the device as its OTA address (`ota_url`), then restart the device.
+
+- The address holds a key. Without it a device gets nothing, and only the local network is let in. The link is not encrypted, so keep it to a network you trust and never forward the ports.
+- The device speaks with the Piper voice, whichever engine the computer uses.
+- Reminders and routines are still spoken by the computer.
+
+</details>
+
+<details>
 <summary><strong>Location Detection</strong></summary>
 
 Jarvis can provide location-aware responses (weather, local time, etc.) using a local GeoLite2 database — no cloud geolocation services are used.

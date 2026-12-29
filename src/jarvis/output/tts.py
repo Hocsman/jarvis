@@ -1215,6 +1215,33 @@ class PiperTTS:
         except Exception:
             pass
 
+    def _synthesis_config(self):
+        from piper.config import SynthesisConfig
+
+        return SynthesisConfig(
+            speaker_id=self.speaker,
+            length_scale=self.length_scale,
+            noise_scale=self.noise_scale,
+            noise_w_scale=self.noise_w,
+        )
+
+    def render(self, text: str, language: Optional[str] = None):
+        """``text`` as ``(int16 samples, rate)`` chunks, played by nobody here.
+
+        For a speaker that is not this computer's (`satellite.spec.md`). It
+        touches neither the queue nor the speaking state, so it can run while
+        this engine is saying something else. Raises when no voice loads.
+        """
+        spoken = _preprocess_for_speech(text)
+        if not spoken.strip():
+            return
+        chosen = self._voice_for(language)
+        if chosen is None:
+            raise RuntimeError(self._init_error or "no Piper voice")
+        voice, rate = chosen
+        for chunk in voice.synthesize(spoken, self._synthesis_config()):
+            yield chunk.audio_int16_array, rate
+
     def interrupt(self) -> None:
         """Stop current speech immediately and drop what is queued."""
         self._epoch += 1
@@ -1302,15 +1329,8 @@ class PiperTTS:
                 return
 
             # Synthesize audio - synthesize() returns an iterable of AudioChunks
-            from piper.config import SynthesisConfig
-            syn_config = SynthesisConfig(
-                speaker_id=self.speaker,
-                length_scale=self.length_scale,
-                noise_scale=self.noise_scale,
-                noise_w_scale=self.noise_w,
-            )
             audio_chunks = []
-            for chunk in piper_voice.synthesize(text, syn_config):
+            for chunk in piper_voice.synthesize(text, self._synthesis_config()):
                 if cancelled():
                     debug_log("Piper TTS interrupted during synthesis", "tts")
                     return

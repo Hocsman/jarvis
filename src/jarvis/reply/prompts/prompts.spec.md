@@ -191,7 +191,7 @@ The reply engine detects model size early and passes it to `_initial_system_mess
 from jarvis.reply.prompts import detect_model_size, get_system_prompts
 
 model_size = detect_model_size(cfg.llm_chat_model)
-prompts = get_system_prompts(model_size, spoken=origin == "voix")
+prompts = get_system_prompts(model_size, spoken=origin in ("voix", SATELLITE_ORIGIN))
 
 # Build system message from prompts.to_list()
 ```

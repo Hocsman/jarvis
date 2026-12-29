@@ -464,6 +464,15 @@ each mapped voice once per path. Whatever the outcome is kept for the
 life of the engine, so a failed fetch is not retried on the next
 sentence.
 
+### Handing the sound over
+
+`PiperTTS.render(text, language)` yields the speech as `(int16 samples, rate)`
+chunks and plays nothing, for a speaker that is not this computer's
+(`satellite.spec.md`). The text is prepared and the voice chosen as for
+`speak`. It leaves the queue, the speaking state and the interruptions alone,
+so it runs while the engine says something else, and it raises when no voice
+loads. No other engine has it.
+
 ## Kokoro and Chatterbox
 
 **Kokoro** takes its voice from `tts_kokoro_voice` (default `ff_siwis`)

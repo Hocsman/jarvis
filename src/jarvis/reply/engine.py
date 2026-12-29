@@ -23,6 +23,7 @@ from ..tools.confirmation import (
 )
 from ..debug import debug_log
 from ..latency import get_latency_journal
+from ..satellite import SATELLITE_ORIGIN
 from ..state import JarvisState, get_jarvis_state
 from ..llm import (
     CACHE_MARKS,
@@ -1390,12 +1391,13 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
             web_search can pick locale-appropriate resources (e.g. the
             right Wikipedia host). None when invoked outside the voice
             path — tools then fall back to their own default.
-        origin: What set this turn going — ``"voix"``, ``"chat"``, and
+        origin: What set this turn going — ``"voix"``, ``"chat"``,
+            ``"robot"`` (a satellite, `satellite.spec.md`), and
             later the routines that run unattended. Recorded against every
             tool call in the action ledger, so the user can tell an action
             they asked for from one that happened while they were away.
-            ``"voix"`` is also the one turn whose reply is read aloud, so it
-            alone gets the spoken-form rule (units, signs and dates in
+            ``"voix"`` and ``"robot"`` are also the turns whose reply is read
+            aloud, so they alone get the spoken-form rule (units, signs and dates in
             words) and, on a large model, the said-aloud rule (what she is
             asked to say to someone, she says); any other origin, or none,
             gets a reply that is read.
@@ -2326,9 +2328,10 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
     # model has a concrete template to follow. Using text tools from the start also avoids
     # the wasted round-trip and prompt confusion of starting native and falling back mid-turn.
     use_text_tools = (model_size == ModelSize.SMALL)
-    # Only a turn from the voice is heard. The text chat's reply is read
-    # and a routine's is written to its journal, so they keep "11 °C".
-    spoken = origin == "voix"
+    # Only a turn from a voice is heard, the computer's or a satellite's. The
+    # text chat's reply is read and a routine's is written to its journal, so
+    # they keep "11 °C".
+    spoken = origin in ("voix", SATELLITE_ORIGIN)
     prompts = get_system_prompts(model_size, spoken=spoken)
     debug_log(f"Model size detected: {model_size.value} for {cfg.llm_chat_model} (use_text_tools={use_text_tools}, spoken={spoken})", "planning")
 
