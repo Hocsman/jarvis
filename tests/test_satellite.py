@@ -26,7 +26,7 @@ import pytest
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidStatus
 from websockets.sync.client import connect
 
-from jarvis.satellite import SATELLITE_ORIGIN, protocol
+from jarvis.satellite import SATELLITE_ORIGIN, controls as controls_module, protocol
 from jarvis.satellite import server as server_module
 from jarvis.satellite import session as session_module
 from jarvis.satellite.audio import HEARING_RATE, OpusDecoder, OpusEncoder, Utterance
@@ -125,11 +125,53 @@ def house():
         server.stop()
 
 
-class Device:
-    """A xiaozhi device, as small as it can be."""
+HIS_NETWORK = "the-name-of-his-wifi"
 
-    def __init__(self, server, *, version=1, mode="auto", name="a robot"):
-        self.version, self.mode = version, mode
+
+class Speaker:
+    """The part of a device's firmware that sets its own volume, as
+    xiaozhi-esp32 2.2.4 does it (``main/mcp_server.cc``)."""
+
+    def __init__(self, volume=50, loudest=100):
+        self.volume, self.loudest = volume, loudest
+        # Every level it was told to take. The firmware writes each to flash.
+        self.told: list = []
+
+    def answers(self, call) -> list:
+        """What the device sends back for one ``mcp`` payload."""
+        assert call["jsonrpc"] == "2.0" and call["method"] == "tools/call"
+        assert type(call["id"]) is int
+        tool, given = call["params"]["name"], call["params"]["arguments"]
+        if tool == "self.get_device_status":
+            return [self.returns(call["id"], json.dumps({
+                "audio_speaker": {"volume": self.volume}, "screen": {"brightness": 75},
+                "network": {"type": "wifi", "ssid": HIS_NETWORK}}))]
+        if tool == "self.audio_speaker.set_volume":
+            if type(given.get("volume")) is not int:
+                return [self.refuses(call["id"], "Missing valid argument: volume")]
+            if not 0 <= given["volume"] <= 100:
+                return [self.refuses(call["id"], "Value is out of range")]
+            self.told.append(given["volume"])
+            self.volume = min(given["volume"], self.loudest)
+            return [self.returns(call["id"], "true")]
+        return [self.refuses(call["id"], f"Unknown tool: {tool}")]
+
+    @staticmethod
+    def returns(number, text) -> dict:
+        return {"jsonrpc": "2.0", "id": number, "result": {
+            "content": [{"type": "text", "text": text}], "isError": False}}
+
+    @staticmethod
+    def refuses(number, why) -> dict:
+        return {"jsonrpc": "2.0", "id": number, "error": {"message": why}}
+
+
+class Device:
+    """A xiaozhi device, as small as it can be. With a ``speaker`` it offers
+    its own tools, as the firmware does; without one it is an older board."""
+
+    def __init__(self, server, *, version=1, mode="auto", name="a robot", speaker=None):
+        self.version, self.mode, self.speaker = version, mode, speaker
         with urllib.request.urlopen(_config_request(server), timeout=5) as answer:
             given = json.load(answer)["websocket"]
         self.link = connect(given["url"], compression=None, additional_headers={
@@ -138,6 +180,7 @@ class Device:
         self.messages: list = []
         self.audio: list = []
         self.say({"type": "hello", "version": version, "transport": "websocket",
+                  **({"features": {"mcp": True}} if speaker else {}),
                   "audio_params": {"format": "opus", "sample_rate": 16000,
                                    "channels": 1, "frame_duration": 60}})
         self.hello = json.loads(self.link.recv(timeout=5))
@@ -166,6 +209,10 @@ class Device:
                 self.audio.append((time.monotonic(), got))
                 continue
             message = json.loads(got)
+            if message["type"] == "mcp" and self.speaker:
+                for answer in self.speaker.answers(message["payload"]):
+                    self.say({"type": "mcp", "payload": answer})
+                continue
             self.messages.append(message)
             if done(message):
                 return message
@@ -650,6 +697,172 @@ class TestHerQuestionThroughARobot:
 
         assert self.memory.peek_pending() is waiting
         assert self.done == self.ended == []
+
+
+class TestItsOwnVolume:
+    """He asks the robot to speak up and it does: she tells it to, on the
+    connection it opened, and what she says of it is what it says of itself."""
+
+    @pytest.fixture
+    def robot(self, house, tmp_path):
+        """A robot whose questions are each answered by one call of
+        ``setVolume``, made as the reply engine makes it."""
+        import dataclasses
+
+        from jarvis.config import load_settings
+
+        self.cfg = dataclasses.replace(load_settings(), db_path=str(tmp_path / "jarvis.db"))
+        self.her = Her()
+        server = house(self.her)
+        return lambda speaker: Device(server, speaker=speaker)
+
+    def _asks(self, device, **args):
+        """He asks, and what the call came to once she has answered."""
+        from jarvis.tools.registry import run_tool
+
+        results = []
+
+        def answer(text, _language, _on_token, turn):
+            results.append(run_tool(
+                None, self.cfg, "setVolume", args, "", "", text,
+                origin=SATELLITE_ORIGIN, satellite=turn.controls))
+            return "Voilà."
+
+        self.her.answer = answer
+        device.ask()
+        device.hear_reply()
+        (result,) = results
+        return result
+
+    def test_it_speaks_as_loud_as_he_asks(self, robot):
+        speaker = Speaker(volume=50)
+        device = robot(speaker)
+
+        louder = self._asks(device, volume="louder")
+        at_forty = self._asks(device, volume=40)
+
+        assert speaker.told == [60, 40]
+        assert louder.success and "60%" in louder.reply_text
+        assert at_forty.success and "40%" in at_forty.reply_text
+
+    def test_what_she_says_is_what_the_robot_says_of_itself(self, robot):
+        """A board that goes no louder than 70 is not said to be at 90."""
+        speaker = Speaker(volume=50, loudest=70)
+
+        result = self._asks(robot(speaker), volume=90)
+
+        assert "70%" in result.reply_text and "90%" not in result.reply_text
+
+    def test_a_robot_that_offers_nothing_is_asked_nothing(self, robot):
+        """An older board has no such tools: a message it does not know is
+        not sent to it."""
+        device = robot(None)
+
+        result = self._asks(device, volume="louder")
+
+        assert not result.success
+        assert not [m for m in device.messages if m["type"] == "mcp"]
+
+    # What it may say in place of having done it, and what she is told of it:
+    # nothing here when it depends on what it was asked.
+    NOT_DONE = {
+        "nothing": (lambda number: [], "it did not answer"),
+        "no": (lambda number: [Speaker.refuses(number, "Unknown tool")], "it refused"),
+        "neither yes nor no": (lambda number: [{"jsonrpc": "2.0", "id": number}], "it refused"),
+        "a result of another shape": (lambda number: [
+            {"jsonrpc": "2.0", "id": number, "result": "true"}], "it refused"),
+        "false": (lambda number: [Speaker.returns(number, "false")], None),
+        "something else": (lambda number: [
+            Speaker.returns(number, '{"battery": {"level": 80}}')], None),
+        "no number": (lambda number: [
+            Speaker.returns(number, '{"audio_speaker": {"volume": "loud"}}')], None),
+        "no JSON": (lambda number: [Speaker.returns(number, "{")], None),
+    }
+
+    @pytest.mark.parametrize("asked", ["to tell its volume", "to change it", "what it came to"])
+    def test_a_robot_that_does_not_do_it_is_not_said_to_have(self, robot, monkeypatch, asked):
+        """And the conversation goes on: his next question is answered."""
+        monkeypatch.setattr(controls_module, "ANSWER_SEC", 0.5)
+        fails_at = ["to tell its volume", "to change it", "what it came to"].index(asked)
+        speaker = Speaker()
+        obeys = speaker.answers
+        device = robot(speaker)
+
+        unusable = "it did not take the volume" if asked == "to change it" else "it did not say how loud"
+
+        for what, (says, why) in self.NOT_DONE.items():
+            speaker.volume = 50
+            calls = iter([obeys] * fails_at + [lambda call: says(call["id"])])
+            speaker.answers = lambda call: next(calls)(call)
+
+            result = self._asks(device, volume="louder")
+
+            assert not result.success, what
+            assert (why or unusable) in result.error_message, what
+
+        speaker.answers = obeys
+        assert self._asks(device, volume="read").success
+
+    def test_a_robot_that_leaves_is_not_waited_for(self, robot, monkeypatch):
+        monkeypatch.setattr(controls_module, "ANSWER_SEC", 30.0)
+        from jarvis.tools.registry import run_tool
+
+        results = []
+        self.her.answer = lambda text, _language, _on_token, turn: results.append(run_tool(
+            None, self.cfg, "setVolume", {"volume": "louder"}, "", "", text,
+            origin=SATELLITE_ORIGIN, satellite=turn.controls))
+        speaker = Speaker()
+        device = robot(speaker)
+        device.ask()
+        device.speaker = None
+        device.hear_until(lambda m: m["type"] == "mcp")
+
+        device.link.close()
+
+        _eventually(lambda: results)
+        assert not results[0].success
+
+    def test_an_answer_that_comes_too_late_is_not_taken_for_another(self, robot, monkeypatch):
+        monkeypatch.setattr(controls_module, "ANSWER_SEC", 0.5)
+        speaker = Speaker(volume=50)
+        obeys, late = speaker.answers, []
+
+        def answers(call):
+            if not late:
+                late.append(Speaker.returns(call["id"], '{"audio_speaker": {"volume": 99}}'))
+                return []
+            return [*late, *obeys(call)]
+
+        speaker.answers = answers
+        device = robot(speaker)
+        assert not self._asks(device, volume="read").success
+
+        assert "50%" in self._asks(device, volume="read").reply_text
+
+    def test_what_it_says_unasked_changes_nothing(self, robot):
+        speaker = Speaker(volume=50)
+        obeys, unasked = speaker.answers, [
+            None, [], "true", {}, {"id": None}, {"jsonrpc": "2.0", "id": "1", "result": {}},
+            {"jsonrpc": "2.0", "id": 77, "result": {"content": []}},
+            {"jsonrpc": "2.0", "method": "notifications/state_changed", "params": {}},
+            {"jsonrpc": "2.0", "id": 1, "method": "ping"},
+        ]
+        speaker.answers = lambda call: [*unasked, *obeys(call)]
+        device = robot(speaker)
+        device.say({"type": "mcp"})
+
+        assert "60%" in self._asks(device, volume="louder").reply_text
+
+    def test_his_network_stays_on_the_robot(self, robot, monkeypatch, capfd):
+        """The robot gives its volume among everything else it knows of
+        itself, the name of his Wi-Fi included."""
+        monkeypatch.setattr("jarvis.debug._is_debug_enabled", lambda: True)
+
+        result = self._asks(robot(Speaker()), volume="louder")
+
+        said = capfd.readouterr()
+        assert "setVolume" in said.err or "volume" in said.err, "the log says what was done"
+        assert HIS_NETWORK not in said.err + said.out + result.reply_text
 
 
 class TestWhenSomethingGoesWrong:
@@ -1233,6 +1446,14 @@ class TestHerAnswer:
         assert args[2] is None, "the computer must not speak the robot's reply"
         assert args[4] == "the shared conversation"
         assert options["origin"] == SATELLITE_ORIGIN and options["language"] == "fr"
+
+    def test_she_can_act_on_the_robot_he_is_speaking_through(self, daemon):
+        its_controls = object()
+
+        daemon.answer_satellite("Parle plus fort", "fr", None, Turn("a robot", its_controls))
+
+        ((_args, options),) = self.calls
+        assert options["satellite"] is its_controls
 
     def test_it_waits_its_turn(self, daemon):
         with daemon.query_lock():

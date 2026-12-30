@@ -63,6 +63,7 @@ def test_an_mcp_tool_counts():
     "stop",             # sentinelle de fin
     "refreshMCPTools",  # recharge un catalogue
     "stopClaudeCode",   # arrête un travail ; le rapport qu'il porte vient du travail
+    "setVolume",        # règle le haut-parleur de l'appareil auquel il parle
     "remember", "forget",                      # écrivent le noyau
     "setReminder", "setRoutine", "cancelRoutine",
     "setGoal", "noteGoal", "closeGoal",

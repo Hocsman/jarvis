@@ -29,6 +29,8 @@ class Hello:
     version: int = 1
     sample_rate: int = 16000
     frame_ms: int = FRAME_MS
+    # Whether it has tools of its own that it runs when asked (MCP).
+    has_tools: bool = False
 
 
 def parse_message(text: str) -> Optional[Dict[str, Any]]:
@@ -52,6 +54,7 @@ def parse_hello(message: Dict[str, Any], header_version: Optional[str] = None) -
     quality rather than the connection."""
     audio = message.get("audio_params")
     audio = audio if isinstance(audio, dict) else {}
+    features = message.get("features")
     version = message.get("version")
     if type(version) is not int and str(header_version or "").strip().isdigit():
         version = int(str(header_version).strip())
@@ -59,6 +62,7 @@ def parse_hello(message: Dict[str, Any], header_version: Optional[str] = None) -
         version=_whole(version, (1, 2, 3), 1),
         sample_rate=_whole(audio.get("sample_rate"), (8000, 12000, 16000, 24000, 48000), 16000),
         frame_ms=_whole(audio.get("frame_duration"), (20, 40, 60), FRAME_MS),
+        has_tools=isinstance(features, dict) and features.get("mcp") is True,
     )
 
 
@@ -126,3 +130,37 @@ def speech(session_id: str, state: str, text: Optional[str] = None) -> str:
 
 def alert(session_id: str, status: str, message: str, emotion: str = "sad") -> str:
     return _message(session_id, "alert", status=status, message=message, emotion=emotion)
+
+
+# ── The device's own tools (``docs/mcp-protocol.md``) ────────────────────
+
+
+def tool_call(session_id: str, number: int, tool: str, arguments: Dict[str, Any]) -> str:
+    """Have the device run one of its tools. Its answer carries ``number``."""
+    return _message(session_id, "mcp", payload={
+        "jsonrpc": "2.0", "id": number, "method": "tools/call",
+        "params": {"name": tool, "arguments": arguments},
+    })
+
+
+@dataclass(frozen=True)
+class ToolAnswer:
+    """What came of a call: the text the tool returned, or why there is none."""
+
+    number: int
+    text: str = ""
+    error: Optional[str] = None
+
+
+def parse_tool_answer(message: Dict[str, Any]) -> Optional[ToolAnswer]:
+    """The answer in an ``mcp`` message, or None when it answers no call."""
+    payload = message.get("payload")
+    if not isinstance(payload, dict) or "method" in payload or type(payload.get("id")) is not int:
+        return None
+    result = payload.get("result")
+    if not isinstance(result, dict):
+        return ToolAnswer(payload["id"], error=str(payload.get("error")))
+    parts = result.get("content")
+    text = "".join(part["text"] for part in (parts if isinstance(parts, list) else [])
+                   if isinstance(part, dict) and isinstance(part.get("text"), str))
+    return ToolAnswer(payload["id"], text)
