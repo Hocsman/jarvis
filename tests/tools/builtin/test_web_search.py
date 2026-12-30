@@ -1374,6 +1374,21 @@ class TestTheUserAgentARequestGives:
             ("https://other.example/marie-curie", True),
         ]
 
+    def test_an_article_whose_host_is_spelt_with_an_escape_is_wikipedia_s_too(
+            self, get_like_requests, as_wikipedia_answers):
+        """`requests` decodes the escape before it connects, so the request
+        reaches Wikipedia like any other."""
+        address = "https://fr.wikipedi%61.org/wiki/Marie_Curie"
+        web = as_wikipedia_answers(get_like_requests(
+            _response(self.NO_INSTANT_ANSWER),
+            _response(_results_page(address)),
+            _response(f"<p>{self.EXTRACT}</p>"),
+        ))
+
+        assert self.EXTRACT in self._search(web)
+        assert web.asked[-1].url == address
+        assert web.asked[-1].says_what_is_asking
+
     @pytest.mark.parametrize("address", [
         "https://example.com/wiki/wikipedia.org",
         "https://notwikipedia.org/wiki/Marie_Curie",
