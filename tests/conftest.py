@@ -991,7 +991,9 @@ def as_wikipedia_answers():
             headers = kwargs.get("headers") or {}
             asked = _Asked(url, headers.get("User-Agent", requests.utils.default_user_agent()))
             answer.asked.append(asked)
-            host = urlparse(url).hostname or ""
+            # The host as the site sees it: the library decodes an escape and
+            # leaves out the dot that may end a name.
+            host = (urlparse(requests.Request("GET", url).prepare().url).hostname or "").rstrip(".")
             if (host == "wikipedia.org" or host.endswith(".wikipedia.org")) and (
                     not asked.says_what_is_asking):
                 refusal = requests.Response()

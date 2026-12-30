@@ -42,33 +42,82 @@ _BROWSER_USER_AGENT = (
 _WIKIPEDIA_USER_AGENT = "VoiceAssistant/1.0 (desktop voice assistant) python-requests"
 
 
+def _host_reached(url: str) -> Optional[str]:
+    """The host a request to `url` connects to, or None when `requests`
+    cannot read one from it.
+
+    `requests` rewrites an address before it connects. It ends the host at
+    a backslash, decodes the percent escapes of letters, digits and `-._~`,
+    and spells an international name by IDNA 2008, where `socket.getaddrinfo`
+    uses IDNA 2003 (`faß.example` is `xn--fa-hia.example` to one and
+    `fass.example` to the other). `urlparse` on the address as written sees
+    none of it, so the host is read from the address `requests` prepares,
+    the way its adapter reads it.
+
+    `config.endpoint_host` is stricter, as a configured endpoint can be: it
+    reads no host in an international name, which a web page may well have.
+    """
+    prepared = requests.PreparedRequest()
+    try:
+        prepared.prepare_url(url, None)
+        host = urlparse(prepared.url).hostname
+    except Exception:
+        return None
+    # `hostname` leaves what follows a `%` in the case it was written, and
+    # the name looked up is in lower case throughout.
+    return host.lower() if host else None
+
+
 def _user_agent_for(url: str) -> str:
     """The `User-Agent` a request to `url` gives.
 
     It depends on the host alone, and a redirect can lead to Wikipedia or
     away from it, so a walk asks again at every hop.
     """
-    host = urlparse(url).hostname or ""
+    host = (_host_reached(url) or "").rstrip(".")
     if host == "wikipedia.org" or host.endswith(".wikipedia.org"):
         return _WIKIPEDIA_USER_AGENT
     return _BROWSER_USER_AGENT
 
 
+def _is_public_ip(address: str) -> bool:
+    """Whether an IP address is one of the public Internet's. Raises
+    ValueError when `address` is not an IP address.
+
+    `is_global` is False for private, loopback, link-local and unspecified
+    addresses, and for the shared space (100.64.0.0/10) a provider or a
+    private network laid over the Internet numbers its machines from. It is
+    True for multicast, for the IPv6 blocks held in reserve and for the old
+    site-local block (fec0::/10), so those are named here.
+
+    An IPv6 address with a zone (a `%` and what follows) is never public.
+    A zone tells this machine's own links apart, and `ipaddress` takes any
+    text for one: `2606:4700::1111%x.attacker.example` is an address to it
+    and may be a name to the resolver.
+    """
+    ip = ipaddress.ip_address(address)
+    return ip.is_global and not (
+        ip.is_multicast or ip.is_reserved
+        or getattr(ip, "is_site_local", False) or getattr(ip, "scope_id", None))
+
+
 def _is_public_url(url: str) -> bool:
-    """Reject non-http(s) schemes and URLs pointing to private/loopback IPs.
+    """Whether a request to `url` stays on the public web.
 
     Defence against SSRF: search results (or a redirect chain from one) could
     point at 127.0.0.1, 169.254.169.254 (cloud metadata), 10.x/192.168.x, or
-    file:///etc/passwd. We resolve the hostname and check every A/AAAA record
-    against ipaddress.is_private / is_loopback / is_link_local / is_reserved
-    before issuing the request. An address carrying credentials is refused
+    file:///etc/passwd. The host judged is the one the request connects to
+    (`_host_reached`), and every A/AAAA record of a name must be public
+    (`_is_public_ip`). An address that reads as another site's is refused
     outright, whatever it points at.
     """
     try:
         parsed = urlparse(url)
-    except Exception:
+    except Exception as e:
+        debug_log(f"Rejecting an address that cannot be read: {type(e).__name__}", "web")
         return False
     if parsed.scheme not in ("http", "https"):
+        debug_log(f"Rejecting an address of scheme {parsed.scheme!r}", "web")
         return False
     # `https://trusted.example@93.184.216.34/` reaches the address after
     # the `@` while reading as the name before it, to a model as much as
@@ -77,16 +126,24 @@ def _is_public_url(url: str) -> bool:
     if parsed.username is not None or parsed.password is not None:
         debug_log(f"Rejecting an address for {parsed.hostname}: it carries credentials", "web")
         return False
-    host = parsed.hostname
+    # `https://93.184.216.34\.trusted.example/` is the same disguise the
+    # other way round: the host is what comes before the backslash.
+    if "\\" in parsed.netloc:
+        debug_log(f"Rejecting {url!r}: a backslash ends its host early", "web")
+        return False
+    host = _host_reached(url)
     if not host:
+        debug_log(f"Rejecting {url!r}: no request can be made to it", "web")
         return False
     # Literal IP in the URL — check directly, don't resolve.
     try:
-        ip = ipaddress.ip_address(host)
-        return not (ip.is_private or ip.is_loopback or ip.is_link_local
-                    or ip.is_reserved or ip.is_multicast or ip.is_unspecified)
+        public = _is_public_ip(host)
     except ValueError:
         pass
+    else:
+        if not public:
+            debug_log(f"Rejecting {url!r}: not a public address", "web")
+        return public
     # Hostname — resolve all addresses and reject if any is non-public. This
     # is stricter than checking only the first A record: a hostile DNS could
     # return [1.1.1.1, 127.0.0.1] and some clients would try both.
@@ -98,10 +155,8 @@ def _is_public_url(url: str) -> bool:
     for info in infos:
         try:
             addr = info[4][0]
-            ip = ipaddress.ip_address(addr)
-            if (ip.is_private or ip.is_loopback or ip.is_link_local
-                    or ip.is_reserved or ip.is_multicast or ip.is_unspecified):
-                debug_log(f"Rejecting {url}: resolves to non-public {addr}", "web")
+            if not _is_public_ip(addr):
+                debug_log(f"Rejecting {url!r}: resolves to non-public {addr}", "web")
                 return False
         except Exception:
             return False

@@ -1330,6 +1330,8 @@ class TestTheUserAgentARequestGives:
         "https://fr.wikipedia.org/wiki/Marie_Curie",
         "https://wikipedia.org/wiki/Marie_Curie",
         "https://FR.Wikipedia.org:443/wiki/Marie_Curie",
+        "https://fr.wikipedi%61.org/wiki/Marie_Curie",
+        "https://fr.wikipedia.org./wiki/Marie_Curie",
     ])
     def test_an_article_among_the_results_is_read(
             self, address, get_like_requests, as_wikipedia_answers):

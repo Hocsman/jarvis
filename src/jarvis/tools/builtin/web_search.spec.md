@@ -36,17 +36,51 @@ memory.
 
 ### SSRF guard
 
-Every URL — the initial one AND every hop of a redirect chain — is run
-through `_is_public_url` before any request fires. Rejected:
+Every page's URL — the initial one AND every hop of a redirect chain — is run
+through `_is_public_url` before any request fires. It judges the host the
+request connects to, which is not always the one the address shows, since
+`requests` rewrites an address before it connects. It ends the host at a
+backslash (`http://127.0.0.1\.attacker.example/` reaches 127.0.0.1), decodes
+the percent escapes of letters, digits and `-._~`, and spells an
+international name by IDNA 2008, where `socket.getaddrinfo` uses IDNA 2003
+(`faß.example` is `xn--fa-hia.example` to one and `fass.example` to the
+other). So `_host_reached` reads the host from the address `requests`
+prepares, and the name looked up here is the name the connection looks up.
+Rejected:
 
 - Non-`http(s)` schemes (e.g. `file://`, `ftp://`, `javascript:`).
-- Literal private IPs (10.x, 192.168.x, 127.x, 169.254.x, `::1`, etc.).
+- Addresses `requests` can read no host from (none given, a port that is not
+  one, a name it will not spell, such as `*.example.com`). Given one,
+  `fetchWebPage` replies that it is not valid: a slip can be put right. Given
+  any other address refused here, a name that does not resolve included, it
+  replies that it is not public and that no variant of it is to be tried.
+- Literal IPs that are not the public Internet's (`_is_public_ip`): private
+  (10.x, 192.168.x), loopback (127.x, `::1`), link-local (169.254.x),
+  shared (100.64.0.0/10, a provider's own network, and where a private
+  network laid over the Internet, such as Tailscale's, numbers its machines
+  from), site-local, multicast and reserved.
+- IPv6 literals with a zone (`[2606:4700::1111%25x.attacker.example]`). A
+  public address has none, and what follows the `%` can make a name of the
+  whole for the resolver, where `ipaddress` still reads an address.
 - Hostnames whose DNS resolution contains ANY non-public address. A hostile
   DNS could return `[1.1.1.1, 127.0.0.1]` — we reject on the first private
   hit, not the first public hit.
-- Addresses carrying credentials (`https://trusted.example@93.184.216.34/`):
-  the host is what follows the `@`, and the name before it is what a
-  reader, a model included, takes the page to be from.
+- Addresses that read as another site's to a person or a model. Credentials
+  (`https://trusted.example@93.184.216.34/`): the host is what follows the
+  `@`. A backslash in the host (`https://93.184.216.34\.trusted.example/`):
+  the host is what comes before it.
+
+What it does not cover:
+
+- The name is looked up twice: by the guard, then by `requests` when it
+  connects, or by the proxy set for this machine if there is one. A DNS that
+  gives the two different answers gets past the guard.
+- An address in a public range can still be this network's own: its router's
+  public address, reached from inside, or the global IPv6 address of a
+  machine on it.
+- The searches themselves (DuckDuckGo, Brave, Wikipedia) go to addresses
+  written in the code, which are not judged, and `requests` follows the
+  redirects they are answered with.
 
 Redirects are walked manually (`allow_redirects=False`) up to
 `_MAX_REDIRECTS` (3). Each hop is re-validated. Responses are stream-read
@@ -56,8 +90,8 @@ memory by ferrying us to a firehose.
 ### User-Agent
 
 A request for a page or for a Wikipedia lookup gives one of two `User-Agent`
-values. The host alone picks it (`_user_agent_for`), so a page's redirects,
-walked by hand, get theirs at each hop:
+values. The host alone picks it (`_user_agent_for`), read as the SSRF guard
+reads it, so a page's redirects, walked by hand, get theirs at each hop:
 
 - **Wikipedia** (`wikipedia.org` and its subdomains) is told what is asking:
   `VoiceAssistant/1.0 (desktop voice assistant) python-requests`. That holds
@@ -416,10 +450,17 @@ Regression tests assert:
 2. **Links-only envelope**: when every fetch returns None, the envelope
    contains the anti-confabulation clauses above and does NOT advertise a
    Content block.
-3. **SSRF**: `_is_public_url` rejects file/ftp/javascript schemes,
-   private/loopback/link-local/metadata/multicast IPs, and any address
-   carrying credentials: `https://trusted.example@93.184.216.34/` reaches
-   the address after the `@` while reading as the name before it.
+3. **SSRF**: `_is_public_url` rejects file/ftp/javascript schemes, every
+   kind of IP that is not the public Internet's (a private IPv4 address
+   mapped into an IPv6 one included), and any address that reads as another
+   site's: one carrying credentials (`https://trusted.example@93.184.216.34/`),
+   one with a backslash in its host. Both tools are given, as the first
+   address and as the one a redirect leads to, addresses that read as the
+   attacker's own and lead inside
+   (`tests/test_web_tools_stay_on_the_public_web.py`): none is asked for,
+   behind a second redirect or lower in the list of results either, and
+   public ones, international names included, are read. The name the guard
+   looks up is the one a real request looks up.
 4. **Injection fence**: Content is wrapped in BEGIN/END UNTRUSTED WEB
    EXTRACT delimiters carrying the fence's number, with the hostile
    payload strictly between them. A page showing a marker (the closing
