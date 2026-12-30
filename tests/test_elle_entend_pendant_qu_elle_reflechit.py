@@ -33,6 +33,14 @@ from test_hot_window_input import (
 WAIT = 5.0
 
 
+def _done_with(reply):
+    """How an engine ends a turn: on *reply*, or failing with it when it is
+    an exception."""
+    if isinstance(reply, Exception):
+        raise reply
+    return reply
+
+
 class _Engine:
     """A reply engine that holds each turn until it is released, and can
     stream sentences before and after that point."""
@@ -59,7 +67,7 @@ class _Engine:
             on_token and on_token(sentence + " ")
         self._running -= 1
         self.done.set()
-        return self.reply
+        return _done_with(self.reply)
 
 
 class _HeldTurns:
@@ -77,7 +85,7 @@ class _HeldTurns:
         self.queries.append(query)
         self.started[turn].set()
         self.releases[turn].wait(WAIT)
-        return self.reply
+        return _done_with(self.reply)
 
     def release_all(self):
         for release in self.releases:
@@ -503,14 +511,21 @@ def test_a_stop_he_repeats_with_her_name_is_still_a_stop(_print, verdict):
         _stop(listener, patcher)
 
 
+_HOWEVER_THE_ENGINE_IS_DONE_WITH_IT = pytest.mark.parametrize(
+    "reply", ["Il est midi.", ConnectionError("the provider cannot be reached")],
+    ids=["a-reply", "a-failure"])
+
+
+@_HOWEVER_THE_ENGINE_IS_DONE_WITH_IT
 @patch("builtins.print")
-def test_her_name_alone_after_a_stop_is_still_waited_on_when_the_stopped_reply_ends(mock_print):
+def test_her_name_alone_after_a_stop_is_still_waited_on_when_the_stopped_reply_ends(
+        mock_print, reply):
     """The engine finishes the reply a stop silenced while he is still to
     ask his question: the wait is his question's, and its tune and its
     state stand until his silence ends it."""
     from jarvis.state import JarvisState, get_jarvis_state
 
-    engine = _Engine()
+    engine = _Engine(reply=reply)
     listener, _tts, patcher = _listener_with(engine)
     tune = _SilentTune()
     try:
@@ -537,14 +552,16 @@ def test_her_name_alone_after_a_stop_is_still_waited_on_when_the_stopped_reply_e
         _stop(listener, patcher)
 
 
+@_HOWEVER_THE_ENGINE_IS_DONE_WITH_IT
 @patch("builtins.print")
-def test_a_question_asked_after_a_stop_keeps_its_tune_when_the_stopped_reply_ends(_print):
+def test_a_question_asked_after_a_stop_keeps_its_tune_when_the_stopped_reply_ends(
+        _print, reply):
     """He stops her and asks something else while the engine is still
     finishing the reply he stopped. That reply ends unheard; his new
     question is on its way, and keeps its tune while it is prepared."""
     from jarvis.state import JarvisState, get_jarvis_state
 
-    engine = _HeldTurns()
+    engine = _HeldTurns(reply=reply)
     listener, _tts, patcher = _listener_with(engine)
     tune = _SilentTune()
     try:

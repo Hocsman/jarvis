@@ -160,6 +160,22 @@ computer as on a satellite. One the computer's voice would not take (its
 `speak` raises) is still part of what is left, and the sentences around it may
 then be heard twice.
 
+When the reply engine fails, its provider out of reach say, she says a fixed
+sentence for it on the computer (`ENGINE_FAILED_APOLOGY`), and it goes the way
+a reply goes: in the voice of the turn, added to the echo reference behind what
+she had said of the turn, and with the completion callback that opens the hot
+window, so he can ask again without her name. It is no part of the reply that
+failed, so what she had said takes nothing from it. Nor is it the turn's reply:
+its sound is not the turn's first (`jarvis/latency.spec.md`). A turn he stopped
+says nothing of its failure. A satellite shows an alert instead
+(`satellite/satellite.spec.md`, "When it fails").
+
+The engine can also end a turn on no reply once a sentence of it was said: a
+model may write a goodbye before it calls the `stop` tool. No window opens,
+since the conversation is over, but her speech still has an end. The
+end-of-reply marker goes behind what she said, and its callback records that
+end and takes the published state back to idle (`jarvis/state.spec.md`).
+
 ## Testing
 
 - A three-sentence reply is spoken as three chunks, in order.
@@ -182,6 +198,11 @@ then be heard twice.
   sentences are spaced.
 - What she said of a reply that was stopped, or that failed, takes nothing
   from what she says next.
+- The apology for a turn the engine failed is said whole, in the language of
+  the turn, whatever was said before it. It is known as hers when it comes back
+  through the microphone, and a hot window follows it as it follows a reply.
+- After a turn that ends on no reply, once what she said of it is over, she is
+  shown idle and no hot window opens.
 - On the computer and on a satellite, a question that his spoken yes would
   settle is said whole, even after a text that spells it.
 - A sentence the computer's voice would not take while the reply was being

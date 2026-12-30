@@ -99,6 +99,9 @@ STOP_WORDS_WHILE_THINKING = 3
 # a video cannot stack up replies that would run minutes later.
 MAX_WAITING_TURNS = 2
 
+# What she says of a turn the reply engine failed.
+ENGINE_FAILED_APOLOGY = "Sorry, I encountered an error processing your request."
+
 # While the selected microphone is missing, PortAudio's device list is read
 # afresh every MICROPHONE_RESCAN_SECONDS for the first
 # MICROPHONE_RESCAN_FAST_FOR_SECONDS of the wait, then every
@@ -1010,6 +1013,15 @@ class VoiceListener(threading.Thread):
         """Publish LISTENING as the assistant's state."""
         get_jarvis_state().set_state(JarvisState.LISTENING)
 
+    def _back_to_idle(self, *, leaving: JarvisState) -> None:
+        """A turn is over and nothing follows it: publish IDLE in place of
+        *leaving*, the state it left behind. A question he is asking, a
+        dictation or the next turn owns the state, which then stands."""
+        state = get_jarvis_state()
+        if (state.state == leaving and not self._dictation_active
+                and not self.state_manager.is_collecting()):
+            state.set_state(JarvisState.IDLE)
+
     def _speak_as_it_comes(self, turn: _Turn):
         """A token callback that speaks each sentence of ``turn`` as it
         closes.
@@ -1078,17 +1090,20 @@ class VoiceListener(threading.Thread):
             self.echo_detector.track_tts_start(tts_text, floor, continues=continues,
                                                start_delay=self.tts.voice_delay())
 
+    def _note_her_speech_ended(self, *, quiet_tail: float) -> None:
+        """What she had to say was said to its end, whatever follows it:
+        when, for the echo detector, and how much of it the echo canceller
+        took out of the microphone. *quiet_tail* is how long her engine
+        played quiet after her last sound (`quiet_tail`)."""
+        self.echo_detector.track_tts_finish(quiet_tail=quiet_tail)
+        ECHO_CANCELLER.reply_finished()
+
     def activate_hot_window(self, *, quiet_tail: float) -> None:
         """Activate hot window after TTS completion. *quiet_tail* is how
         long her engine played quiet after her last sound (`quiet_tail`),
         for the echo detector's record of her last sound."""
         debug_log("TTS completed, checking hot window activation", "voice")
-
-        # Track TTS finish time for echo detection, and how much of her
-        # reply the echo canceller took out of the microphone, window or no
-        # window.
-        self.echo_detector.track_tts_finish(quiet_tail=quiet_tail)
-        ECHO_CANCELLER.reply_finished()
+        self._note_her_speech_ended(quiet_tail=quiet_tail)
 
         if not self.cfg.hot_window_enabled:
             debug_log("hot window disabled in config, skipping", "voice")
@@ -2722,6 +2737,7 @@ class VoiceListener(threading.Thread):
             # chat query cannot run the reply engine concurrently against the
             # same dialogue memory. Voice blocks while a text query finishes
             # rather than being dropped (see daemon.query_lock).
+            failed = False
             try:
                 with query_lock():
                     if self._turn_is_off(turn):
@@ -2737,20 +2753,12 @@ class VoiceListener(threading.Thread):
                             on_stage=journal.on_stage,
                         )
             except Exception as e:
-                # The apology below is not this turn's reply, so its sound must
-                # not be taken for the turn's first sound.
-                journal.finish_turn(will_speak=False)
                 # Log the error visibly - this should never happen silently
                 print(f"\n  ❌ Reply engine error: {e}", flush=True)
                 debug_log(f"reply engine exception: {e}", "voice")
-                self._stop_thinking_tune()
-                # Provide user feedback via TTS
-                if self.tts and self.tts.enabled and not self._turn_is_off(turn):
-                    self.tts.speak("Sorry, I encountered an error processing your request.")
-                journal.flush()
-                return
+                reply, failed = ENGINE_FAILED_APOLOGY, True
 
-            asked = self._note_question_asked(turn, waiting_before)
+            asked = None if failed else self._note_question_asked(turn, waiting_before)
 
             # Frozen now, written once the reply is queued: the write must not sit
             # between "reply ready" and "start speaking". A sound that starts in
@@ -2761,14 +2769,16 @@ class VoiceListener(threading.Thread):
                     off = self._turn_is_off(turn)
                     will_speak = bool(reply and not off and self.tts
                                       and getattr(self.tts, "enabled", False))
-                    journal.finish_turn(will_speak=will_speak)
+                    # An apology is not this turn's reply, so its sound must
+                    # not be taken for the turn's first sound.
+                    journal.finish_turn(will_speak=will_speak and not failed)
                     if off:
                         debug_log("turn was stopped: nothing more of it is said", "voice")
                     else:
                         if will_speak and turn.answer_said_at is None:
                             turn.answer_said_at = time.time()
                         self._speak_reply(reply, asks=asked.request_id if asked else None,
-                                          language=turn.language)
+                                          language=turn.language, whole=failed)
                 if off:
                     if self._a_reply_is_on_its_way() or self.state_manager.is_collecting():
                         debug_log("stopped turn done: what he started since keeps the tune "
@@ -2794,9 +2804,10 @@ class VoiceListener(threading.Thread):
         return self._asked
 
     def _speak_reply(self, reply: Optional[str], on_spoken=None,
-                     language: Optional[str] = None, asks: Optional[str] = None) -> None:
+                     language: Optional[str] = None, asks: Optional[str] = None,
+                     whole: bool = False) -> None:
         """Say what is left of one reply, and do the echo bookkeeping that
-        goes with it.
+        goes with it. With no reply, end the turn on what she had said of it.
 
         `_speak_as_it_comes` may have said its first sentences. There as
         here, what she says is recorded with the echo detector: a sentence
@@ -2812,6 +2823,10 @@ class VoiceListener(threading.Thread):
         answered as her question (`_question_his_voice_can_settle`), and he
         heard the question at her last sound: the quiet her engine played
         after it is taken off the moment the reply finished.
+
+        ``whole`` when *reply* is not the end of what the model was writing,
+        as an apology for a turn that failed is not: what she had said of
+        the turn takes nothing from it.
         """
         if reply and self.tts and self.tts.enabled:
             # Stop thinking tune when TTS starts
@@ -2850,7 +2865,8 @@ class VoiceListener(threading.Thread):
             # it: his yes is worth what he heard.
             said, self._streamed_sentences = self._streamed_sentences, []
             held = self._sentence_streamer.flush()
-            left = reply if asks is not None else unsaid(reply, " ".join(said), held)
+            left = (reply if whole or asks is not None
+                    else unsaid(reply, " ".join(said), held))
             debug_log(f"saying what is left of the reply ({len(left)} of {len(reply)} chars, "
                       f"after {len(said)} streamed sentences)", "voice")
             if left:
@@ -2869,10 +2885,25 @@ class VoiceListener(threading.Thread):
             self.tts.speak(left, completion_callback=_on_tts_complete,
                            duration_callback=_on_duration_known,
                            language=language)
+        elif self._streamed_sentences:
+            # The engine ended the turn on nothing after she had said some of
+            # it: the model said goodbye, say, then dismissed the
+            # conversation. No window follows, but her speech still ends, and
+            # only the end-of-reply marker tells when.
+            self._stop_thinking_tune()
+
+            def _on_last_words_said():
+                self._note_her_speech_ended(quiet_tail=max(0.0, self.tts.quiet_tail()))
+                self._back_to_idle(leaving=JarvisState.SPEAKING)
+
+            debug_log(f"no reply after {len(self._streamed_sentences)} streamed sentences: "
+                      "no window, idle once they are said", "voice")
+            self.tts.speak("", completion_callback=_on_last_words_said, language=language)
         else:
             debug_log(f"no TTS output: reply={bool(reply)}, tts={bool(self.tts)}, enabled={getattr(self.tts, 'enabled', False) if self.tts else False}", "voice")
             # Stop thinking tune if no TTS response
             self._stop_thinking_tune()
+            self._back_to_idle(leaving=JarvisState.THINKING)
 
     # ── Replies produced elsewhere ────────────────────────────────────
     #
