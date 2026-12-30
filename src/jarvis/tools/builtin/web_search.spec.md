@@ -53,6 +53,32 @@ Redirects are walked manually (`allow_redirects=False`) up to
 with a `_MAX_FETCH_BYTES` (512 KB) cap so a hostile server can't exhaust
 memory by ferrying us to a firehose.
 
+### The name a request gives
+
+A request for a page or for a Wikipedia lookup gives one of two `User-Agent`
+names. The host alone picks it (`_user_agent_for`), again at each hop of a
+redirect:
+
+- **Wikipedia** (`wikipedia.org` and its subdomains) is told what is asking:
+  `VoiceAssistant/1.0 (desktop voice assistant) python-requests`. That holds
+  for the fallback's title lookups and summary, and for an article either web
+  tool reads as a page. Wikimedia's
+  [User-Agent policy](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy)
+  takes a script that gives a browser's name for a malicious one, whether it
+  asks for a page or calls the API, and the API answers it with HTTP 429.
+- **Any other page**, DuckDuckGo's list of results included, is asked for
+  under a desktop Chrome name.
+
+The name given to Wikipedia says the kind of program and nothing about whose
+it is: no product name, no address, no link. Any of them would show
+Wikimedia's logs which machines run Jarvis, at every search that falls back
+there. The policy asks for a way to reach whoever runs the program, so leaving
+it out has a cost: Wikimedia may refuse such a program without notice, and the
+lowest of its
+[published limits](https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits)
+is 10 requests a minute, where the fallback makes six at most for one search,
+redirects aside.
+
 ### Prompt-injection fence
 
 Fetched page content is attacker-controlled — any page on the web could
@@ -421,6 +447,13 @@ Regression tests assert:
    already in the past causes the helper to short-circuit to `None`
    without hitting the network, and a near-expiry deadline shrinks the
    per-request timeout rather than firing a doomed full-timeout request.
+8. **The name a request gives**: a Wikipedia that answers HTTP 429 to a
+   browser's name still gives its article, through the fallback (title,
+   full text and summary), through a page the cascade reads and through
+   `fetchWebPage`. Each hop of a redirect gives the name its own site is
+   asked under, a host that only looks like Wikipedia's is asked like any
+   other, and the name given to Wikipedia holds no product name, no address
+   and no link.
 
 ### Non-goals
 
@@ -429,13 +462,14 @@ Regression tests assert:
   or a user-pluggable provider registry is possible but out of scope.
 - JS rendering — we fetch raw HTML only. SPA-heavy pages may return
   nothing useful; the cascade handles this by trying the next result.
-- User-agent rotation — a single desktop Chrome UA is used.
+- User-agent rotation: the two names are fixed, and the host alone picks
+  one.
 
 ## The guard belongs to both tools
 
 `_is_public_url` lives here and `fetchWebPage` imports it rather than carrying a copy: two copies drift, and the one that drifts is the one nobody is looking at. `fetchWebPage` had no copy at all until it was noticed, and reaching `http://127.0.0.1:11434/api/tags` on the developer's own machine returned his model list into the agentic loop with `success=True`.
 
-Both tools follow redirects by hand, one hop at a time, re-checking each: the first address can be public and the second not, which is the ordinary shape of the attack. The redirect test reads `is True` rather than truthiness, so a stub or a mock is treated as *not* a redirect instead of sending the request round again. The hop cap (`_MAX_REDIRECTS`) and the byte ceiling (`_MAX_FETCH_BYTES`) are the same two numbers for both tools, imported from here, and both ask for the body as a stream so the ceiling bounds what is read rather than what is kept. A redirect that names no address is a failure, not a page. `fetchWebPage` also holds the whole fetch, walk and body, under one wall clock (`_FETCH_WALL_CLOCK_SEC`): `timeout` on a request bounds the connect and each read, never the fetch, so a server that sends a byte every few seconds never trips it; a hop that would start past the clock is not made, and a body still arriving when it passes is cut there, as the byte ceiling cuts it. It names the address a page was finally read from when a redirect moved it, inside the fence (below), and joins the page's root-relative links (those beginning with `/`) against that address, not the one it was asked for; other relative links are dropped.
+Both tools follow redirects by hand, one hop at a time, re-checking each: the first address can be public and the second not, which is the ordinary shape of the attack. The redirect test reads `is True` rather than truthiness, so a stub or a mock is treated as *not* a redirect instead of sending the request round again. The hop cap (`_MAX_REDIRECTS`) and the byte ceiling (`_MAX_FETCH_BYTES`) are the same two numbers for both tools, imported from here, as is the name each hop gives (`_user_agent_for`), and both ask for the body as a stream so the ceiling bounds what is read rather than what is kept. A redirect that names no address is a failure, not a page. `fetchWebPage` also holds the whole fetch, walk and body, under one wall clock (`_FETCH_WALL_CLOCK_SEC`): `timeout` on a request bounds the connect and each read, never the fetch, so a server that sends a byte every few seconds never trips it; a hop that would start past the clock is not made, and a body still arriving when it passes is cut there, as the byte ceiling cuts it. It names the address a page was finally read from when a redirect moved it, inside the fence (below), and joins the page's root-relative links (those beginning with `/`) against that address, not the one it was asked for; other relative links are dropped.
 
 This matters more for `fetchWebPage` than for `webSearch`. It is `lecture`, so free by default — no card, no question — and the URL it is handed comes out of a model that has been reading the web all turn, so a page it fetched a moment ago can propose the next address.
 

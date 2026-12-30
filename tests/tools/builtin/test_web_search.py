@@ -1,5 +1,8 @@
 """Tests for web search tool."""
 
+import io
+import json
+
 import pytest
 from unittest.mock import Mock, patch
 import requests
@@ -1229,6 +1232,149 @@ class TestWikipediaSummaryHelper:
         from src.jarvis.tools.builtin.web_search import _wikipedia_summary
         mock_get.side_effect = [self._mk_search(["Thing"]), self._mk_summary("   ")]
         assert _wikipedia_summary("q", lang="en") is None
+
+
+def _response(body, status=200):
+    """A response as `requests` hands one back, its body still to be read:
+    a page for a string, JSON for anything else."""
+    response = requests.Response()
+    response.status_code = status
+    response.encoding = "utf-8"
+    response.raw = io.BytesIO(
+        (body if isinstance(body, str) else json.dumps(body)).encode("utf-8"))
+    return response
+
+
+def _results_page(address):
+    """DuckDuckGo's page of results, with one result on it."""
+    return f'<a href="{address}">Marie Curie, her life and work</a>'
+
+
+@pytest.mark.usefixtures("public_dns")
+class TestTheNameARequestGives:
+    """Wikipedia refuses a script that gives a browser's name (HTTP 429), so
+    it is told what is asking, whatever it is asked for. A page of any other
+    site is asked for under a browser's name."""
+
+    EXTRACT = "Marie Curie est une physicienne et chimiste polonaise."
+    ARTICLE = {
+        "title": "Marie Curie",
+        "extract": EXTRACT,
+        "content_urls": {"desktop": {"page": "https://fr.wikipedia.org/wiki/Marie_Curie"}},
+    }
+    NO_INSTANT_ANSWER = {}
+    CHALLENGE = '<div class="anomaly-modal"></div>'
+
+    def setup_method(self):
+        self.tool = WebSearchTool()
+        self.context = Mock(spec=ToolContext)
+        self.context.user_print = Mock()
+        self.context.language = "fr"
+        self.context.cfg = Mock()
+        self.context.cfg.web_search_enabled = True
+        self.context.cfg.voice_debug = False
+        self.context.cfg.brave_search_api_key = ""
+        self.context.cfg.wikipedia_fallback_enabled = True
+
+    def _search(self, web):
+        with patch("requests.get", side_effect=web):
+            result = self.tool.run({"search_query": "Marie Curie"}, self.context)
+        assert result.success is True, result.reply_text
+        return result.reply_text
+
+    def test_the_article_answers_when_duckduckgo_serves_its_challenge(
+            self, get_like_requests, as_wikipedia_answers):
+        reply = self._search(as_wikipedia_answers(get_like_requests(
+            _response(self.NO_INSTANT_ANSWER),
+            _response(self.CHALLENGE, status=202),
+            _response(["Marie Curie", ["Marie Curie"], [], []]),
+            _response(self.ARTICLE),
+        )))
+
+        assert self.EXTRACT in reply
+        assert "blocked by DuckDuckGo" not in reply
+
+    def test_every_request_of_a_lookup_says_what_is_asking(
+            self, get_like_requests, as_wikipedia_answers):
+        """The title, the full-text search when no title matches, then the
+        summary: the article is lost if any of the three is refused."""
+        from src.jarvis.tools.builtin.web_search import _wikipedia_summary
+        web = as_wikipedia_answers(get_like_requests(
+            _response(["q", [], [], []]),
+            _response({"query": {"search": [{"title": "Marie Curie"}]}}),
+            _response(self.ARTICLE),
+        ))
+
+        with patch("requests.get", side_effect=web):
+            found = _wikipedia_summary("la physicienne aux deux prix Nobel", lang="fr")
+
+        assert not any(asked.as_a_browser for asked in web.asked), web.asked
+        assert len(web.asked) == 3
+        assert found == (
+            "Marie Curie", "https://fr.wikipedia.org/wiki/Marie_Curie", self.EXTRACT)
+
+    def test_the_name_given_to_wikipedia_does_not_say_whose_program_it_is(
+            self, get_like_requests, as_wikipedia_answers):
+        """A product name, an address or a link would show Wikipedia's logs
+        which machines run this program, at every search that falls back
+        there."""
+        from src.jarvis.tools.builtin.web_search import _wikipedia_summary
+        web = as_wikipedia_answers(get_like_requests(
+            _response(["q", ["Marie Curie"], [], []]), _response(self.ARTICLE)))
+
+        with patch("requests.get", side_effect=web):
+            assert _wikipedia_summary("Marie Curie", lang="fr") is not None
+
+        for asked in web.asked:
+            for trace in ("jarvis", "yuba", "@", "://", "www.", "github"):
+                assert trace not in asked.name.lower(), asked.name
+
+    def test_an_article_among_the_results_is_read(
+            self, get_like_requests, as_wikipedia_answers):
+        """The article is a page like another when DuckDuckGo lists it, and
+        Wikimedia's policy holds for its pages as it does for its API."""
+        self.context.cfg.wikipedia_fallback_enabled = False
+        reply = self._search(as_wikipedia_answers(get_like_requests(
+            _response(self.NO_INSTANT_ANSWER),
+            _response(_results_page("https://fr.wikipedia.org/wiki/Marie_Curie")),
+            _response(f"<p>{self.EXTRACT}</p>"),
+        )))
+
+        assert self.EXTRACT in reply
+
+    def test_each_hop_gives_the_name_its_own_site_is_asked_under(
+            self, hop, get_like_requests, as_wikipedia_answers):
+        web = as_wikipedia_answers(get_like_requests(
+            _response(self.NO_INSTANT_ANSWER),
+            _response(_results_page("https://example.com/go")),
+            hop("https://fr.wikipedia.org/wiki/Marie_Curie"),
+            hop("https://other.example/marie-curie"),
+            _response(f"<p>{self.EXTRACT}</p>"),
+        ))
+
+        assert self.EXTRACT in self._search(web)
+        assert [(asked.url, asked.as_a_browser) for asked in web.asked[2:]] == [
+            ("https://example.com/go", True),
+            ("https://fr.wikipedia.org/wiki/Marie_Curie", False),
+            ("https://other.example/marie-curie", True),
+        ]
+
+    @pytest.mark.parametrize("address", [
+        "https://example.com/wiki/wikipedia.org",
+        "https://notwikipedia.org/wiki/Marie_Curie",
+        "https://wikipedia.org.example.com/wiki/Marie_Curie",
+    ])
+    def test_a_site_that_only_looks_like_wikipedia_is_asked_like_any_other(
+            self, address, get_like_requests, as_wikipedia_answers):
+        web = as_wikipedia_answers(get_like_requests(
+            _response(self.NO_INSTANT_ANSWER),
+            _response(_results_page(address)),
+            _response(f"<p>{self.EXTRACT}</p>"),
+        ))
+
+        assert self.EXTRACT in self._search(web)
+        assert web.asked[-1].url == address
+        assert web.asked[-1].as_a_browser
 
 
 class TestWikipediaLanguageScriptMismatch:

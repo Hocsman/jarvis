@@ -10,10 +10,12 @@ from ..base import Tool, ToolContext
 from ..types import ToolExecutionResult
 from ...utils import fence
 
-# One guard, one hop cap and one byte ceiling, not two of each: `webSearch`
-# holds them and this tool imports them, since a copy would be the one
-# that drifts.
-from .web_search import _MAX_FETCH_BYTES, _MAX_REDIRECTS, _is_public_url
+# One guard, one hop cap, one byte ceiling and one rule for the name a
+# request gives, not two of each: `webSearch` holds them and this tool
+# imports them, since a copy would be the one that drifts.
+from .web_search import (
+    _MAX_FETCH_BYTES, _MAX_REDIRECTS, _is_public_url, _user_agent_for,
+)
 
 # The whole fetch, redirect walk and body together, under one wall clock.
 # `timeout` on a request bounds the connect and each read, never the
@@ -148,7 +150,6 @@ class FetchWebPageTool(Tool):
                 )
             debug_log(f"fetchWebPage: fetching {url}", "web")
             headers = {
-                'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
                 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
                 'Accept-Language': 'en-US,en;q=0.5',
                 'Accept-Encoding': 'gzip, deflate',
@@ -172,9 +173,12 @@ class FetchWebPageTool(Tool):
                         success=False,
                         reply_text="That page took too long to reach; nothing was read.",
                     )
-                response = requests.get(current, headers=headers,
-                                        timeout=min(_REQUEST_TIMEOUT_SEC, remaining),
-                                        allow_redirects=False, stream=True)
+                response = requests.get(
+                    current,
+                    headers={**headers, 'User-Agent': _user_agent_for(current)},
+                    timeout=min(_REQUEST_TIMEOUT_SEC, remaining),
+                    allow_redirects=False, stream=True,
+                )
                 # `is True` rather than truthiness: on a real response
                 # these are bools, and anything else — a stub, a mock, a
                 # library that grew a property — must read as "not a

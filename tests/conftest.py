@@ -897,6 +897,53 @@ def get_like_requests():
     return make
 
 
+@dataclass(frozen=True)
+class _Asked:
+    """A request as the site it went to saw it: the address, and the
+    ``User-Agent`` it gave."""
+
+    url: str
+    name: str
+
+    @property
+    def as_a_browser(self) -> bool:
+        return any(word in self.name for word in (
+            "Mozilla", "AppleWebKit", "Gecko", "Chrome", "Safari", "Firefox"))
+
+
+@pytest.fixture
+def as_wikipedia_answers():
+    """``as_wikipedia_answers(get)``: ``get``, a stand-in for
+    ``requests.get``, behind the rule Wikipedia holds a script to. One of
+    its addresses asked for under a browser's name, or under nothing but
+    the library's, is answered with HTTP 429 and never reaches ``get``.
+    ``.asked`` lists every request in order, the refused ones included.
+    Both web tools can read an article, so they share this one double
+    rather than each keeping a copy, since two copies drift."""
+    import io
+    from urllib.parse import urlparse
+
+    import requests
+
+    def make(get):
+        def answer(url, **kwargs):
+            headers = kwargs.get("headers") or {}
+            asked = _Asked(url, headers.get("User-Agent", requests.utils.default_user_agent()))
+            answer.asked.append(asked)
+            host = urlparse(url).hostname or ""
+            if (host == "wikipedia.org" or host.endswith(".wikipedia.org")) and (
+                    asked.as_a_browser or asked.name.startswith("python-requests")):
+                refusal = requests.Response()
+                refusal.status_code = 429
+                refusal.raw = io.BytesIO(b"")
+                return refusal
+            return get(url, **kwargs)
+
+        answer.asked = []
+        return answer
+    return make
+
+
 def _clear_llm_backend_caches():
     # The two import paths are distinct module instances, each with its
     # own cache.
