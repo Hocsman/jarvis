@@ -83,7 +83,8 @@ abbreviations and ellipses will occasionally split a sentence early. That
 is acceptable: a slightly clipped prosody costs less than the silence it
 replaces, and the text reaching the user is unchanged.
 
-If the stream ends with an unterminated tail, that tail is spoken as-is.
+If the stream ends with an unterminated tail, that tail is spoken as-is, unless
+the turn ends on no reply (see "A turn that ends on no reply still ends").
 
 Nothing follows the last sentence of a reply, nor the only one of a short
 reply, so it is not spoken while the reply is generated, unless a full-width
@@ -125,6 +126,14 @@ and no digit, it goes with the end-of-reply marker queued behind
 `« Avec plaisir ! »`, and a text without sound does not fire the callback it
 carries.
 
+**A turn that ends on no reply still ends.** She may have said a sentence of it
+by then: a model can write a goodbye before it calls the `stop` tool. No window
+opens, since the conversation is over, but her speech has an end. The
+end-of-reply marker goes behind what she said, and its callback records that
+end and takes the published state back to idle (`jarvis/state.spec.md`). A
+sentence not closed by then is not said: a text written before a tool call is
+no reply.
+
 **Interruption still stops everything.** `stop` mid-reply drops the
 queued chunks as well as the one playing, and cancels what has not been
 synthesised yet. The reply may still be being written when she is
@@ -160,6 +169,19 @@ computer as on a satellite. One the computer's voice would not take (its
 `speak` raises) is still part of what is left, and the sentences around it may
 then be heard twice.
 
+When the reply engine fails a turn he asked by voice on the computer, its
+provider out of reach say, she says a fixed sentence for it
+(`ENGINE_FAILED_APOLOGY`), and it goes the way a reply goes: in the voice of
+the turn's language, added to the echo reference behind what she had said of
+the turn, and with the completion callback that opens the hot window, so he can
+ask again without her name. A failure that follows another opens none
+(`listening/listening.spec.md`, "A turn the engine fails is answered with an
+apology"). It is no part of the reply that failed, so what she had said takes
+nothing from it. Nor is it the turn's reply: its sound is not the turn's first
+(`jarvis/latency.spec.md`). A turn he stopped says nothing of its failure. A
+satellite shows an alert instead (`satellite/satellite.spec.md`, "When it
+fails").
+
 ## Testing
 
 - A three-sentence reply is spoken as three chunks, in order.
@@ -182,6 +204,12 @@ then be heard twice.
   sentences are spaced.
 - What she said of a reply that was stopped, or that failed, takes nothing
   from what she says next.
+- The apology for a turn the engine failed is said whole, in the voice of the
+  turn's language, whatever was said before it. It is known as hers when it
+  comes back through the microphone, and a hot window follows it as it follows
+  a reply, unless the turn before failed too.
+- After a turn that ends on no reply, once what she said of it is over, she is
+  shown idle and no hot window opens.
 - On the computer and on a satellite, a question that his spoken yes would
   settle is said whole, even after a text that spells it.
 - A sentence the computer's voice would not take while the reply was being

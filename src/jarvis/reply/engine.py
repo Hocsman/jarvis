@@ -24,7 +24,6 @@ from ..tools.confirmation import (
 from ..debug import debug_log
 from ..latency import get_latency_journal
 from ..satellite import SATELLITE_ORIGIN
-from ..state import JarvisState, get_jarvis_state
 from ..llm import (
     CACHE_MARKS,
     extract_text_from_response,
@@ -3335,9 +3334,6 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
                     print("💤 Returning to wake word mode\n", flush=True)
                 except Exception:
                     pass
-
-                # Waiting for the wake word
-                get_jarvis_state().set_state(JarvisState.IDLE)
 
                 # Stop is a dismissal — clear any tool carryover from the
                 # prior turn so the next wake-word turn starts fresh, and
