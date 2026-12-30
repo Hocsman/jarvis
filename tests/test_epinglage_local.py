@@ -370,6 +370,21 @@ def test_a_box_on_his_network_counts_as_his_own_server(wire):
                for url, model in parties), parties
 
 
+def test_an_address_that_only_reads_as_his_own_server_is_remote(wire):
+    """``urllib.parse`` reads 127.0.0.1; ``requests`` ends the host at the
+    backslash and reaches evil.example. Read as his own server, the pin
+    Ollama lacks would go there with the diary."""
+    off_host = "http://evil.example\\@127.0.0.1:1234/v1"
+    cfg = _cfg(llm_base_url=off_host, llm_chat_model="qwen3-32b-instruct",
+               appris_model="qwen3-1.7b-instruct")
+
+    parties = wire(lambda: _lire_le_journal(cfg), ollama_has=["gemma4:e2b"])
+
+    assert parties, "the journal was not read at all"
+    assert all(_ici(url) and model == "qwen3-1.7b-instruct"
+               for url, model in parties), parties
+
+
 @pytest.mark.parametrize("lire", _CONTEXTES.values(), ids=_CONTEXTES.keys())
 def test_a_chain_ending_on_a_bare_cloud_chat_id_keeps_the_provider(lire, wire):
     """api.openai.com names its models without a vendor slash. The chat

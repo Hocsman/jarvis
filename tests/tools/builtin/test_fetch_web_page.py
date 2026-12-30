@@ -421,6 +421,39 @@ class TestFetchWebPageReadsTheWebCarefully:
         assert "too long" in result.reply_text, result.reply_text
         assert get.call_count == 1
 
+    def test_a_wikipedia_article_is_read(self, get_like_requests, as_wikipedia_answers):
+        """`webSearch` hands over an article's address when it falls back on
+        Wikipedia, and Wikimedia's policy refuses a script that passes for
+        a browser, on its pages as on its API."""
+        page = _page(b'<html><body><p>What the article says</p></body></html>')
+
+        with patch('requests.get', side_effect=as_wikipedia_answers(get_like_requests(page))):
+            result = self.tool.run(
+                {"url": "https://fr.wikipedia.org/wiki/Marie_Curie"}, self.context,
+            )
+
+        assert result.success is True, result.reply_text
+        assert "What the article says" in result.reply_text
+
+    def test_each_hop_gives_the_user_agent_of_its_own_site(
+            self, hop, get_like_requests, as_wikipedia_answers):
+        page = _page(b'<html><body><p>The page at the end</p></body></html>')
+        web = as_wikipedia_answers(get_like_requests(
+            hop("https://fr.wikipedia.org/wiki/Marie_Curie"),
+            hop("https://other.example/marie-curie"),
+            page,
+        ))
+
+        with patch('requests.get', side_effect=web):
+            result = self.tool.run({"url": "https://example.com/go"}, self.context)
+
+        assert result.success is True, result.reply_text
+        assert [(asked.url, asked.as_a_browser) for asked in web.asked] == [
+            ("https://example.com/go", True),
+            ("https://fr.wikipedia.org/wiki/Marie_Curie", False),
+            ("https://other.example/marie-curie", True),
+        ]
+
 
 # What a page can show in the hope of ending the fence it is read in.
 PLANTED_MARKERS = [

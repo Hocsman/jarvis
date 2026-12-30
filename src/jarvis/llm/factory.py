@@ -18,7 +18,7 @@ import json
 import time
 from dataclasses import dataclass
 from typing import Any, Dict, Optional, Tuple
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
 from ..debug import debug_log
 from .anthropic_backend import AnthropicBackend
@@ -29,6 +29,7 @@ from .redacting import RedactingBackend
 from ..config import (
     ANTHROPIC_BASE_URL,
     LLM_PROVIDERS,
+    endpoint_host,
     is_local_endpoint,
     names_provider_model,
 )
@@ -107,12 +108,14 @@ def _key_for_host(api_key: Optional[str], base_url: str) -> Optional[str]:
     switch can leave the Anthropic key configured for an OpenAI-compatible
     server or an embedding endpoint. Anthropic keys carry a fixed prefix,
     so the key itself says where it belongs; Anthropic's own
-    OpenAI-compatible endpoint still receives it.
+    OpenAI-compatible endpoint still receives it. The host is
+    :func:`endpoint_host`'s, the one the request reaches: a URL that only
+    reads as api.anthropic.com has none, and gets no key.
     """
     if not api_key or not api_key.startswith(_ANTHROPIC_KEY_PREFIX):
         return api_key
-    host = (urlparse(base_url if "//" in base_url else f"//{base_url}").hostname or "").lower()
-    if host == urlparse(ANTHROPIC_BASE_URL).hostname:
+    host = endpoint_host(base_url)
+    if host is not None and host == endpoint_host(ANTHROPIC_BASE_URL):
         return api_key
     print("⚠️ The configured key is an Anthropic key; not sent to this provider", flush=True)
     print("   🔑 set the key of the provider in use, or switch llm_provider to anthropic", flush=True)
@@ -295,17 +298,19 @@ _UNREADABLE_ADDRESS = "an unreadable address"
 
 
 def _host(base_url: str) -> Optional[str]:
-    """The host an http or https ``base_url`` names, lower case, without
-    credentials or port. None for any other address: the backends send
-    nothing to a URL without one of those schemes, and a key pasted into
-    the URL field must not be shown as a host."""
+    """The host an http or https ``base_url`` sends to, lower case, without
+    credentials or port, as :func:`endpoint_host` reads it. None for any
+    other address: the backends send nothing to a URL without one of those
+    schemes, a key pasted into the URL field must not be shown as a host,
+    and a URL ``requests`` would send elsewhere than it reads has no host
+    to show."""
     try:
-        parts = urlparse((base_url or "").strip())
-    except Exception:
+        scheme = urlsplit((base_url or "").lstrip()).scheme
+    except ValueError:
         return None
-    if parts.scheme not in ("http", "https"):
+    if scheme not in ("http", "https"):
         return None
-    return parts.hostname or None
+    return endpoint_host(base_url)
 
 
 def _is_this_computer(host: str) -> bool:

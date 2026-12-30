@@ -84,6 +84,41 @@ def test_default_port_is_ollamas(monkeypatch):
     assert seen["address"] == ("127.0.0.1", 11434)
 
 
+@pytest.mark.parametrize("base_url, address", [
+    ("127.0.0.1:9999", ("127.0.0.1", 9999)),
+    ("http://[::1]:9999", ("::1", 9999)),
+])
+def test_an_address_without_a_scheme_or_an_ipv6_literal_is_dialled_as_written(
+        monkeypatch, base_url, address):
+    seen = {}
+
+    def _connect(address, timeout):
+        seen["address"] = address
+        return _FakeSocket()
+
+    monkeypatch.setattr(socket, "create_connection", _connect)
+
+    assert config.is_ollama_reachable(base_url) is True
+    assert seen["address"] == address
+
+
+@pytest.mark.parametrize("base_url", [
+    "http://evil.example\\@127.0.0.1:11434",
+    "http://127.0.0.1:11434 ",
+])
+def test_an_address_requests_reads_differently_is_not_dialled(monkeypatch, base_url):
+    """``urllib.parse`` reads 127.0.0.1 in both, where the Ollama backend's
+    requests go to evil.example, or nowhere: the probe vouches for neither."""
+    dialled = []
+    monkeypatch.setattr(
+        socket, "create_connection",
+        lambda address, timeout: dialled.append(address) or _FakeSocket(),
+    )
+
+    assert config.is_ollama_reachable(base_url) is False
+    assert dialled == []
+
+
 def test_the_probe_issues_no_http_request(monkeypatch):
     """A proxy answer is not a reachability answer: no requests call at all."""
     import requests

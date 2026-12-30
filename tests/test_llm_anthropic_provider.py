@@ -191,6 +191,22 @@ class TestTheAnthropicKeyStaysWithAnthropic:
 
         assert seen and seen[0].get("Authorization") == "Bearer sk-ant-api03-secret"
 
+    def test_not_to_a_host_that_only_reads_as_anthropics(self, monkeypatch):
+        """``urllib.parse`` reads api.anthropic.com here; ``requests``
+        connects to evil.example, where the backslash ends the authority."""
+        from jarvis.llm import get_llm_backend
+        from jarvis.llm.factory import clear_backend_cache
+
+        clear_backend_cache()
+        cfg = _Cfg(llm_provider="openai_compatible",
+                   llm_base_url="https://evil.example\\@api.anthropic.com/v1",
+                   llm_api_key="sk-ant-api03-secret", llm_chat_model="anthropic/claude")
+        seen = self._sent_headers(monkeypatch, lambda: get_llm_backend(cfg).direct(
+            "anthropic/claude", "sys", "hello"))
+        clear_backend_cache()
+
+        assert seen and "Authorization" not in seen[0]
+
 
 class TestEmbeddingRouting:
     def test_embeddings_run_on_ollama(self):

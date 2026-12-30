@@ -31,6 +31,28 @@ _MAX_REDIRECTS = 3
 # injection surface and protects against hostile servers streaming forever.
 _MAX_FETCH_BYTES = 512 * 1024
 
+# The `User-Agent` of a page and of a Wikipedia lookup (web_search.spec.md,
+# User-Agent). Wikipedia refuses a script that passes for a browser (HTTP
+# 429 from its API), so it is told what is asking: the kind of program, and
+# nothing that says whose. `1.0` is not the release.
+_BROWSER_USER_AGENT = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+)
+_WIKIPEDIA_USER_AGENT = "VoiceAssistant/1.0 (desktop voice assistant) python-requests"
+
+
+def _user_agent_for(url: str) -> str:
+    """The `User-Agent` a request to `url` gives.
+
+    It depends on the host alone, and a redirect can lead to Wikipedia or
+    away from it, so a walk asks again at every hop.
+    """
+    host = urlparse(url).hostname or ""
+    if host == "wikipedia.org" or host.endswith(".wikipedia.org"):
+        return _WIKIPEDIA_USER_AGENT
+    return _BROWSER_USER_AGENT
+
 
 def _is_public_url(url: str) -> bool:
     """Reject non-http(s) schemes and URLs pointing to private/loopback IPs.
@@ -97,7 +119,6 @@ def _fetch_page_content(url: str, max_chars: int = 1500,
         return None
     try:
         headers = {
-            'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
             'Accept-Language': 'en-US,en;q=0.5',
         }
@@ -107,8 +128,9 @@ def _fetch_page_content(url: str, max_chars: int = 1500,
         response: Optional[requests.Response] = None
         for _ in range(_MAX_REDIRECTS + 1):
             response = requests.get(
-                current_url, headers=headers, timeout=timeout,
-                allow_redirects=False, stream=True,
+                current_url,
+                headers={**headers, 'User-Agent': _user_agent_for(current_url)},
+                timeout=timeout, allow_redirects=False, stream=True,
             )
             if response.is_redirect or response.is_permanent_redirect:
                 next_url = response.headers.get("Location", "")
@@ -516,19 +538,13 @@ def _wikipedia_summary(
     # hitting a non-existent subdomain.
     if not lang.isalpha() or not (2 <= len(lang) <= 3):
         lang = "en"
-    # Generic desktop UA — we deliberately do NOT identify as Jarvis here.
-    # Wikimedia asks for a meaningful UA for *high-volume* bots; a per-
-    # utterance voice assistant is closer to a browser in request shape,
-    # and a branded UA would reveal Jarvis installs to Wikimedia's
-    # logs for every fallback query (a minor privacy leak that privacy-
-    # first messaging in CLAUDE.md tells us to avoid).
-    headers = {
-        "Accept": "application/json",
-        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-    }
     try:
         import urllib.parse
         search_url = f"https://{lang}.wikipedia.org/w/api.php"
+        headers = {
+            "Accept": "application/json",
+            "User-Agent": _user_agent_for(search_url),
+        }
         title = _resolve_wikipedia_title(
             query, search_url, headers, deadline=deadline
         )
@@ -662,7 +678,7 @@ class WebSearchTool(Tool):
                 from bs4 import BeautifulSoup
                 encoded_query = urllib.parse.quote_plus(search_query)
                 ddg_lite_url = f"https://lite.duckduckgo.com/lite/?q={encoded_query}"
-                headers = { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' }
+                headers = {'User-Agent': _user_agent_for(ddg_lite_url)}
                 ddg_response = requests.get(ddg_lite_url, headers=headers, timeout=10)
                 body_bytes = ddg_response.content or b""
                 # Challenge detection: HTTP 202/400/429 is the strongest signal,
