@@ -75,9 +75,12 @@ to whoever proposed the address can say `93.184.216.34` to the guard and
 `127.0.0.1` to the connection. So every request of both tools goes out
 through `get` (`tools/public_http.py`): `requests.get`, with its own way of
 opening a connection. It looks the name up once, refuses it if any of its
-addresses is not public, and dials one of those it judged. The site is still
-asked by its name, and its certificate is held to that name. `fetchWebPage`
-answers a refusal made there as it answers the guard's.
+addresses is not public, and dials one of those it judged. A connection
+urllib3 opened in any other way, as a later version might, is closed before
+anything is asked through it. The site is still asked by its name, and its
+certificate is held to that name. The searches' own sites are the exception
+(below). `fetchWebPage` answers a refusal made there as it answers the
+guard's.
 
 The searches themselves (DuckDuckGo, Brave, Wikipedia) go to addresses
 written in the code (`chosen_here`), and those are not judged. Nobody
@@ -91,8 +94,8 @@ What it does not cover:
 
 - Through a proxy set for this machine, it is the proxy that looks the name
   up, and what it finds is not seen here. What is judged is what this
-  machine finds just before, so a DNS that gives the two different answers
-  gets past the guard.
+  machine finds just before (a name it does not find is not asked for), so a
+  DNS that gives the two different answers gets past the guard.
 - An address in a public range can still be this network's own: its router's
   public address, reached from inside, or the global IPv6 address of a
   machine on it.
@@ -475,13 +478,13 @@ Regression tests assert:
    (`tests/test_web_tools_stay_on_the_public_web.py`): none is asked for,
    behind a second redirect or lower in the list of results either, and
    public ones, international names included, are read. The name the guard
-   looks up is the one a real request looks up. Against a real server
-   (`tests/test_web_tools_connect_where_they_checked.py`), no connection
-   opens inside for a name that changes its answer once it is checked, over
-   TLS or not, given or behind a redirect, nor for a redirect that a search
-   is answered with, through a proxy or not. A site is asked by its name at
-   an address it has, its certificate held to that name, and Brave's key
-   goes to Brave alone.
+   looks up is the one a real request looks up. Against a server on this
+   machine (`tests/test_web_tools_connect_where_they_checked.py`), no
+   connection opens inside for a name that changes its answer once it is
+   checked, over TLS or not, given or behind a redirect. What a search's
+   redirect leads to inside is asked for neither directly nor through a
+   proxy. A site is asked by its name at an address it has, its certificate
+   held to that name, and Brave's key goes to Brave alone.
 4. **Injection fence**: Content is wrapped in BEGIN/END UNTRUSTED WEB
    EXTRACT delimiters carrying the fence's number, with the hostile
    payload strictly between them. A page showing a marker (the closing
@@ -535,7 +538,7 @@ Regression tests assert:
 
 `_is_public_url` lives here and `fetchWebPage` imports it rather than carrying a copy: two copies drift, and the one that drifts is the one nobody is looking at. `fetchWebPage` had no copy at all until it was noticed, and reaching `http://127.0.0.1:11434/api/tags` on the developer's own machine returned his model list into the agentic loop with `success=True`.
 
-Both tools go out through `public_http.get` and follow redirects by hand, one hop at a time, re-checking each: the first address can be public and the second not, which is the ordinary shape of the attack. The redirect test reads `is True` rather than truthiness, so a stub or a mock is treated as *not* a redirect instead of sending the request round again. The hop cap (`_MAX_REDIRECTS`) and the byte ceiling (`_MAX_FETCH_BYTES`) are the same two numbers for both tools, imported from here, as is the rule for the `User-Agent` of each hop (`_user_agent_for`), and both ask for the body as a stream so the ceiling bounds what is read rather than what is kept. A redirect that names no address is a failure, not a page. `fetchWebPage` also holds the whole fetch, walk and body, under one wall clock (`_FETCH_WALL_CLOCK_SEC`): `timeout` on a request bounds the connect and each read, never the fetch, so a server that sends a byte every few seconds never trips it; a hop that would start past the clock is not made, and a body still arriving when it passes is cut there, as the byte ceiling cuts it. It names the address a page was finally read from when a redirect moved it, inside the fence (below), and joins the page's root-relative links (those beginning with `/`) against that address, not the one it was asked for; other relative links are dropped.
+Both tools go out through `public_http.get`, and both follow a page's redirects by hand, one hop at a time, re-checking each: the first address can be public and the second not, which is the ordinary shape of the attack. The redirect test reads `is True` rather than truthiness, so a stub or a mock is treated as *not* a redirect instead of sending the request round again. The hop cap (`_MAX_REDIRECTS`) and the byte ceiling (`_MAX_FETCH_BYTES`) are the same two numbers for both tools, imported from here, as is the rule for the `User-Agent` of each hop (`_user_agent_for`), and both ask for the body as a stream so the ceiling bounds what is read rather than what is kept. A redirect that names no address is a failure, not a page. `fetchWebPage` also holds the whole fetch, walk and body, under one wall clock (`_FETCH_WALL_CLOCK_SEC`): `timeout` on a request bounds the connect and each read, never the fetch, so a server that sends a byte every few seconds never trips it; a hop that would start past the clock is not made, and a body still arriving when it passes is cut there, as the byte ceiling cuts it. It names the address a page was finally read from when a redirect moved it, inside the fence (below), and joins the page's root-relative links (those beginning with `/`) against that address, not the one it was asked for; other relative links are dropped.
 
 This matters more for `fetchWebPage` than for `webSearch`. It is `lecture`, so free by default — no card, no question — and the URL it is handed comes out of a model that has been reading the web all turn, so a page it fetched a moment ago can propose the next address.
 

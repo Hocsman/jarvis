@@ -89,9 +89,9 @@ def _is_public_url(url: str) -> bool:
     address that reads as another site's is refused outright, whatever it
     points at.
 
-    The answer holds for now: a name can lead elsewhere a moment later. The
-    request itself goes through `public_http.get`, which judges the address
-    it connects to.
+    The answer is good for the moment it is given: a name can lead elsewhere
+    the next. The request itself goes through `public_http.get`, which judges
+    the address it connects to.
     """
     try:
         parsed = urlparse(url)
@@ -691,8 +691,8 @@ class WebSearchTool(Tool):
                     instant_results.append(f"Instant Answer: {instant_data['Answer']}")
                 if instant_data.get("Definition"):
                     instant_results.append(f"Definition: {instant_data['Definition']}")
-            except Exception:
-                pass
+            except Exception as instant_error:
+                debug_log(f"DuckDuckGo instant answer failed: {instant_error}", "web")
 
             # Web search parsing
             search_results: list[str] = []

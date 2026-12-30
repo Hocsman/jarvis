@@ -18,11 +18,13 @@ of TLS, which is noted and left out.
 
 from __future__ import annotations
 
+import gc
 import ipaddress
 import json
 import socket
 import ssl
 import threading
+import weakref
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
@@ -32,6 +34,7 @@ from urllib.parse import urlsplit
 import pytest
 
 from src.jarvis.tools.base import ToolContext
+from src.jarvis.tools.builtin import web_search
 from src.jarvis.tools.builtin.fetch_web_page import FetchWebPageTool
 from src.jarvis.tools.builtin.web_search import WebSearchTool
 
@@ -87,6 +90,7 @@ class _Web:
         self._pages: Dict[str, Tuple[int, Dict[str, str], str]] = {}
         self._trouble: Dict[str, Callable] = {}
         self._opened_from: Dict[int, str] = {}
+        self._connections = weakref.WeakSet()
 
     # What the test sets up ------------------------------------------------
 
@@ -114,18 +118,24 @@ class _Web:
     def opened_inside(self) -> List[str]:
         return [address for address in self.opened if address in INSIDE]
 
+    @property
+    def still_open(self) -> int:
+        return sum(connection.fileno() != -1 for connection in self._connections)
+
     def asked(self, address: str) -> List[_Request]:
         """The requests that arrived for ``address`` or for one it starts."""
         return [r for r in self.requests if (r.site + r.path).startswith(_bare(address))]
 
     # What stands in for the standard library ------------------------------
 
-    def look_up(self, host, port, *_args, **_kwargs):
+    def look_up(self, host, port, family=socket.AF_UNSPEC, *_args, **_kwargs):
         try:
             addresses = [str(ipaddress.ip_address(host))]
         except ValueError:
             answers = self._answers_for.get(host, [[A_PUBLIC_IP]])
             addresses = answers.pop(0) if len(answers) > 1 else answers[0]
+        if family == socket.AF_INET:
+            addresses = [address for address in addresses if ":" not in address]
         if not addresses:
             raise socket.gaierror(socket.EAI_NONAME, "name not known")
         # The family is always the server's own: every connection ends there.
@@ -138,6 +148,7 @@ class _Web:
         if meant_for in self._trouble:
             self._trouble[meant_for](sock)
         really_connect(sock, self.server.server_address)
+        self._connections.add(sock)
         self._opened_from[sock.getsockname()[1]] = meant_for
 
     def start_tls(self, context, sock, server_hostname=None, **_kwargs):
@@ -156,6 +167,9 @@ class _Web:
         return 200, {}, f"<p>{A_PAGE}</p>"
 
     class _Handler(BaseHTTPRequestHandler):
+        # As most sites do, it leaves the connection for the browser to close.
+        protocol_version = "HTTP/1.1"
+
         def do_GET(self) -> None:
             web = self.server.web
             # A proxy is asked for a whole address, a site for its own path.
@@ -176,7 +190,6 @@ class _Web:
             on this connection is for the site."""
             self.send_response(200)
             self.end_headers()
-            self.close_connection = False
 
         def log_message(self, *_args) -> None:
             pass
@@ -274,6 +287,27 @@ def test_nor_does_one_that_a_redirect_leads_to(hops, honest_answers, address, re
     assert A_SECRET not in reply
 
 
+@BY_HTTP_OR_TLS
+def test_nothing_is_asked_through_a_connection_opened_some_other_way(
+        address, read, web, monkeypatch):
+    """The check takes the place of a method private to urllib3, and a
+    version of it may do without that method."""
+    def connect(connection) -> None:
+        connection.sock = socket.create_connection((connection.host, connection.port))
+        connection.is_verified = True
+
+    for kind in ("HTTPConnection", "HTTPSConnection"):
+        monkeypatch.setattr(f"urllib3.connection.{kind}.connect", connect)
+    _that_turns(web, honest_answers=1)
+
+    reply = read(address)
+
+    assert web.opened_inside, "the connection did not open that way"
+    assert web.asked(address) == []
+    assert A_SECRET not in reply
+    assert web.still_open == 0
+
+
 def test_one_address_inside_refuses_the_name_when_the_connection_opens(read, web):
     """As when it is checked: whichever of the two would have been tried."""
     web.name("both.attacker.example", [A_PUBLIC_IP], [A_PUBLIC_IP, THE_ROUTER])
@@ -328,6 +362,21 @@ def test_the_next_address_is_tried_when_one_does_not_answer(read, web):
     assert A_PAGE in reply
 
 
+def test_a_connection_is_closed_with_the_page_when_an_address_failed_before_it(
+        read, web, request):
+    """A failure that is kept keeps with it all that came after it, for as
+    long as the garbage collector is not run."""
+    web.name("www.example.com", [ANOTHER_PUBLIC_IP, A_PUBLIC_IP])
+    web.trouble_at(ANOTHER_PUBLIC_IP, _nobody_listens)
+    request.addfinalizer(gc.enable)
+    gc.disable()
+
+    reply = read("https://www.example.com/marie-curie")
+
+    assert A_PAGE in reply
+    assert web.still_open == 0
+
+
 # What `fetchWebPage` says of it --------------------------------------------
 
 def _what_fetch_web_page_says(address: str) -> str:
@@ -365,6 +414,16 @@ def test_a_public_site_that_cannot_be_reached_is_a_failure_and_no_refusal(
     said = _what_fetch_web_page_says("https://www.example.com/")
 
     assert f"did not go through ({kind})" in said
+
+
+def test_a_machine_without_ipv6_is_told_of_the_address_it_could_try(web, monkeypatch):
+    monkeypatch.setattr("urllib3.util.connection.HAS_IPV6", False)
+    web.name("www.example.com", [A_PUBLIC_IP, A_PUBLIC_IPV6])
+    web.trouble_at(A_PUBLIC_IP, _nobody_answers)
+
+    said = _what_fetch_web_page_says("https://www.example.com/")
+
+    assert "did not go through (ConnectTimeout)" in said
 
 
 # The searches -------------------------------------------------------------
@@ -418,6 +477,19 @@ def test_a_search_answered_with_a_redirect_inside_does_not_follow_it(inside, ask
     assert web.asked(asked), "the redirect was never reached"
     assert web.opened_inside == []
     assert A_SECRET not in reply
+
+
+@pytest.mark.parametrize("asked", [asked for asked in EVERY_SEARCH if asked != BRAVE])
+def test_the_log_says_where_a_search_was_being_led(asked, search, web, monkeypatch):
+    """The user hears of the next source, so only the log can tell. Brave's
+    redirects are not followed, and so lead nowhere."""
+    lines: List[str] = []
+    monkeypatch.setattr(web_search, "debug_log", lambda message, *_: lines.append(message))
+    web.redirect(asked, "http://127.0.0.1:11434/api/tags")
+
+    search()
+
+    assert any(THIS_MACHINE in line for line in lines)
 
 
 @pytest.mark.parametrize("to, moved", [
@@ -479,6 +551,18 @@ def test_the_proxy_is_not_asked_for_what_a_redirect_leads_to_inside(asked, searc
 
     assert web.asked(asked), "the redirect was never reached"
     assert web.asked("http://inside.attacker.example/") == []
+
+
+@pytest.mark.usefixtures("proxy")
+def test_the_proxy_is_not_asked_for_a_name_without_an_address(read, web, monkeypatch):
+    """Resolvers say so with an error, as a rule. This one finds nothing."""
+    look_up = socket.getaddrinfo
+    monkeypatch.setattr(socket, "getaddrinfo", lambda host, *args, **kwargs:
+                        [] if host == "nowhere.example" else look_up(host, *args, **kwargs))
+
+    read("https://nowhere.example/")
+
+    assert web.asked("https://nowhere.example/") == []
 
 
 @pytest.mark.usefixtures("proxy")
