@@ -289,11 +289,11 @@ class TestRecordingStateMachine:
             mock_stream = MagicMock()
             mock_sd.InputStream.return_value = mock_stream
             engine._start_recording()
+            # The start worker is what looks for the model, and could give up.
+            thread_guard.wait_for_workers(before)
             assert engine._recording is True
             # Cleanup
             engine._stop_recording(discard=True)
-            # The start worker uses the patched audio, so it ends while they hold.
-            thread_guard.wait_for_workers(before)
 
     def test_stop_recording_discard_clears_frames(self):
         engine = _make_engine()
