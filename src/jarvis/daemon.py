@@ -1050,6 +1050,47 @@ def start_satellites(cfg, listener, tts):
     return server
 
 
+def start_dictation(cfg, listener):
+    """The hold-to-dictate engine, waiting for its hotkey, or None when it is
+    off or cannot start. It hears with the listener's Whisper, and tells the
+    listener of each step of a dictation (`dictation.spec.md`)."""
+    if not bool(getattr(cfg, "dictation_enabled", True)):
+        print("🎙️ Dictation disabled", flush=True)
+        return None
+    try:
+        from .dictation.dictation_engine import DictationEngine
+        from .dictation.hotkeys import format_hotkey_display
+
+        dictation = DictationEngine(
+            whisper_model_ref=lambda: listener.model,
+            whisper_backend_ref=lambda: listener._whisper_backend,
+            mlx_repo_ref=lambda: listener._mlx_model_repo,
+            hotkey=cfg.dictation_hotkey,
+            sample_rate=int(getattr(cfg, "sample_rate", 16000)),
+            on_dictation_start=listener.dictation_started,
+            on_dictation_processing_start=listener.dictation_processing,
+            on_dictation_end=listener.dictation_ended,
+            on_microphone_missing=listener.microphone_missed,
+            transcribe_lock=listener.transcribe_lock,
+            voice_device=getattr(cfg, "voice_device", None),
+            filler_removal=getattr(cfg, "dictation_filler_removal", False),
+            custom_dictionary=getattr(cfg, "dictation_custom_dictionary", []),
+            whisper_language=getattr(cfg, "whisper_language", None),
+            cfg=cfg,
+            chat_model=cfg.llm_chat_model,
+            thinking=getattr(cfg, "dictation_thinking_enabled", False),
+        )
+        dictation.start()
+    except Exception as e:
+        debug_log(f"dictation engine init failed: {e}", "dictation")
+        print(f"  ⚠ Dictation not available: {e}", flush=True)
+        return None
+    if dictation._started:
+        hotkey_display = format_hotkey_display(cfg.dictation_hotkey)
+        print(f"🎙️ Dictation enabled (hold {hotkey_display} to dictate)", flush=True)
+    return dictation
+
+
 def _speak_from_worker(text: str, on_spoken=None) -> bool:
     """Hand a reply to the listener so it, and only it, speaks.
 
@@ -1974,56 +2015,8 @@ def main() -> None:
     if not cfg.satellite_enabled:
         print("📡 Satellites off", flush=True)
 
-    # Initialize dictation engine (hold-to-dictate)
-    dictation = None
-    if bool(getattr(cfg, "dictation_enabled", True)):
-        try:
-            from .dictation.dictation_engine import DictationEngine as _DE  # noqa: F811
-
-            def _on_dictation_start():
-                voice_thread._dictation_active = True
-                get_jarvis_state().set_state(JarvisState.DICTATING)
-                debug_log("dictation started — listener paused", "dictation")
-
-            def _on_dictation_processing_start():
-                get_jarvis_state().set_state(JarvisState.DICTATION_PROCESSING)
-                debug_log("dictation processing started — transcribing captured audio", "dictation")
-
-            def _on_dictation_end():
-                voice_thread._dictation_active = False
-                get_jarvis_state().set_state(JarvisState.IDLE)
-                debug_log("dictation ended — listener resumed", "dictation")
-
-            dictation = _DE(
-                whisper_model_ref=lambda: voice_thread.model,
-                whisper_backend_ref=lambda: voice_thread._whisper_backend,
-                mlx_repo_ref=lambda: voice_thread._mlx_model_repo,
-                hotkey=cfg.dictation_hotkey,
-                sample_rate=int(getattr(cfg, "sample_rate", 16000)),
-                on_dictation_start=_on_dictation_start,
-                on_dictation_processing_start=_on_dictation_processing_start,
-                on_dictation_end=_on_dictation_end,
-                on_microphone_missing=voice_thread.microphone_missed,
-                transcribe_lock=voice_thread.transcribe_lock,
-                voice_device=getattr(cfg, "voice_device", None),
-                filler_removal=getattr(cfg, "dictation_filler_removal", False),
-                custom_dictionary=getattr(cfg, "dictation_custom_dictionary", []),
-                whisper_language=getattr(cfg, "whisper_language", None),
-                cfg=cfg,
-                chat_model=cfg.llm_chat_model,
-                thinking=getattr(cfg, "dictation_thinking_enabled", False),
-            )
-            dictation.start()
-            _global_dictation_engine = dictation
-            if dictation._started:
-                from jarvis.dictation.hotkeys import format_hotkey_display
-                hotkey_display = format_hotkey_display(cfg.dictation_hotkey)
-                print(f"🎙️ Dictation enabled (hold {hotkey_display} to dictate)", flush=True)
-        except Exception as e:
-            debug_log(f"dictation engine init failed: {e}", "dictation")
-            print(f"  ⚠ Dictation not available: {e}", flush=True)
-    else:
-        print("🎙️ Dictation disabled", flush=True)
+    # Hold-to-dictate
+    dictation = _global_dictation_engine = start_dictation(cfg, voice_thread)
 
     # Periodic diary update checking
     last_diary_check = time.time()

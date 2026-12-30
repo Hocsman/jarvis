@@ -1188,7 +1188,7 @@ def _stop_what_listeners_started(_no_thread_outlives_its_test):
     while _created_listeners:
         listener = _created_listeners.pop()
         for stop in (
-            lambda: listener._stop_thinking_tune(),
+            lambda: listener._silence_the_tune(),
             lambda: listener.state_manager.stop(),
         ):
             try:

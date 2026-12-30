@@ -25,6 +25,7 @@ from jarvis.listening.listener import _AskedQuestion, _Turn
 from jarvis.state import JarvisState, get_jarvis_state
 from jarvis.tools.confirmation import describe_action
 
+from test_a_turn_without_a_reply import _in_turn, published  # noqa: F401  (published is a fixture)
 from test_elle_entend_pendant_qu_elle_reflechit import (
     _Engine,
     _listener_with,
@@ -166,6 +167,20 @@ class TestASureQuestionCutsHerReply:
         assert listener._tune_player is not None and listener._tune_player.played
         chime.assert_not_called()
         assert get_jarvis_state().state == JarvisState.LISTENING
+        listener.state_manager.stop()
+
+    @patch("builtins.print")
+    def test_she_is_shown_speaking_until_she_is_shown_listening(
+            self, _print, canceller, published):
+        """Nothing is over in between: his question takes her reply's place."""
+        listener, _tts = _create_listener()
+        _she_speaks_past_the_canceller(listener, canceller)
+        _judge_that_reads_the_mode(listener)
+        get_jarvis_state().set_state(JarvisState.SPEAKING)
+
+        _he_says_over_her(listener, _HIS_LONG_FOLLOW_UP)
+
+        assert _in_turn(published) == [JarvisState.SPEAKING, JarvisState.LISTENING]
         listener.state_manager.stop()
 
 

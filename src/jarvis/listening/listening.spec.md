@@ -322,7 +322,11 @@ The debug log says when a question is held, when the utterance waited for joins 
 
 After TTS finishes, allow wake-word-free follow-up. With this mode on, what he says over her reply while it is taken out of the microphone is judged in this mode too, and answered without her name only when the judge is sure it was said to her; none of the overrides below serves it (see "During TTS", "His follow-up while she speaks").
 
-**Activation:** `echo_tolerance` seconds after TTS ends (allows echo to settle)
+**Activation:** `echo_tolerance` seconds after TTS ends (allows echo to settle). No window opens after a reply whose last words her voice could not say (it would not load, or made no audio): he heard nothing to follow up on, and the end of the reply is all the same known (`output/streaming.spec.md`, "One reply is still one turn"). None opens either while the microphone is waited for, or while he dictates.
+
+**Dictation closes it:** what he says while he holds the dictation key is for another application (`dictation.spec.md`), so a window open then ends at once and one about to open does not. After the dictation she waits for her name.
+
+**Published state:** a window shows LISTENING as it opens and takes it down as it ends, unless something else goes on, such as his next question being answered: that keeps its own state (`state.spec.md`, "What ends takes down its own state").
 
 **Duration:** Configurable (default: 3 seconds)
 
@@ -347,7 +351,7 @@ While TTS is playing, echo rejection and stop commands are handled first with fa
 **Stop detection:**
 - Text-based: Check for "stop", "quiet", "shut up", etc., while she speaks and while a reply is on its way (prepared, or waiting its turn); while she only thinks, in an utterance of at most three words
 - Intent judge can also detect stop commands, with the same effect
-- However a stop is heard, the listener interrupts the engine, which drops the rest of the reply, and publishes IDLE: the interrupted reply is unheard, so its completion callback never fires and nothing else would take the published state out of SPEAKING (`state.spec.md`, `tts.spec.md` "Interrupting"). No hot window opens. Nothing more of the reply being prepared is said, and the questions waiting their turn are dropped (see "The Microphone Is Always Read").
+- However a stop is heard, the listener interrupts the engine, which drops the rest of the reply, and publishes what goes on, IDLE as a rule: the interrupted reply is unheard, so its completion callback never fires and nothing else would take the published state out of SPEAKING (`state.spec.md`, `tts.spec.md` "Interrupting"). No hot window opens. Nothing more of the reply being prepared is said, and the questions waiting their turn are dropped (see "The Microphone Is Always Read").
 
 **His question cuts her reply:** a new question he surely asked her (her name in it as configured, or the judge sure), taken while her reply is taken out of the microphone, silences her the same way before it is collected, and is answered next (see "The Microphone Is Always Read").
 
@@ -828,7 +832,7 @@ To minimise perceived latency, audio and visual feedback starts **immediately af
 - **Hot window:** If voice started during an active (or pending) hot window, start the thinking beep and publish LISTENING.
 - **No trigger:** If neither condition is met, no feedback is given.
 
-If the intent judge later rejects the query (and no hot window override applies), or hands back half a sentence that waits for the rest (see "Half a sentence waits for the rest"), the beep is stopped and the state reverts to IDLE, unless a reply of hers is on its way: the tune is then that reply's, and it plays on. Her name followed by nothing ends as "Wake Word Mode" describes. This brief false-positive beep is acceptable — users prefer immediate acknowledgement over delayed but perfect accuracy.
+If the intent judge later rejects the query (and no hot window override applies), or hands back half a sentence that waits for the rest (see "Half a sentence waits for the rest"), the beep is stopped, unless a reply of hers is on its way: the tune is then that reply's, and it plays on. The LISTENING it came with gives way to what goes on: THINKING while she prepares that reply, LISTENING still while the hot window is open, IDLE otherwise (`state.spec.md`, "What ends takes down its own state"). Her name followed by nothing ends as "Wake Word Mode" describes. This brief false-positive beep is acceptable — users prefer immediate acknowledgement over delayed but perfect accuracy.
 
 **LISTENING is not published early during TTS** — the beep is suppressed while TTS is playing to avoid self-triggering.
 

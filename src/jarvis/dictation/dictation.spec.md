@@ -36,13 +36,14 @@ saving keeps it.
 ### Hold-to-Dictate (Standard Mode)
 
 1. **Press hotkey** → start recording audio into buffer, play start beep,
-   publish the state `DICTATING`, pause main voice listener.
+   pause main voice listener and close its hot window, publish the state
+   `DICTATING`.
 2. **Hold hotkey** → audio frames accumulate in a dedicated
    `sounddevice.InputStream`.
 3. **Release hotkey** → stop recording, play stop beep,
    publish `DICTATION_PROCESSING`, transcribe via shared Whisper model, apply
    post-processing pipeline, paste result into focused app via clipboard,
-   publish `IDLE`, resume main voice listener.
+   resume main voice listener, publish what goes on.
 
 Only a fresh press of the hotkey starts a recording. The OS repeats a held
 key's press, and a repeat never starts one, so a press that was refused (no
@@ -51,9 +52,12 @@ released and pressed again.
 
 The published state therefore moves through three distinct values across a
 dictation cycle: `DICTATING` while recording, `DICTATION_PROCESSING` while the
-captured audio is being transcribed / post-processed / pasted, and back to
-`IDLE` once the cycle completes. A front end reading it (`state.spec.md`) can
-show the user that their voice input has been accepted and is being processed.
+captured audio is being transcribed / post-processed / pasted, then what goes
+on once the cycle completes: `IDLE`, or `SPEAKING` or `THINKING` when she is
+saying a reply or preparing one, which a dictation does not stop
+(`state.spec.md`, "What ends takes down its own state"). A front end reading it
+can show the user that their voice input has been accepted and is being
+processed.
 
 ### Hands-Free Mode (Double-Tap)
 
@@ -103,7 +107,11 @@ After transcription, text passes through these stages in order:
   (`listening.spec.md`, "Acoustic Echo Cancellation"): what she plays while
   he dictates reaches the dictation as captured.
 - **Pause flag** on the main listener to prevent dictation speech being
-  interpreted as commands.
+  interpreted as commands. The engine tells the listener of each step
+  (`on_dictation_start`, `on_dictation_processing_start`, `on_dictation_end`,
+  wired by `start_dictation` in the daemon). The listener holds the flag and
+  publishes the states, and no hot window is open or opens while he dictates
+  (`listening.spec.md`, "Hot Window Mode").
 - **No PortAudio work on the pynput hook thread.** The hotkey callbacks only
   flip state; stream open/start runs on a worker thread (`_begin_recording`).
   Windows silently unhooks slow hook callbacks, and opening streams on hook

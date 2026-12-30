@@ -27,7 +27,9 @@ from test_hot_window_input import (
     _his_silence_runs_out,
     _install_intent_judge,
     _make_judgment,
+    _she_is_done_saying,
     _the_wait_ended,
+    _wait_for_hot_window_active,
 )
 
 WAIT = 5.0
@@ -123,7 +125,8 @@ def _settled(listener):
 
 
 def _spoken(tts):
-    return [c.args[0] for c in tts.speak.call_args_list]
+    """What her voice was given to say: the end-of-reply marker is blank."""
+    return [c.args[0] for c in tts.speak.call_args_list if c.args[0]]
 
 
 @patch("builtins.print")
@@ -216,9 +219,9 @@ def test_a_stop_while_she_speaks_cuts_the_rest_of_the_reply(_print):
 
 @patch("builtins.print")
 def test_a_reply_stopped_midway_is_over(_print):
-    """Its end is not said and its callback never goes out, so no window
-    opens on it. What she had said of it counts for nothing afterwards: a
-    reply that begins with the same words is said whole."""
+    """Its end is not said, and no window opens on what he heard of it. What
+    she had said of it counts for nothing afterwards: a reply that begins
+    with the same words is said whole."""
     announced, begun = "Je vérifie la météo de demain.", "Il fera douze degrés à Paris."
     reply = f"{begun} Prends un manteau."
     engine = _Engine(before=[announced, begun], after=["Prends un manteau."], reply=reply)
@@ -235,8 +238,8 @@ def test_a_reply_stopped_midway_is_over(_print):
         assert _settled(listener)
 
         assert _spoken(tts) == [announced, begun]
-        assert all(c.kwargs.get("completion_callback") is None
-                   for c in tts.speak.call_args_list)
+        _she_is_done_saying(tts)
+        assert not _wait_for_hot_window_active(listener)
 
         tts.speak.reset_mock()
         listener.enqueue_reply(reply)
@@ -296,16 +299,16 @@ def test_one_thread_speaks_and_it_is_not_the_microphone_loop(_print):
     engine = _Engine()
     engine.release.set()
     listener, tts, patcher = _listener_with(engine)
-    speakers = []
-    tts.speak.side_effect = lambda text, **kw: speakers.append(threading.current_thread())
+    speakers = {}
+    tts.speak.side_effect = lambda text, **kw: speakers.update({text: threading.current_thread()})
     try:
         listener._hand_over("quelle heure est-il")
-        assert _wait_for(lambda: len(speakers) == 1)
+        assert _wait_for(lambda: "Il est midi." in speakers)
         listener.enqueue_reply("c'est fait")
-        assert _wait_for(lambda: len(speakers) == 2)
+        assert _wait_for(lambda: "c'est fait" in speakers)
 
-        assert speakers[0] is speakers[1]
-        assert speakers[0] is not threading.current_thread()
+        assert speakers["Il est midi."] is speakers["c'est fait"]
+        assert speakers["c'est fait"] is not threading.current_thread()
     finally:
         _stop(listener, patcher)
 
@@ -738,7 +741,7 @@ def test_the_turn_keeps_the_language_he_asked_in(_print):
 
         assert _wait_for(lambda: _spoken(tts) == ["Il est midi."])
         assert seen == ["tr"]
-        assert [c.kwargs.get("language") for c in tts.speak.call_args_list] == ["tr"]
+        assert {c.kwargs.get("language") for c in tts.speak.call_args_list} == {"tr"}
     finally:
         _stop(listener, patcher)
 
@@ -863,8 +866,9 @@ def test_what_he_says_once_he_heard_her_question_answers_it(_print):
     patcher.start()
     try:
         listener._hand_over("mets de la musique")
-        assert _wait_for(lambda: _spoken(tts) == ["Je regarde la météo ?"])
-        tts.speak.call_args.kwargs["completion_callback"]()   # he heard it
+        assert _settled(listener)
+        assert _spoken(tts) == ["Je regarde la météo ?"]
+        _she_is_done_saying(tts)   # he heard it
         time.sleep(0.05)
         listener._last_heard_at = time.time()
         listener._hand_over("oui")
@@ -890,8 +894,9 @@ def test_what_he_says_in_her_quiet_once_he_heard_her_question_answers_it(_print)
     try:
         tts.quiet_tail.return_value = quiet
         listener._hand_over("mets de la musique")
-        assert _wait_for(lambda: _spoken(tts) == ["Je regarde la météo ?"])
-        tts.speak.call_args.kwargs["completion_callback"]()   # her reply is done
+        assert _settled(listener)
+        assert _spoken(tts) == ["Je regarde la météo ?"]
+        _she_is_done_saying(tts)   # her reply is done
         listener._last_heard_at = time.time() - quiet / 2     # said in her quiet
         listener._hand_over("oui")
 

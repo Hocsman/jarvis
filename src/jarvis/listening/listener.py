@@ -177,13 +177,35 @@ class _Turn:
     handed over: the language he spoke, his exact words, when he stopped
     speaking, and the stop count. A stop counted after it means it is
     never said. *answer_said_at* is when the first of its reply went to her
-    voice, None until then."""
+    voice, None until then. *written* is set once the engine is done with
+    it: what is left of it is her voice's."""
     query: str
     language: Optional[str] = None
     heard: Optional[str] = None
     heard_at: float = 0.0
     epoch: int = 0
     answer_said_at: Optional[float] = None
+    written: bool = False
+
+
+@dataclass
+class _SaidText:
+    """One text of a reply given to her voice, and whether he heard it: an
+    engine reports a text it said to its end, and nothing of one it could
+    not say (`tts.spec.md`)."""
+    text: str
+    heard: bool = False
+
+    def was_heard(self) -> None:
+        self.heard = True
+
+
+def _heard_to_the_end(said: list[_SaidText]) -> bool:
+    """Whether he heard the last words of a reply, given the texts she said
+    of it. A mark on its own, the one that closes « Avec plaisir ! » say,
+    may make no sound: it only counts when there are no words."""
+    words = [text for text in said if any(map(str.isalnum, text.text))]
+    return bool(said) and (words or said)[-1].heard
 
 
 @dataclass
@@ -779,7 +801,9 @@ class VoiceListener(threading.Thread):
         # answers").
         self.satellite_had_the_floor: Callable[[float, float], bool] = lambda started, ended: False
         self._should_stop = False
-        self._dictation_active = False  # Pause flag set by dictation engine
+        self._dictation_active = False  # He dictates (`dictation_started`)
+        # What shows it, while he does: he speaks, or his words are pasted.
+        self._dictation_step = JarvisState.DICTATING
         self._first_utterance = True  # Suppress turn separator before the very first transcription
         # ISO-639-1 code Whisper detected for the most recent utterance.
         # Updated at every successful transcription site (MLX + faster-
@@ -832,6 +856,10 @@ class VoiceListener(threading.Thread):
         self._reply_asked: Optional[str] = None
         # Whether the last turn she answered got an apology.
         self._apologised_last = False
+        # Whether the end of what her voice is saying will be reported. Not
+        # once she was stopped, which her engine can take a moment to
+        # notice, nor when a turn failed on its way to her voice.
+        self._her_end_will_be_told = True
         # The loop starts the tune and the reply thread stops it: a player
         # replaced between the two would play on with nothing to stop it.
         self._tune_lock = threading.Lock()
@@ -881,7 +909,7 @@ class VoiceListener(threading.Thread):
         # writing, forgotten when the turn ends, and what cuts them, which
         # holds the text not closed yet. `_speak_reply` finds what is left to
         # say from the two.
-        self._streamed_sentences: list[str] = []
+        self._streamed_sentences: list[_SaidText] = []
         self._sentence_streamer = SentenceStreamer()
         self._capture = UtteranceCapture.from_env()
         self._capture.announce()
@@ -903,7 +931,8 @@ class VoiceListener(threading.Thread):
             hot_window_seconds=float(getattr(self.cfg, "hot_window_seconds", 3.0)),
             echo_tolerance=float(getattr(self.cfg, "echo_tolerance", 0.3)),
             voice_collect_seconds=float(getattr(self.cfg, "voice_collect_seconds", 2.0)),
-            max_collect_seconds=float(getattr(self.cfg, "voice_max_collect_seconds", 60.0))
+            max_collect_seconds=float(getattr(self.cfg, "voice_max_collect_seconds", 60.0)),
+            what_goes_on=self._what_goes_on,
         )
 
         # The room's quiet level, the floor of the echo detector's voice proof
@@ -950,7 +979,7 @@ class VoiceListener(threading.Thread):
         unheard."""
         self._should_stop = True
         self.state_manager.stop()
-        self._stop_thinking_tune()
+        self._silence_the_tune()
 
     def _start_thinking_tune(self, *, her_voice_cut: bool = False) -> None:
         """Start the thinking tune when processing a query. Not over her
@@ -966,26 +995,20 @@ class VoiceListener(threading.Thread):
                 self._tune_player = TunePlayer(enabled=True)
                 self._tune_player.start_tune()
 
-    def _silence_the_tune(self) -> bool:
-        """Stop the thinking tune, if one plays. Whether one did."""
+    def _silence_the_tune(self) -> None:
+        """Stop the thinking tune, if one plays."""
         with self._tune_lock:
             player, self._tune_player = self._tune_player, None
-        if player is None:
-            return False
-        player.stop_tune()
-        return True
-
-    def _stop_thinking_tune(self) -> None:
-        """Stop the thinking tune and revert the published state to IDLE."""
-        if self._silence_the_tune():
-            get_jarvis_state().set_state(JarvisState.IDLE)
+        if player is not None:
+            player.stop_tune()
 
     def _drop_the_early_beep(self) -> None:
-        """An utterance turned out not to be for her: stop the beep it
-        started. While a reply is on its way the tune is that reply's, and
-        it plays on."""
+        """An utterance turned out not to be for her: what said that she had
+        heard it goes, the beep and LISTENING. While a reply is on its way
+        the tune is that reply's, and it plays on."""
         if not self._a_reply_is_on_its_way():
-            self._stop_thinking_tune()
+            self._silence_the_tune()
+        self._show_what_goes_on(JarvisState.LISTENING)
 
     def _drop_the_turns_tune(self) -> None:
         """The turn in hand ends with nothing left to say: silence the tune
@@ -999,11 +1022,10 @@ class VoiceListener(threading.Thread):
 
         The engine drops the rest of the reply, and an interrupted reply is
         unheard, so the completion callback that would end the speech never
-        fires. Nothing else takes the published state out of SPEAKING, so it
-        is published here (`state.spec.md`).
+        fires: whoever stops her takes SPEAKING down.
         """
         self.tts.interrupt()
-        get_jarvis_state().set_state(JarvisState.IDLE)
+        self._her_end_will_be_told = False
 
     def _is_thinking_tune_active(self) -> bool:
         """Check if thinking tune is currently active."""
@@ -1019,15 +1041,34 @@ class VoiceListener(threading.Thread):
         """Publish LISTENING as the assistant's state."""
         get_jarvis_state().set_state(JarvisState.LISTENING)
 
-    def _back_to_idle(self, *, leaving: JarvisState) -> None:
-        """A turn is over and nothing follows it: publish IDLE in place of
-        *leaving*, the state it left behind. While he asks a question or
-        dictates, or once the next turn is with the engine, nothing is
-        published: what he has started moves the state on."""
-        state = get_jarvis_state()
-        if (state.state == leaving and not self._dictation_active
-                and not self.state_manager.is_collecting()):
-            state.set_state(JarvisState.IDLE)
+    def _what_goes_on(self) -> JarvisState:
+        """What there is to show once something is over: he dictates, she
+        speaks, he asks a question, she prepares an answer, a hot window is
+        open, or none of it."""
+        if self._dictation_active:
+            return self._dictation_step
+        if self._her_end_will_be_told and self._her_voice_plays():
+            return JarvisState.SPEAKING
+        if self.state_manager.is_collecting():
+            return JarvisState.LISTENING
+        if self._an_answer_is_prepared():
+            return JarvisState.THINKING
+        if self.state_manager.is_hot_window_active():
+            return JarvisState.LISTENING
+        return JarvisState.IDLE
+
+    def _show_what_goes_on(self, *leaving: JarvisState) -> None:
+        """Something is over: publish what goes on in place of the state it
+        left, one of *leaving*. A state something else has published since
+        stands (`state.spec.md`, "What ends takes down its own state")."""
+        with get_jarvis_state().in_one_step() as shared:
+            left = shared.state
+            if left not in leaving:
+                return
+            shown = self._what_goes_on()
+            shared.set_state(shown)
+        if shown != left:
+            debug_log(f"{left.name} is over, state set to {shown.name}", "voice")
 
     def _speak_as_it_comes(self, turn: _Turn):
         """A token callback that speaks each sentence of ``turn`` as it
@@ -1037,9 +1078,9 @@ class VoiceListener(threading.Thread):
         caller can hand the engine no callback at all and keep the
         buffered path.
 
-        The chunks carry no completion callback: the reply's one callback
-        is attached at the end by `_speak_reply`, because it opens the hot
-        window and doing that mid-reply would take her own next sentence
+        A sentence's own callback only notes that he heard it. The one that
+        ends the reply comes last, from `_speak_reply`, because it opens the
+        hot window and doing that mid-reply would take her own next sentence
         for a follow-up. Every sentence carries the language he was heard
         in when he asked, so one reply is never spoken in two voices, and
         nothing more of the turn is said once it was stopped.
@@ -1053,14 +1094,16 @@ class VoiceListener(threading.Thread):
         def _sur_jeton(delta: str) -> None:
             try:
                 for phrase in decoupeur.feed(delta):
+                    sentence = _SaidText(phrase)
                     with self._speech_lock:
                         if self._turn_is_off(turn):
                             return
                         if turn.answer_said_at is None:
                             turn.answer_said_at = time.time()
                         self.track_tts_start(phrase, continues=bool(self._streamed_sentences))
-                        self.tts.speak(phrase, language=turn.language)
-                    self._streamed_sentences.append(phrase)
+                        self.tts.speak(phrase, completion_callback=sentence.was_heard,
+                                       language=turn.language)
+                    self._streamed_sentences.append(sentence)
             except Exception as e:
                 # Never let delivery break generation: what she could not
                 # say is still part of what `_speak_reply` finds left.
@@ -1090,6 +1133,7 @@ class VoiceListener(threading.Thread):
                               f"quiet heard, under {ROOM_FLOOR_MIN_SECONDS:g}s, so the "
                               f"default {FALLBACK_FLOOR:.4f}", "echo")
 
+            self._her_end_will_be_told = True
             if not continues:
                 # Her reply's figure is read from what is heard from here.
                 ECHO_CANCELLER.reply_started()
@@ -1107,10 +1151,11 @@ class VoiceListener(threading.Thread):
         ECHO_CANCELLER.reply_finished()
 
     def _end_without_a_window(self, *, quiet_tail: float) -> None:
-        """What she had to say was said to its end, and no hot window
-        follows it. *quiet_tail* as `track_tts_finish` has it."""
+        """She is done with what she had to say, and no hot window follows
+        it. *quiet_tail* as `track_tts_finish` has it. What she never began
+        to say, having nothing to say aloud, left THINKING."""
         self.track_tts_finish(quiet_tail=quiet_tail)
-        self._back_to_idle(leaving=JarvisState.SPEAKING)
+        self._show_what_goes_on(JarvisState.SPEAKING, JarvisState.THINKING)
 
     def activate_hot_window(self, *, quiet_tail: float) -> None:
         """Activate hot window after TTS completion. *quiet_tail* is how
@@ -1124,8 +1169,10 @@ class VoiceListener(threading.Thread):
 
         # While the microphone is waited for nothing can hear a follow-up: no
         # window opens, so LISTENING is never shown while nothing listens.
-        if self._microphone_wait is not None:
-            debug_log("no hot window: the microphone is waited for", "voice")
+        # While he dictates, what he says is for another application.
+        if self._microphone_wait is not None or self._dictation_active:
+            debug_log("no hot window: " + ("he dictates" if self._dictation_active else
+                                           "the microphone is waited for"), "voice")
             self._end_without_a_window(quiet_tail=quiet_tail)
             return
 
@@ -1139,6 +1186,33 @@ class VoiceListener(threading.Thread):
         # Schedule delayed hot window activation
         debug_log(f"scheduling hot window activation (echo_tolerance={self.state_manager.echo_tolerance}s, hot_window={self.state_manager.hot_window_seconds}s)", "voice")
         self.state_manager.schedule_hot_window_activation(self.cfg.voice_debug)
+
+    # ── Dictation ─────────────────────────────────────────────────────
+    #
+    # The dictation engine tells of each step from its own thread
+    # (`dictation.spec.md`).
+
+    def dictation_started(self) -> None:
+        """He holds the dictation key: what he says is for another
+        application until `dictation_ended`. The microphone is left to the
+        dictation, and no hot window stays open or opens."""
+        self._dictation_step = JarvisState.DICTATING
+        self._dictation_active = True
+        self.state_manager.close_hot_window()
+        get_jarvis_state().set_state(JarvisState.DICTATING)
+        debug_log("dictation started — listener paused", "dictation")
+
+    def dictation_processing(self) -> None:
+        """He let go of the key: his words are transcribed, then pasted."""
+        self._dictation_step = JarvisState.DICTATION_PROCESSING
+        get_jarvis_state().set_state(JarvisState.DICTATION_PROCESSING)
+        debug_log("dictation processing started — transcribing captured audio", "dictation")
+
+    def dictation_ended(self) -> None:
+        """His words are pasted, or there were none: back to what goes on."""
+        self._dictation_active = False
+        self._show_what_goes_on(JarvisState.DICTATING, JarvisState.DICTATION_PROCESSING)
+        debug_log("dictation ended — listener resumed", "dictation")
 
     def _process_transcript(self, text: str, utterance_energy: float = 0.0, utterance_start_time: float = 0.0, utterance_end_time: float = 0.0, trailing_silence: float = 0.0) -> None:  # noqa: E501
         """
@@ -2473,12 +2547,17 @@ class VoiceListener(threading.Thread):
         except Exception as e:
             print(f"  ❌ Reply failed: {e}", flush=True)
             debug_log(f"reply thread: turn failed: {e}", "voice")
-            self._stop_thinking_tune()
-            get_jarvis_state().set_state(JarvisState.IDLE)
+            self._drop_the_turns_tune()
+            self._her_end_will_be_told = False
         finally:
             with self._speech_lock:
                 self._turn_in_hand = None
                 self._replies_owed -= 1
+            if turn.answer_said_at is None or not self._her_end_will_be_told:
+                # Her voice was given nothing of it, or was stopped. Otherwise
+                # the end of what it was given shows what goes on, and that
+                # may not have begun yet.
+                self._show_what_goes_on(JarvisState.THINKING, JarvisState.SPEAKING)
 
     def _turn_is_off(self, turn: _Turn) -> bool:
         """A stop was heard, or the listener stopped, since it was handed over."""
@@ -2715,6 +2794,15 @@ class VoiceListener(threading.Thread):
         engine is still finishing is never said, so it is not one."""
         return self._replies_owed > 0 and self._latest_turn_epoch == self._stop_epoch
 
+    def _an_answer_is_prepared(self) -> bool:
+        """Whether an answer of hers is still to be written: the engine is
+        not done with the turn in hand, or another waits behind it, and no
+        stop came after it. Read without `_speech_lock`, which is held while
+        publishing."""
+        in_hand = self._turn_in_hand
+        return (self._latest_turn_epoch == self._stop_epoch
+                and (not self._turns.empty() or (in_hand is not None and not in_hand.written)))
+
     def _stop_the_replies(self) -> None:
         """A stop: nothing more of the reply in hand is said, the queries
         waiting their turn are dropped, and so is a question still being
@@ -2725,7 +2813,8 @@ class VoiceListener(threading.Thread):
             self._silence_speech()
         if self.state_manager.is_collecting():
             self.state_manager.clear_collection()
-        self._stop_thinking_tune()
+        self._silence_the_tune()
+        self._show_what_goes_on(JarvisState.SPEAKING, JarvisState.THINKING, JarvisState.LISTENING)
         debug_log("stopped: the reply in hand and the ones waiting are not said", "voice")
 
     def _dispatch_query(self, turn: _Turn) -> None:
@@ -2770,6 +2859,7 @@ class VoiceListener(threading.Thread):
                 print(f"\n  ❌ Reply engine error: {e}", flush=True)
                 debug_log(f"reply engine exception: {e}", "voice")
                 reply, failed = NO_ANSWER_REPLY, True
+            turn.written = True
 
             # An apology asks him nothing.
             asked = None if failed else self._note_question_asked(turn, waiting_before)
@@ -2799,17 +2889,6 @@ class VoiceListener(threading.Thread):
                         self._apologised_last = failed
                         self._speak_reply(reply, asks=asked.request_id if asked else None,
                                           language=turn.language, whole=failed, window=window)
-                if off:
-                    if (self._a_reply_is_on_its_way() or self.state_manager.is_collecting()
-                            or self._dictation_active):
-                        debug_log("stopped turn done: what he started since keeps the tune "
-                                  "and the state", "voice")
-                    else:
-                        # The stop silenced the tune and published IDLE, but
-                        # the THINKING this turn published as it reached the
-                        # engine may have landed after it.
-                        self._stop_thinking_tune()
-                        get_jarvis_state().set_state(JarvisState.IDLE)
             finally:
                 journal.flush()
         finally:
@@ -2835,9 +2914,9 @@ class VoiceListener(threading.Thread):
         it does not recognise coming back is one she answers herself.
 
         ``on_spoken`` fires when the speech finished — not when it
-        started, and not at all when it was interrupted, because
-        interrupted means unheard. ``language`` is the one the reply is
-        spoken in, each part of it.
+        started, and not at all when it was interrupted or her voice could
+        not say its last words, because both mean unheard. ``language`` is
+        the one the reply is spoken in, each part of it.
 
         ``asks`` names the spoken question this reply ends on (its request
         id), None when it asks nothing. Only the reply she said last can be
@@ -2849,19 +2928,26 @@ class VoiceListener(threading.Thread):
         an apology, which is no part of what the model was writing. A reply
         that asks is said whole without it.
 
-        ``window`` is whether the hot window opens once it is said.
+        ``window`` is whether the hot window opens once it is said. None
+        opens on a reply whose last words her voice could not say: he has
+        nothing to follow up on.
         """
         if reply and self.tts and self.tts.enabled:
             # Stop thinking tune when TTS starts
-            self._stop_thinking_tune()
+            self._silence_the_tune()
             self._reply_asked = asks
 
-            # TTS completion callback for hot window
+            # Her voice is done with the reply, said or not
             def _on_tts_complete():
                 import time as _time
                 debug_log(f"TTS completion callback triggered at {_time.time():.3f}", "voice")
                 quiet = max(0.0, self.tts.quiet_tail())
                 last_sound = _time.time() - quiet
+                if not _heard_to_the_end(said):
+                    debug_log("her voice could not say the end of the reply: no hot window, "
+                              "and it does not count as said", "voice")
+                    self._end_without_a_window(quiet_tail=quiet)
+                    return
                 if window:
                     self.activate_hot_window(quiet_tail=quiet)
                 else:
@@ -2893,25 +2979,20 @@ class VoiceListener(threading.Thread):
             said, self._streamed_sentences = self._streamed_sentences, []
             held = self._sentence_streamer.flush()
             left = (reply if whole or asks is not None
-                    else unsaid(reply, " ".join(said), held))
+                    else unsaid(reply, " ".join(sentence.text for sentence in said), held))
             debug_log(f"saying what is left of the reply ({len(left)} of {len(reply)} chars, "
                       f"after {len(said)} streamed sentences)", "voice")
             if left:
                 self.track_tts_start(left, continues=bool(said))
-            if said and left and not any(map(str.isalnum, left)):
-                # The mark that closes « Avec plaisir ! », say. Her voice may
-                # make no sound of it, and a text without sound does not fire
-                # the callback it carries.
-                self.tts.speak(left, language=language)
-                left = ""
-            # Called with nothing left too: an empty text that carries the
-            # completion callback is the end-of-reply marker (`tts.spec.md`).
-            # The callback has to fire exactly once, after everything: firing
-            # per chunk would open the hot window mid-reply and invite her own
-            # next sentence in as a follow-up.
-            self.tts.speak(left, completion_callback=_on_tts_complete,
-                           duration_callback=_on_duration_known,
-                           language=language)
+                said.append(_SaidText(left))
+                self.tts.speak(left, completion_callback=said[-1].was_heard,
+                               duration_callback=_on_duration_known,
+                               language=language)
+            # An empty text that carries a callback is the end-of-reply
+            # marker (`tts.spec.md`): it comes after everything, once, and
+            # also when her voice could not say what comes before it, of
+            # which it reports nothing.
+            self.tts.speak("", completion_callback=_on_tts_complete, language=language)
         elif self._streamed_sentences:
             # The engine ended the turn on nothing after she had said some of
             # it: the model said goodbye, say, then dismissed the
@@ -2929,7 +3010,6 @@ class VoiceListener(threading.Thread):
             debug_log(f"no TTS output: reply={bool(reply)}, tts={bool(self.tts)}, enabled={getattr(self.tts, 'enabled', False) if self.tts else False}", "voice")
             # Stop thinking tune if no TTS response
             self._drop_the_turns_tune()
-            self._back_to_idle(leaving=JarvisState.THINKING)
 
     # ── Replies produced elsewhere ────────────────────────────────────
     #
@@ -3405,21 +3485,11 @@ class VoiceListener(threading.Thread):
         dictates, the dictation's state stands. A reply on its way owns the
         tune, which plays on; otherwise the tune was this question's, and it
         stops."""
-        reply_on_its_way = self._a_reply_is_on_its_way()
-        if not reply_on_its_way:
+        if not self._a_reply_is_on_its_way():
             self._silence_the_tune()
-        if self._dictation_active:
-            state = None
-        elif self.tts is not None and self.tts.is_speaking():
-            state = JarvisState.SPEAKING
-        elif reply_on_its_way:
-            state = JarvisState.THINKING
-        else:
-            state = JarvisState.IDLE
-        if state is not None:
-            get_jarvis_state().set_state(state)
+        self._show_what_goes_on(JarvisState.LISTENING)
         debug_log("nothing after the wake word: nothing handed over, state "
-                  f"{state.value if state is not None else 'left to the dictation'}", "voice")
+                  f"{get_jarvis_state().state.value}", "voice")
         try:
             print("💤 Nothing after the wake word, returning to wake word mode\n", flush=True)
         except Exception:

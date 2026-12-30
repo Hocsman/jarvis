@@ -1107,7 +1107,7 @@ def _shown_to_the_judge_whole(case, voice_stops_with_hers):
                   if segment.text.lower().strip() == heard.lower()]
         assert judged and judged[-1].is_during_tts == voice_stops_with_hers
     finally:
-        listener._stop_thinking_tune()
+        listener._silence_the_tune()
         listener.state_manager.stop()
 
 

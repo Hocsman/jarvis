@@ -123,9 +123,10 @@ with no completion callback queues nothing. Empty text *with* a
 completion callback is the end-of-reply marker: it speaks nothing, and
 when the engine reaches it, after everything queued before it has been
 said, it fires its callback (for Kyutai, the player reaches it, so the
-marker waits for the audio of the items before it to finish playing). A
-streamed reply with no words left to say has no text for the callback to
-ride on, so it travels as a marker of its own
+marker waits for the audio of the items before it to finish playing).
+The engine reaches it whether or not it could say what came before, of
+which it reports nothing when it could not. So every reply ends on one:
+it is how the listener learns that her voice is done with the reply
 (`streaming.spec.md`, "One reply is still one turn").
 
 **Callbacks belong to their item.** They are queued with the text and
@@ -133,7 +134,8 @@ installed by the worker as it dequeues that item (Kyutai carries them
 with the item to its player). They are never engine-wide settings written
 by `speak`, because a reply spoken sentence by sentence would then fire
 the last chunk's callback after the first chunk finished and open the hot
-window mid-reply. An early chunk carries no callback at all.
+window mid-reply. A chunk's own callback says that this chunk was heard,
+and no more than that.
 
 ## Speaking state and completion
 
@@ -247,8 +249,8 @@ Microphone Is Always Read").
 
 An interrupted reply never reaches its completion callback, so nothing the
 engine does takes the published state out of SPEAKING: the listener, which
-heard the stop, publishes IDLE right after calling `interrupt()`
-(`state.spec.md`).
+heard the stop, publishes what goes on, IDLE as a rule, right after calling
+`interrupt()` (`state.spec.md`).
 
 Kyutai applies the count in both its threads. The worker drops a stale item
 before preparing it and compares the count at every frame the model
@@ -285,7 +287,9 @@ engine owes the listener six things:
    words of the whole reply over the tail's length) is then applied to those
    chunks too, which moves its window ahead of the speech, and an utterance
    of four words or fewer is judged by that window alone;
-4. the completion callback, which is what opens the hot window;
+4. the completion callback: the marker's, behind the reply, is what opens
+   the hot window, and those of the texts before it say whether he heard
+   them;
 5. `voice_delay()`, which the listener adds to the start of her speech it
    records, because a watched face holds her voice back by its delay;
 6. `quiet_tail()`, read as the completion callback fires, which the

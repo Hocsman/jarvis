@@ -20,8 +20,9 @@ from __future__ import annotations
 import os
 import tempfile
 import threading
+from contextlib import contextmanager
 from enum import Enum
-from typing import Optional
+from typing import Iterator, Optional
 
 from .debug import debug_log
 
@@ -57,7 +58,7 @@ class JarvisStateManager:
     def __init__(self, state_file: Optional[str] = None):
         self._state = JarvisState.ASLEEP
         self._state_lock = threading.Lock()
-        self._publish_lock = threading.Lock()
+        self._publish_lock = threading.RLock()  # `in_one_step` publishes within its hold
         self._state_file: Optional[str] = state_file
         if self._state_file is None:
             try:
@@ -96,6 +97,19 @@ class JarvisStateManager:
             with self._state_lock:
                 self._state = state
             self._write_state(state)
+
+    @contextmanager
+    def in_one_step(self) -> Iterator["JarvisStateManager"]:
+        """Look, decide and publish as one step: while the block runs, no
+        other thread of this process publishes.
+
+        For what ends, whose state comes down only if nothing has begun
+        since. Whatever begins says so first (its flag, its count), then
+        publishes: either the block sees it, or its state lands after the
+        block's. The block must wait for no lock held while publishing.
+        """
+        with self._publish_lock:
+            yield self
 
     def _write_state(self, state: JarvisState) -> None:
         if self._state_file is None:
