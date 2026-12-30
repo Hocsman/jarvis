@@ -3,9 +3,10 @@
 These helpers shape what the eval suite actually measures — specifically
 the fallback-reply detection that turns the malformed-output guard from
 a silent shield into a loud failure. Pinning the helpers at unit level
-means a typo or drift in the canned fallback strings in
+means a helper that no longer knows the sentences of
 ``src/jarvis/reply/engine.py`` is caught without needing to run a live
-LLM eval.
+LLM eval. ``test_what_she_says_without_an_answer.py`` checks that each way
+of giving up says one of them.
 """
 
 from pathlib import Path
@@ -19,38 +20,29 @@ if str(_EVALS) not in sys.path:
     sys.path.insert(0, str(_EVALS))
 
 from helpers import (  # noqa: E402
-    FALLBACK_REPLY_PHRASES,
     MAX_TURNS_DIGEST_PHRASES,
     assert_not_fallback_reply,
     assert_not_max_turns_digest,
     is_fallback_reply,
     is_max_turns_digest,
 )
+from jarvis.reply.engine import FALLBACK_REPLIES, UNREADABLE_ANSWER_REPLY  # noqa: E402
 
 
 class TestIsFallbackReply:
-    """The helper must recognise every canned fallback string the reply
-    engine might emit on malformed model output."""
+    """The helper must recognise every sentence the reply engine gives up
+    with."""
 
     def test_empty_and_none_are_not_fallback(self):
         assert is_fallback_reply(None) is False
         assert is_fallback_reply("") is False
 
-    @pytest.mark.parametrize(
-        "reply",
-        [
-            "I had trouble understanding that request. Could you try rephrasing it?",
-            "I had trouble understanding that request.",
-            "Sorry, I had trouble processing that. Could you try again?",
-            "sorry, i had trouble performing the web search.",
-            # Case-insensitive match.
-            "I HAD TROUBLE UNDERSTANDING THAT REQUEST.",
-        ],
-    )
-    def test_canned_fallbacks_are_flagged(self, reply):
+    @pytest.mark.parametrize("sentence", FALLBACK_REPLIES)
+    @pytest.mark.parametrize("as_replied", ["{}", "{}\n", "Bon. {}"])
+    def test_canned_fallbacks_are_flagged(self, sentence, as_replied):
+        reply = as_replied.format(sentence)
         assert is_fallback_reply(reply), (
-            f"Helper should flag {reply!r} as the engine's canned "
-            "malformed-guard fallback."
+            f"Helper should flag {reply!r} as a reply that gives up."
         )
 
     @pytest.mark.parametrize(
@@ -60,31 +52,14 @@ class TestIsFallbackReply:
             "I found three results: Annie Lennox, Lulu, and Shirley Manson.",
             "Sure — I opened YouTube for you.",
             "I don't have that information, but I can search for it.",
+            "Désolée, je n'ai pas pu ouvrir cette page, mais j'ai trouvé la date ailleurs.",
+            "Je n'ai pas bien compris la fin de l'article, le début parle de la météo.",
         ],
     )
     def test_real_replies_are_not_flagged(self, reply):
         assert not is_fallback_reply(reply), (
             f"Helper must NOT flag genuine replies: {reply!r}"
         )
-
-
-class TestFallbackPhrasesAgainstEngineSource:
-    """Pin the helper's phrase list against the actual canned strings in
-    the reply engine. If someone changes a fallback string in
-    ``engine.py`` without updating the helper, this test fails and the
-    eval suite doesn't silently revert to "fallback looks like success".
-    """
-
-    def test_every_phrase_appears_in_engine_source(self):
-        engine_src = (_ROOT / "src" / "jarvis" / "reply" / "engine.py").read_text(encoding="utf-8")
-        engine_src_lower = engine_src.lower()
-        for phrase in FALLBACK_REPLY_PHRASES:
-            assert phrase in engine_src_lower, (
-                f"Fallback phrase {phrase!r} no longer appears in "
-                f"engine.py. Either the engine's canned reply changed "
-                f"(update FALLBACK_REPLY_PHRASES in evals/helpers.py) "
-                f"or the phrase list has drifted."
-            )
 
 
 class TestAssertNotFallbackReply:
@@ -97,7 +72,7 @@ class TestAssertNotFallbackReply:
         # BaseException (not Exception), so catch the broader type.
         with pytest.raises(BaseException) as exc_info:
             assert_not_fallback_reply(
-                "I had trouble understanding that request. Could you try rephrasing it?",
+                UNREADABLE_ANSWER_REPLY,
                 context="weather-warm-memory",
             )
         # Context tag should show up in the message so failing evals point

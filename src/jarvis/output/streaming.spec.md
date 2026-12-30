@@ -170,17 +170,17 @@ computer as on a satellite. One the computer's voice would not take (its
 then be heard twice.
 
 When the reply engine fails a turn he asked by voice on the computer, its
-provider out of reach say, she says a fixed sentence for it
-(`ENGINE_FAILED_APOLOGY`), and it goes the way a reply goes: in the voice of
-the turn's language, added to the echo reference behind what she had said of
-the turn, and with the completion callback that opens the hot window, so he can
-ask again without her name. A failure that follows another opens none
-(`listening/listening.spec.md`, "A turn the engine fails is answered with an
-apology"). It is no part of the reply that failed, so what she had said takes
-nothing from it. Nor is it the turn's reply: its sound is not the turn's first
-(`jarvis/latency.spec.md`). A turn he stopped says nothing of its failure. A
-satellite shows an alert instead (`satellite/satellite.spec.md`, "When it
-fails").
+provider out of reach say, she says the sentence of a turn that has no answer
+(`NO_ANSWER_REPLY`, `reply/reply.spec.md`, "Without an Answer"), and it goes
+the way a reply goes: in the voice of the turn's language, added to the echo
+reference behind what she had said of the turn, and with the completion
+callback that opens the hot window, so he can ask again without her name. A
+failure that follows another opens none (`listening/listening.spec.md`, "A turn
+the engine fails is answered with an apology"). It is no part of the reply that
+failed, so what she had said takes nothing from it. Nor is it the turn's reply:
+its sound is not the turn's first (`jarvis/latency.spec.md`). A turn he stopped
+says nothing of its failure. A satellite shows an alert instead
+(`satellite/satellite.spec.md`, "When it fails").
 
 ## Testing
 

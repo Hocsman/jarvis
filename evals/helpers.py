@@ -72,53 +72,47 @@ EVAL_LLM_API_KEY_ENV = os.environ.get("EVAL_LLM_API_KEY_ENV", "")
 # Fallback-reply detection
 # =============================================================================
 #
-# When the malformed-output guard fires in the reply engine (engine.py), the
-# user gets one of these canned strings. From the user's perspective that is
-# a FAILURE — they asked a question and got a shrug — but historically several
-# evals treated it as neutral because "no malformed text reached the user" is
-# technically true. Treating these strings as test failures turns a silent
-# shield into a loud alarm: if gemma keeps tripping the guard under a given
-# context shape (warm memory, large digest, odd phrasing), the evals will
-# finally flag it.
+# When the model gives the reply engine nothing, or nothing readable, the user
+# gets one of the engine's own sentences (`FALLBACK_REPLIES` in engine.py). From
+# the user's perspective that is a FAILURE — they asked a question and got a
+# shrug — even though "no malformed text reached the user" is technically true.
+# Treating these sentences as test failures turns a silent shield into a loud
+# alarm: a model that keeps tripping the malformed-output guard under a given
+# context shape (warm memory, large digest, odd phrasing) is flagged.
 #
 # The helper asserts at the call site of an eval rather than globally,
 # because a handful of evals (e.g. `TestMalformedResponseAfterTools` itself)
 # are specifically asserting the fallback fires and must NOT use this helper.
 
-FALLBACK_REPLY_PHRASES = (
-    "i had trouble understanding that request",
-    "i had trouble processing that",
-    "sorry, i had trouble",
-)
-
 
 def is_fallback_reply(response: Optional[str]) -> bool:
-    """Return True when ``response`` is the engine's canned malformed-guard
-    fallback reply — i.e. the user got a shrug instead of an answer."""
+    """Return True when ``response`` is one of the engine's canned fallback
+    replies — i.e. the user got a shrug instead of an answer."""
     if not response:
         return False
+    from jarvis.reply.engine import FALLBACK_REPLIES
+
     lowered = response.lower()
-    return any(phrase in lowered for phrase in FALLBACK_REPLY_PHRASES)
+    return any(sentence.lower() in lowered for sentence in FALLBACK_REPLIES)
 
 
 def assert_not_fallback_reply(response: Optional[str], context: str = "") -> None:
     """Fail the test when the response is the engine's canned fallback.
 
-    A fallback reply means the malformed-output guard fired — which is a
-    safety net masking an underlying model failure. In most evals, seeing
-    this string means the test SHOULD fail even if the rest of the
-    assertions happen to pass, because the user experience is "the
-    assistant gave up".
+    A fallback reply means the model gave the engine nothing, or nothing
+    readable (the malformed-output guard fired). In most evals, seeing one
+    means the test SHOULD fail even if the rest of the assertions happen to
+    pass, because the user experience is "the assistant gave up".
     """
     import pytest
 
     if is_fallback_reply(response):
         prefix = f"[{context}] " if context else ""
         pytest.fail(
-            f"{prefix}Response is the engine's canned malformed-guard "
-            f"fallback reply — the model produced garbled output and the "
-            f"guard shielded the user. From the user's perspective the "
-            f"assistant gave up. Treat this as a real failure. "
+            f"{prefix}Response is one of the engine's canned fallback "
+            f"replies — the model returned nothing, or nothing readable. "
+            f"From the user's perspective the assistant gave up. Treat this "
+            f"as a real failure. "
             f"Response: {(response or '')[:400]}"
         )
 
