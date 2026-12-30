@@ -14,7 +14,8 @@ from ...utils import fence
 # `User-Agent`, not two of each: `webSearch` holds them and this tool
 # imports them, since a copy would be the one that drifts.
 from .web_search import (
-    _MAX_FETCH_BYTES, _MAX_REDIRECTS, _is_public_url, _user_agent_for,
+    _MAX_FETCH_BYTES, _MAX_REDIRECTS, _host_reached, _is_public_url,
+    _user_agent_for,
 )
 
 # The whole fetch, redirect walk and body together, under one wall clock.
@@ -140,6 +141,14 @@ class FetchWebPageTool(Tool):
             # request except this line.
             if not _is_public_url(url):
                 debug_log(f"fetchWebPage refused non-public {url}", "web")
+                # A slip (a port or a name that is not one) leads nowhere,
+                # inside or out, and the model may put it right.
+                if _host_reached(url) is None:
+                    return ToolExecutionResult(
+                        success=False,
+                        reply_text=("Failed to fetch page: that is not a valid "
+                                    "address. Nothing was read."),
+                    )
                 return ToolExecutionResult(
                     success=False,
                     reply_text=(

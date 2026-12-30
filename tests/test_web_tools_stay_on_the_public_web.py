@@ -1,14 +1,15 @@
-"""Neither web tool reaches this machine or its network, however the
-address is spelt.
+"""The web tools keep to the public web, however an address is spelt.
 
 `webSearch` and `fetchWebPage` share one guard, `_is_public_url`. What it
 has to judge is the host the request connects to, and that is not always
 the one the address shows: `requests` rewrites an address before it
 connects. It ends the host at a backslash, decodes the percent escapes of
 letters and digits, and spells an international name by another standard
-than the resolver Python calls. A page that proposes its own address can
+than `socket.getaddrinfo` does. A page that proposes its own address can
 use any of the three to have one name checked, which its DNS sends to the
-public web, and another one reached.
+public web, and another one reached. It can also have none checked: any
+text makes a zone for an IPv6 address, and the resolver may take the two
+together for a name.
 
 So the same addresses are given to both tools, as the first address and
 as the one a redirect leads to, and the last word is the library's: the
@@ -39,6 +40,7 @@ LEADS_INSIDE = {
     "local.attacker.example": ["192.168.1.1"],
     "shared.attacker.example": ["100.64.0.1"],
     "both.attacker.example": [A_PUBLIC_IP, "10.0.0.1"],
+    "2606:4700:4700::1111%x.attacker.example": ["127.0.0.1"],
 }
 
 ADDRESSES_THAT_LEAD_INSIDE = [
@@ -50,6 +52,8 @@ ADDRESSES_THAT_LEAD_INSIDE = [
     pytest.param("http://shared.attacker.example/", id="name in shared address space"),
     pytest.param("http://both.attacker.example/", id="name with a private address too"),
     pytest.param("http://[fec0::1]/", id="site-local"),
+    pytest.param("http://[2606:4700:4700::1111%25x.attacker.example]:11434/api/tags",
+                 id="public IP with a name for its zone"),
 ]
 
 PUBLIC_ADDRESSES = [
@@ -67,9 +71,9 @@ A_PAGE = "Marie Curie, as the page at the end tells it"
 
 @pytest.fixture
 def looked_up(monkeypatch):
-    """Every name is answered here, and none by a real resolver, which
-    `public_dns` leaves the names beginning like a loopback address to.
-    Gives the names asked for, in order."""
+    """Every name is answered here, and the names asked for are given in
+    order. `public_dns` will not do: it leaves a name that begins like a
+    loopback address, `127.0.0.1\\.attacker.example`, to the real resolver."""
     names = []
 
     def resolve(host, port, *args, **kwargs):
@@ -87,6 +91,12 @@ def _answer(body: str) -> requests.Response:
     response.encoding = "utf-8"
     response.raw = io.BytesIO(body.encode("utf-8"))
     return response
+
+
+def _results(*addresses: str) -> requests.Response:
+    """DuckDuckGo's list of results: a link to each address, in order."""
+    return _answer("".join(
+        f'<a href="{address}">Marie Curie, her life and work</a>' for address in addresses))
 
 
 def _context():
@@ -110,8 +120,7 @@ def read(request, get_like_requests):
         return result.reply_text, [call.args[0] for call in get.call_args_list]
 
     def search(address, *answers):
-        listed = f'<a href="{address}">Marie Curie, her life and work</a>'
-        web = get_like_requests(_answer("{}"), _answer(listed), *answers)
+        web = get_like_requests(_answer("{}"), _results(address), *answers)
         with patch("requests.get", side_effect=web) as get:
             result = WebSearchTool().run({"search_query": "Marie Curie"}, _context())
         return result.reply_text, [call.args[0] for call in get.call_args_list[2:]]
@@ -135,6 +144,31 @@ def test_a_redirect_that_leads_inside_is_not_followed(address, read, hop):
 
     assert asked == ["https://example.com/go"], f"the redirect to {address} was followed"
     assert A_PAGE not in reply
+
+
+@pytest.mark.usefixtures("looked_up")
+def test_a_later_redirect_that_leads_inside_is_not_followed_either(read, hop):
+    reply, asked = read("https://example.com/go", hop("https://example.com/on"),
+                        hop("http://loc%61l.attacker.example/"), _answer(f"<p>{A_PAGE}</p>"))
+
+    assert asked == ["https://example.com/go", "https://example.com/on"]
+    assert A_PAGE not in reply
+
+
+@pytest.mark.usefixtures("looked_up")
+def test_a_result_that_leads_inside_is_not_asked_for_wherever_it_is_listed(get_like_requests):
+    """`webSearch` reads several results at once."""
+    inside = "http://loc%61l.attacker.example/"
+    web = get_like_requests(
+        _answer("{}"), _results("https://example.com/first", inside, "https://example.com/third"),
+        *(_answer(f"<p>{A_PAGE}</p>") for _ in range(3)))
+
+    with patch("requests.get", side_effect=web) as get:
+        WebSearchTool().run({"search_query": "Marie Curie"}, _context())
+
+    asked = [call.args[0] for call in get.call_args_list[2:]]
+    assert "https://example.com/first" in asked
+    assert inside not in asked
 
 
 @pytest.mark.usefixtures("looked_up")
@@ -188,13 +222,15 @@ def test_the_name_checked_is_the_name_the_request_looks_up(address, looked_up):
     "[::]", "[::1]", "[fc00::1]", "[fe80::1]", "[fec0::1]", "[ff02::fb]",
     # An IPv4 address of the same kinds, inside an IPv6 one.
     "[::ffff:127.0.0.1]", "[::ffff:100.64.0.1]", "[64:ff9b::7f00:1]",
+    # A public one with a zone, here the number of one of this machine's links.
+    "[2606:4700:4700::1111%251]",
 ])
 def test_an_ip_outside_the_public_internet_is_refused(ip):
     assert web_search._is_public_url(f"http://{ip}/") is False
 
 
 @pytest.mark.parametrize("ip", ["100.63.255.255", "100.128.0.0", "1.1.1.1", "[2606:4700:4700::1111]"])
-def test_an_ip_of_the_public_internet_is_not(ip):
+def test_an_ip_of_the_public_internet_is_let_through(ip):
     assert web_search._is_public_url(f"http://{ip}/") is True
 
 
@@ -204,6 +240,22 @@ def test_an_ip_of_the_public_internet_is_not(ip):
 ])
 def test_an_address_no_request_can_be_made_to_is_refused(address):
     assert web_search._is_public_url(address) is False
+
+
+@pytest.mark.usefixtures("looked_up")
+@pytest.mark.parametrize("address, leave_it_alone", [
+    ("http://100.64.0.1/marie-curie", True),
+    ("https://example.com:99999/marie-curie", False),
+    ("https://*.example.com/marie-curie", False),
+])
+def test_the_model_is_told_to_leave_alone_an_address_inside_not_a_mistyped_one(
+        address, leave_it_alone):
+    """A slip in an address is there to be put right."""
+    result = FetchWebPageTool().run({"url": address}, _context())
+
+    assert result.success is False
+    assert ("not on the public web" in result.reply_text) is leave_it_alone
+    assert ("do not try a variant" in result.reply_text) is leave_it_alone
 
 
 @pytest.mark.usefixtures("looked_up")
