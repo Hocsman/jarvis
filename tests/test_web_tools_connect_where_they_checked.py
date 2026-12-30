@@ -362,6 +362,14 @@ def test_the_next_address_is_tried_when_one_does_not_answer(read, web):
     assert A_PAGE in reply
 
 
+def test_a_machine_without_ipv6_reads_a_site_whose_ipv6_address_comes_first(
+        read, web, monkeypatch):
+    monkeypatch.setattr("urllib3.util.connection.HAS_IPV6", False)
+    web.name("www.example.com", [A_PUBLIC_IPV6, A_PUBLIC_IP])
+
+    assert A_PAGE in read("https://www.example.com/marie-curie")
+
+
 def test_a_connection_is_closed_with_the_page_when_an_address_failed_before_it(
         read, web, request):
     """A failure that is kept keeps with it all that came after it, for as
@@ -511,6 +519,19 @@ def test_the_key_to_brave_goes_to_brave_alone(search, web):
 
     assert [r.site for r in web.requests if THE_KEY in r.headers.values()] == [
         "api.search.brave.com"]
+
+
+@pytest.mark.parametrize("asked", [INSTANT_ANSWER, RESULTS])
+def test_a_search_sent_to_its_own_site_without_tls_is_judged(asked, search, web):
+    """No certificate says who answers there."""
+    site = urlsplit(asked).netloc
+    web.name(site, [A_PUBLIC_IP], [THE_ROUTER])
+    web.redirect(asked, f"http://{site}/")
+
+    search()
+
+    assert web.asked(asked), "the redirect was never reached"
+    assert web.opened_inside == []
 
 
 def test_a_search_is_made_wherever_the_dns_places_its_site(search, web):

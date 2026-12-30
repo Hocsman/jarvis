@@ -172,7 +172,7 @@ def get(url: str, *, chosen_here: bool = False, **kwargs: Any) -> requests.Respo
     code. Its own site is asked wherever the DNS places it: nobody proposed
     it, its certificate says who answers, and a VPN that takes every
     connection may give it an address off the public web. A redirect to any
-    other site is judged.
+    other site, or to this one without TLS, is judged.
     """
     with requests.Session() as session:
         judged = _PublicWebAdapter()

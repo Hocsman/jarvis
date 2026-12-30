@@ -87,8 +87,10 @@ written in the code (`chosen_here`), and those are not judged. Nobody
 proposed them, the site's certificate says who answers, and a VPN that takes
 every connection may place a site off the public web (198.18.0.0/15).
 `requests` follows the redirects they are answered with, and one that leaves
-the site is judged where it connects. Brave's are not followed at all, since
-the key would go along.
+the site, or leaves https, is judged where it connects. So with such a VPN on,
+or behind a proxy that alone can look names up, a search sent on to another
+site finds nothing. Brave's are not followed at all, since the key would go
+along.
 
 What it does not cover:
 
