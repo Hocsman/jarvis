@@ -14,12 +14,12 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
 import numpy as np
 
 from ..debug import debug_log
-from ..output.streaming import SentenceStreamer
+from ..output.streaming import SentenceStreamer, unsaid
 from . import protocol
 from .audio import OpusDecoder, OpusEncoder, Utterance
 
@@ -44,13 +44,29 @@ class Heard:
     language: Optional[str] = None
 
 
+class Turn:
+    """One question he asked, and her answer until he has heard it."""
+
+    def __init__(self, device: str) -> None:
+        # Where he asked, by the name the device gives itself.
+        self.device = device
+        # Set once nobody is waiting for the answer any more.
+        self.off = threading.Event()
+        # Whether he heard her answer to its end, every sentence of it.
+        self.heard = False
+
+    def wanted(self) -> bool:
+        return not self.off.is_set()
+
+
 @dataclass(frozen=True)
 class Brain:
     """What a session needs from her.
 
     ``hear(samples)``: the words in 16 kHz mono samples; raises NotReady.
-    ``answer(text, language, on_token, wanted)``: her reply, or None.
-        ``wanted()`` turns false when nobody is waiting for it any more.
+    ``answer(text, language, on_token, turn)``: her reply, or None.
+        ``turn.wanted()`` turns false when nobody is waiting for it any more,
+        and ``turn.heard`` true once he has heard it.
     ``render(text, language)``: her voice, as ``(samples, rate)`` chunks.
     """
 
@@ -59,15 +75,10 @@ class Brain:
     render: Callable[[str, Optional[str]], Iterable[Tuple[np.ndarray, int]]]
 
 
-class _Turn:
-    def __init__(self) -> None:
-        self.off = threading.Event()
-
-
 class _Mouth:
     """Says sentences on the device, at the speed they are heard."""
 
-    def __init__(self, session: "Session", turn: _Turn, language: Optional[str]) -> None:
+    def __init__(self, session: "Session", turn: Turn, language: Optional[str]) -> None:
         self._session = session
         self._turn = turn
         self._language = language
@@ -75,6 +86,7 @@ class _Mouth:
         self._encoder = OpusEncoder()
         self._started_at: Optional[float] = None
         self._sent = 0
+        self._lost_a_sentence = False
         self._thread = threading.Thread(target=self._run, name="satellite-voice", daemon=True)
         self._thread.start()
 
@@ -89,7 +101,7 @@ class _Mouth:
 
     def _run(self) -> None:
         try:
-            while not self._turn.off.is_set():
+            while self._turn.wanted():
                 try:
                     # Bounded, so "stop" silences the device now rather than
                     # when she has finished writing the reply nobody wants.
@@ -103,30 +115,47 @@ class _Mouth:
                     self._say_one(sentence)
                 except Exception as e:
                     # One sentence lost, not the rest of the reply.
+                    self._lost_a_sentence = True
                     debug_log(f"satellite: sentence not spoken: {e!r}", "satellite")
             self._wait_until_heard()
+            # Settled before the device is told she has finished: what he says
+            # from then on may be the answer to what he has just heard.
+            self._turn.heard = (self._started_at is not None and self._turn.wanted()
+                                and not self._lost_a_sentence)
         finally:
             if self._started_at is not None:
                 self._session.send(protocol.speech(self._session.id, "stop"))
+                self._session.speaking.release()
 
     def _say_one(self, sentence: str) -> None:
+        """Raises when no sound came of it, so it is not taken for heard."""
         announced = False
         for samples, rate in self._session.brain.render(sentence, self._language):
-            if self._turn.off.is_set():
-                return
             if not announced:
                 # Announced with its sound rather than before it: until then
                 # the device is still showing that she is thinking.
                 self._open()
+            if not self._turn.wanted():
+                return
+            if not announced:
                 self._session.send(protocol.speech(self._session.id, "sentence_start", sentence))
                 announced = True
             self._send_packets(self._encoder.feed(samples, rate))
+        if not announced:
+            raise RuntimeError("her voice made no sound of it")
 
     def _open(self) -> None:
-        if self._started_at is None:
-            self._session.send(protocol.face(self._session.id, "neutral"))
-            self._session.send(protocol.speech(self._session.id, "start"))
-            self._started_at = time.monotonic()
+        if self._started_at is not None:
+            return
+        # A voice he has cut short closes first: its "stop", coming after this
+        # "start", would silence this one.
+        self._session.speaking.acquire()
+        if not self._turn.wanted():
+            self._session.speaking.release()
+            return
+        self._started_at = time.monotonic()
+        self._session.send(protocol.face(self._session.id, "neutral"))
+        self._session.send(protocol.speech(self._session.id, "start"))
 
     def _send_packets(self, packets: Iterable[bytes]) -> None:
         for packet in packets:
@@ -139,7 +168,7 @@ class _Mouth:
             due = self._started_at + (self._sent - _LEAD_FRAMES) * _FRAME_SEC
             if due > now and self._turn.off.wait(due - now):
                 return
-            if self._turn.off.is_set():
+            if not self._turn.wanted():
                 return
             self._session.send_audio(packet, timestamp_ms=self._sent * protocol.FRAME_MS)
             self._sent += 1
@@ -152,22 +181,29 @@ class _Mouth:
 
 
 class Session:
-    """The conversation with one connected device."""
+    """The conversation with one connected device.
+
+    ``headers`` are the ones it connected with: they name it, and may say
+    which framing it speaks.
+    """
 
     def __init__(self, link: Any, brain: Brain, utterance: Utterance, *,
-                 header_version: Optional[str] = None,
+                 headers: Mapping[str, str],
                  clock: Callable[[], float] = time.monotonic) -> None:
         self.id = uuid.uuid4().hex
         self.brain = brain
+        # Held by the voice open on the device: there is one at a time.
+        self.speaking = threading.Lock()
         self._link = link
         self._utterance = utterance
-        self._header_version = header_version
+        self._header_version = headers.get("Protocol-Version")
+        # A device that gives no name is known for this connection only.
+        self._device = headers.get("Device-Id") or self.id
         self._clock = clock
         self._decoder = OpusDecoder()
         self._hello: Optional[protocol.Hello] = None
         self._lock = threading.Lock()
-        self._turn: Optional[_Turn] = None
-        self._worker: Optional[threading.Thread] = None
+        self._turn: Optional[Turn] = None
         self._listening = False
         # Samples recorded while a button is held; None in the hands-free
         # modes, where the end of speech is hers to find.
@@ -229,12 +265,6 @@ class Session:
         """The device is gone: nothing more is said to it."""
         self._stop_turn()
 
-    def wait(self, timeout: Optional[float] = None) -> None:
-        """Wait for the turn in hand, for the shutdown and the tests."""
-        worker = self._worker
-        if worker is not None:
-            worker.join(timeout)
-
     # ── Sending ───────────────────────────────────────────────────────
 
     def send(self, message: Any) -> None:
@@ -253,10 +283,15 @@ class Session:
     def _on_listen(self, message: Dict[str, Any]) -> None:
         state = message.get("state")
         if state == "start":
+            held = message.get("mode") == "manual"
+            if held:
+                # Pressing the button while she thinks is all a device held to
+                # talk says to ask something else.
+                self._stop_turn()
             # Starting afresh also drops the wake word, which some firmwares
             # send before this and which is not part of the question.
             self._utterance.reset()
-            self._held = [] if message.get("mode") == "manual" else None
+            self._held = [] if held else None
             self._quiet_since = self._clock()
             self._listening = True
         elif state == "stop":
@@ -270,62 +305,72 @@ class Session:
     # ── A turn ────────────────────────────────────────────────────────
 
     def _stop_turn(self) -> None:
+        """Nobody is waiting for her answer any more.
+
+        The turn is let go of at once. She may be writing the reply for a good
+        while yet, and what he says meanwhile is his next question.
+        """
         with self._lock:
-            turn = self._turn
-        if turn is not None:
-            turn.off.set()
+            turn, self._turn = self._turn, None
+            if turn is not None:
+                turn.off.set()
 
     def _begin_turn(self, said: np.ndarray) -> None:
-        turn = _Turn()
+        turn = Turn(self._device)
         with self._lock:
             if self._turn is not None:
                 return
             self._turn = turn
-        self._worker = threading.Thread(
-            target=self._run_turn, args=(turn, said), name="satellite-turn", daemon=True)
-        self._worker.start()
+        threading.Thread(target=self._run_turn, args=(turn, said),
+                         name="satellite-turn", daemon=True).start()
 
-    def _run_turn(self, turn: _Turn, said: np.ndarray) -> None:
+    def _run_turn(self, turn: Turn, said: np.ndarray) -> None:
         try:
             self._answer(turn, said)
         except NotReady as e:
-            self.send(protocol.alert(self.id, "Patiente un instant", str(e), "sleepy"))
+            self._tell(turn, protocol.alert(self.id, "Patiente un instant", str(e), "sleepy"))
         except Exception as e:
             debug_log(f"satellite: turn failed: {e!r}", "satellite")
             print(f"  ⚠️ Satellite: no reply given: {e}", flush=True)
-            self.send(protocol.alert(self.id, "Erreur", "Je n'ai pas pu répondre."))
+            self._tell(turn, protocol.alert(self.id, "Erreur", "Je n'ai pas pu répondre."))
         finally:
-            self._utterance.reset()
-            self._quiet_since = self._clock()
             with self._lock:
-                self._turn = None
+                # Otherwise he has moved on, and what he is saying now is not
+                # to be thrown away.
+                if self._turn is turn:
+                    self._utterance.reset()
+                    self._quiet_since = self._clock()
+                    self._turn = None
 
-    def _answer(self, turn: _Turn, said: np.ndarray) -> None:
+    def _tell(self, turn: Turn, message: str) -> None:
+        """Send what only someone still waiting for the answer should see."""
+        if turn.wanted():
+            self.send(message)
+
+    def _answer(self, turn: Turn, said: np.ndarray) -> None:
         heard = self.brain.hear(said)
-        if turn.off.is_set() or not heard.text:
+        if not turn.wanted() or not heard.text:
             return
         self.send(protocol.heard(self.id, heard.text))
         self.send(protocol.face(self.id, "thinking"))
 
         mouth = _Mouth(self, turn, heard.language)
         sentences = SentenceStreamer()
-        streamed = 0
+        spoken: List[str] = []
 
         def on_token(delta: str) -> None:
-            nonlocal streamed
-            if turn.off.is_set():
+            if not turn.wanted():
                 return
             for sentence in sentences.feed(delta):
                 mouth.say(sentence)
-                streamed += len(sentence) + 1
+                spoken.append(sentence)
 
         try:
-            reply = self.brain.answer(
-                heard.text, heard.language, on_token, lambda: not turn.off.is_set())
+            reply = self.brain.answer(heard.text, heard.language, on_token, turn)
             # The reply is the truth and the tokens are its preview: what the
             # preview did not cover is said now.
-            mouth.say((reply or "")[streamed:])
+            mouth.say(unsaid(reply or "", " ".join(spoken)))
         finally:
             mouth.finish()
-        if not turn.off.is_set() and not reply:
-            self.send(protocol.face(self.id, "neutral"))
+        if not reply:
+            self._tell(turn, protocol.face(self.id, "neutral"))

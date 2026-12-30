@@ -7,8 +7,11 @@ Only what needs a model is stood in for: hearing, answering and the voice.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -20,14 +23,15 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from websockets.exceptions import ConnectionClosed, InvalidStatus
+from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidStatus
 from websockets.sync.client import connect
 
 from jarvis.satellite import SATELLITE_ORIGIN, protocol
+from jarvis.satellite import server as server_module
 from jarvis.satellite import session as session_module
 from jarvis.satellite.audio import HEARING_RATE, OpusDecoder, OpusEncoder, Utterance
 from jarvis.satellite.server import SatelliteServer, _is_nearby, read_or_create_key
-from jarvis.satellite.session import Brain, Heard, NotReady, Session
+from jarvis.satellite.session import Brain, Heard, NotReady, Session, Turn
 
 pytestmark = pytest.mark.unit
 
@@ -69,6 +73,7 @@ class Her:
         self.reply, self.tokens, self.language = reply, tokens or [], language
         self.recordings: list = []
         self.asked: list = []
+        self.turns: list = []
         self.rendered: list = []
         self.words = "Quelle heure est-il ?"
         self.release = threading.Event()
@@ -78,12 +83,13 @@ class Her:
         self.recordings.append(samples)
         return Heard(self.words, self.language)
 
-    def answer(self, text, language, on_token, wanted):
+    def answer(self, text, language, on_token, turn):
         self.asked.append((text, language))
+        self.turns.append(turn)
         for token in self.tokens:
             on_token(token)
         self.release.wait(5)
-        return self.reply if wanted() else None
+        return self.reply if turn.wanted() else None
 
     def render(self, text, language):
         self.rendered.append((text, language))
@@ -91,7 +97,10 @@ class Her:
 
     @property
     def brain(self) -> Brain:
-        return Brain(hear=self.hear, answer=self.answer, render=self.render)
+        # Looked up at each call, so a test can change her mid-conversation.
+        return Brain(hear=lambda *said: self.hear(*said),
+                     answer=lambda *asked: self.answer(*asked),
+                     render=lambda *sentence: self.render(*sentence))
 
 
 @pytest.fixture
@@ -102,8 +111,8 @@ def house():
     def open_house(her, **utterance):
         server = SatelliteServer(
             host="127.0.0.1", voice_port=0, config_port=0, key=KEY,
-            new_session=lambda link, version: Session(
-                link, her.brain, _utterance(**utterance), header_version=version),
+            new_session=lambda link, headers: Session(
+                link, her.brain, _utterance(**utterance), headers=headers),
         )
         server.start()
         opened.append(server)
@@ -117,12 +126,13 @@ def house():
 class Device:
     """A xiaozhi device, as small as it can be."""
 
-    def __init__(self, server, *, version=1, mode="auto"):
+    def __init__(self, server, *, version=1, mode="auto", name="a robot"):
         self.version, self.mode = version, mode
         with urllib.request.urlopen(_config_request(server), timeout=5) as answer:
             given = json.load(answer)["websocket"]
         self.link = connect(given["url"], compression=None, additional_headers={
-            "Authorization": f"Bearer {given['token']}", "Protocol-Version": str(version)}).__enter__()
+            "Authorization": f"Bearer {given['token']}", "Protocol-Version": str(version),
+            **({"Device-Id": name} if name else {})}).__enter__()
         self.messages: list = []
         self.audio: list = []
         self.say({"type": "hello", "version": version, "transport": "websocket",
@@ -169,6 +179,10 @@ class Device:
             for _, packet in self.audio])
 
 
+def _voiced_seconds(recording: np.ndarray) -> float:
+    return len(recording[np.abs(recording) > 500]) / HEARING_RATE
+
+
 def _config_request(server, key=KEY, body=None, host=None):
     request = urllib.request.Request(
         f"http://127.0.0.1:{server.config_port}/xiaozhi/ota/{key}/",
@@ -207,8 +221,7 @@ class TestAConversation:
         device.hear_reply()
 
         (recording,) = her.recordings
-        voiced = recording[np.abs(recording) > 500]
-        assert 0.9 < len(voiced) / HEARING_RATE < 1.1
+        assert _voiced_seconds(recording) == pytest.approx(1.0, abs=0.1)
         assert _pitch(recording, HEARING_RATE) == pytest.approx(440, abs=15)
 
     def test_the_first_sentence_leaves_before_the_reply_is_written(self, house):
@@ -225,6 +238,30 @@ class TestAConversation:
         device.hear_reply()
         # Nothing said twice, nothing left out.
         assert [text for text, _ in her.rendered] == ["Voici la première phrase.", "Et la seconde."]
+
+    @pytest.mark.parametrize("tokens, reply, spoken", [
+        # She announced what she was about to do, then asked first.
+        (["D'accord, je m'en occupe. Un instant."],
+         "Je m'apprête à envoyer un message. Tu valides ?",
+         ["D'accord, je m'en occupe.", "Je m'apprête à envoyer un message. Tu valides ?"]),
+        # She announced what she was looking up, then answered.
+        (["Je vérifie la météo de demain. ", "Il fera douze degrés à Paris. ", "Prends un"],
+         "Il fera douze degrés à Paris. Prends un manteau.",
+         ["Je vérifie la météo de demain.", "Il fera douze degrés à Paris.", "Prends un manteau."]),
+        (["Le premier point.\n\nLe deuxième point.\n\nLe troisième point.\n\nVoilà"],
+         "Le premier point.\n\nLe deuxième point.\n\nLe troisième point.\n\nVoilà tout.",
+         ["Le premier point.", "Le deuxième point.", "Le troisième point.", "Voilà tout."]),
+        (["傘は必要です。", "今日は雨です。明日"], "傘は必要です。今日は雨です。明日は晴れます。",
+         ["傘は必要です。", "今日は雨です。", "明日は晴れます。"]),
+    ], ids=["asked first", "looked it up", "paragraphs", "no spaces"])
+    def test_nothing_of_her_reply_is_lost_or_said_twice(self, house, tokens, reply, spoken):
+        her = Her(tokens=tokens, reply=reply)
+        device = Device(house(her))
+
+        device.ask()
+        device.hear_reply()
+
+        assert [text for text, _ in her.rendered] == spoken
 
     def test_a_second_question_follows_the_first(self, house):
         her = Her()
@@ -342,6 +379,277 @@ class TestSheSpeaksAtTheSpeedItIsHeard:
         assert [text for text, _ in her.rendered] == ["Une première phrase entière."]
 
 
+class TestHeCutsHerShort:
+    """What he says next is his next question, however long she goes on
+    writing the reply he has stopped waiting for."""
+
+    @pytest.fixture
+    def cut(self, house):
+        """She was speaking, he cut her short, and she is still writing."""
+        her = Her(tokens=["Une première phrase entière. "], reply="Une première phrase entière. Fin.")
+        her.release.clear()
+        device = Device(house(her))
+        device.ask()
+        device.hear_until(lambda m: m.get("state") == "sentence_start")
+        device.say({"type": "abort"})
+        device.hear_reply()
+        her.tokens, her.reply = [], "Il est midi."
+        yield her, device
+        her.release.set()
+
+    def test_his_next_question_is_heard_whole_and_answered(self, cut):
+        her, device = cut
+
+        device.ask(seconds=1.0)
+        _eventually(lambda: len(her.recordings) == 2)
+        her.release.set()
+        device.hear_reply()
+
+        assert _voiced_seconds(her.recordings[1]) == pytest.approx(1.0, abs=0.1)
+        assert [text for text, _ in her.rendered] == ["Une première phrase entière.", "Il est midi."]
+
+    def test_the_end_of_the_old_reply_does_not_cut_his_question(self, cut):
+        her, device = cut
+
+        device.listen()
+        device.speak(_tone(0.6, HEARING_RATE))
+        time.sleep(0.2)
+        her.release.set()  # she finishes writing it while he is speaking
+        time.sleep(0.2)
+        device.speak(np.concatenate([
+            _tone(0.6, HEARING_RATE), np.zeros(HEARING_RATE // 2, dtype=np.int16)]))
+        device.hear_reply()
+
+        assert _voiced_seconds(her.recordings[1]) == pytest.approx(1.2, abs=0.1)
+
+    def test_the_button_held_while_she_thinks_is_his_next_question(self, house):
+        """A device held to talk says nothing of cutting her short: it listens."""
+        her = Her()
+        her.release.clear()
+        device = Device(house(her), mode="manual")
+
+        def hold(seconds):
+            device.listen()
+            device.speak(_tone(seconds, HEARING_RATE))
+            device.say({"type": "listen", "state": "stop"})
+
+        hold(0.5)
+        device.hear_until(lambda m: m["type"] == "llm")
+        hold(1.0)
+        try:
+            _eventually(lambda: len(her.asked) == 2)
+        finally:
+            her.release.set()
+        device.hear_reply()
+
+        assert _voiced_seconds(her.recordings[1]) == pytest.approx(1.0, abs=0.1)
+        assert len(her.rendered) == 1, "the reply he stopped waiting for is not said"
+
+    def test_a_reply_he_cut_short_fails_out_of_his_sight(self, house):
+        her = Her()
+        her.release.clear()
+        answer, failed = her.answer, threading.Event()
+
+        def broken(*_):
+            her.release.wait(5)
+            failed.set()
+            raise RuntimeError("no model")
+
+        her.answer = broken
+        device = Device(house(her))
+        device.ask()
+        device.hear_until(lambda m: m["type"] == "llm")
+        device.say({"type": "abort"})
+        time.sleep(0.2)
+        her.answer = answer
+        her.release.set()
+        assert failed.wait(5)
+
+        device.ask()
+        device.hear_reply()
+
+        assert "alert" not in {m["type"] for m in device.messages}
+
+    def test_the_voice_he_cut_closes_before_the_next_one_opens(self, house):
+        """A "stop" that came late would silence the reply after it."""
+        her = Her(reply="La première.")
+        synthesised = threading.Event()
+
+        def slow(text, language):
+            yield _tone(0.2, 24000), 24000
+            if text == "La première.":
+                synthesised.wait(5)
+
+        her.render = slow
+        device = Device(house(her))
+        device.ask()
+        device.hear_until(lambda m: m.get("state") == "sentence_start")
+        her.reply = "La seconde."
+        device.say({"type": "abort"})
+        device.ask()
+        try:
+            _eventually(lambda: len(her.asked) == 2)
+            time.sleep(0.2)
+        finally:
+            synthesised.set()
+        device.hear_until(lambda m: m.get("text") == "La seconde.")
+        device.hear_reply()
+
+        assert [m["state"] for m in device.messages if m["type"] == "tts"] == [
+            "start", "sentence_start", "stop", "start", "sentence_start", "stop"]
+
+
+class TestHerQuestionThroughARobot:
+    """She asks before she acts. His next words through a robot are read as
+    the answer, so they have to come from where he heard her ask."""
+
+    @pytest.fixture
+    def robots(self, house, monkeypatch):
+        """Robots on the real conversation. She asks before every action, and
+        whatever is taken for an answer is read as a yes."""
+        import jarvis.daemon as daemon
+        import jarvis.reply.engine as engine
+        from jarvis.memory.conversation import DialogueMemory
+        from jarvis.tools.confirmation import CHANNEL_PAROLE, GRANTED
+
+        self.memory = DialogueMemory()
+        self.done, self.ended = [], []
+        self.breaks_down = False
+
+        def reply_engine(_db, cfg, _tts, text, conversation, *, origin, on_token, **_options):
+            turn = conversation.begin_turn(origin)
+            settled = engine.settle_pending_confirmation(
+                cfg=cfg, dialogue_memory=conversation, utterance=text, origin=origin)
+            if settled.approval is not None:
+                self.done.append(settled.action.tool)
+                return "C'est fait."
+            self._ask(origin, CHANNEL_PAROLE, turn)
+            if self.breaks_down:
+                on_token("Je m'en occupe. Un")
+                raise RuntimeError("no model")
+            return "Je m'apprête à envoyer un message. Tu valides ?"
+
+        monkeypatch.setattr(daemon, "_global_stop_requested", False)
+        monkeypatch.setattr(daemon, "_global_dialogue_memory", self.memory)
+        monkeypatch.setattr(daemon, "announce_settled",
+                            lambda action, outcome: self.ended.append(outcome))
+        monkeypatch.setattr(engine, "run_reply_engine", reply_engine)
+        monkeypatch.setattr(engine, "utterance_channel_available", lambda _cfg: True)
+        monkeypatch.setattr(engine, "read_approval", lambda _cfg, _words: GRANTED)
+
+        her = Her()
+        her.answer = daemon.answer_satellite
+        server = house(her)
+        return her, lambda name: Device(server, name=name)
+
+    def _ask(self, origin, channel, turn=0, tool="sendMessage"):
+        from jarvis.tools.confirmation import PendingAction
+
+        return self.memory.raise_pending(PendingAction.create(
+            tool=tool, args={}, risk="action", channel=channel, origin=origin,
+            query_redacted="", raised_at_turn=turn, ttl_sec=60))
+
+    def test_what_he_says_once_he_has_heard_it_is_his_answer(self, robots):
+        _, robot = robots
+        kitchen = robot("kitchen")
+        kitchen.ask()
+        kitchen.hear_reply()
+
+        kitchen.ask()
+        kitchen.hear_reply()
+
+        assert self.done == ["sendMessage"]
+
+    def test_he_can_still_answer_once_the_robot_has_gone_back_to_sleep(self, robots):
+        """It hangs up after a silence, and comes back when he wakes it."""
+        _, robot = robots
+        kitchen = robot("kitchen")
+        kitchen.ask()
+        kitchen.hear_reply()
+        kitchen.link.close()
+
+        kitchen = robot("kitchen")
+        kitchen.ask()
+        kitchen.hear_reply()
+
+        assert self.done == ["sendMessage"]
+
+    @pytest.mark.parametrize("how", ["cut short", "hung up"])
+    def test_a_question_he_stopped_before_its_end_takes_no_answer(self, robots, how):
+        her, robot = robots
+        said = her.render
+        her.render = lambda text, language: iter([(_tone(4.0, 24000), 24000)])
+        kitchen = robot("kitchen")
+        kitchen.ask()
+        kitchen.hear_until(lambda m: m.get("state") == "sentence_start")
+        if how == "cut short":
+            kitchen.say({"type": "abort"})
+            kitchen.hear_reply()
+        else:
+            kitchen.link.close()
+            kitchen = robot("kitchen")
+
+        her.render = said
+        kitchen.ask()
+        kitchen.hear_reply()
+
+        assert self.done == []
+        assert self.ended == ["expiré"], "the ledger and the card hear it is over"
+
+    @pytest.mark.parametrize("how", ["her voice broke", "her voice made no sound", "her reply failed"])
+    def test_a_question_that_was_never_said_takes_no_answer(self, robots, how):
+        her, robot = robots
+        said = her.render
+
+        def broken(text, language):
+            raise RuntimeError("no voice")
+
+        kitchen = robot("kitchen")
+        if how == "her reply failed":
+            self.breaks_down = True
+            kitchen.ask()
+            kitchen.hear_until(lambda m: m["type"] == "alert")
+        else:
+            her.render = broken if how == "her voice broke" else lambda *_: iter(())
+            kitchen.ask()
+            _eventually(lambda: self.memory.peek_pending() is not None)
+        time.sleep(0.2)
+
+        self.breaks_down, her.render = False, said
+        kitchen.ask()
+        kitchen.hear_reply()
+
+        assert self.done == []
+        assert self.ended == ["expiré"]
+
+    @pytest.mark.parametrize("names", [("kitchen", "bedroom"), (None, None)],
+                             ids=["two names", "no names"])
+    def test_a_question_heard_on_one_robot_is_not_answered_on_another(self, robots, names):
+        _, robot = robots
+        kitchen, bedroom = map(robot, names)
+        kitchen.ask()
+        kitchen.hear_reply()
+
+        bedroom.ask()
+        bedroom.hear_reply()
+
+        assert self.done == []
+        assert self.ended == ["expiré"]
+
+    @pytest.mark.parametrize("origin, channel", [("voix", "parole"), (SATELLITE_ORIGIN, "geste")])
+    def test_a_question_that_waits_for_something_else_is_left_alone(self, robots, origin, channel):
+        """One asked at the computer, and one only a click can answer."""
+        _, robot = robots
+        waiting = self._ask(origin, channel, tool="readAgenda")
+        kitchen = robot("kitchen")
+
+        kitchen.ask()
+        kitchen.hear_reply()
+
+        assert self.memory.peek_pending() is waiting
+        assert self.done == self.ended == []
+
+
 class TestWhenSomethingGoesWrong:
     def test_he_is_told_when_she_cannot_answer(self, house):
         her = Her()
@@ -410,9 +718,9 @@ class TestWhenSomethingGoesWrong:
         wanted_after = []
         answer = her.answer
 
-        def watched(text, language, on_token, wanted):
-            answer(text, language, on_token, wanted)
-            wanted_after.append(wanted())
+        def watched(text, language, on_token, turn):
+            answer(text, language, on_token, turn)
+            wanted_after.append(turn.wanted())
 
         her.answer = watched
         server = house(her)
@@ -532,6 +840,131 @@ class TestTheDoors:
 
         assert len(key) >= 32
         assert read_or_create_key(path) == key
+
+
+class TestCallersWithoutTheKey:
+    """They cost her threads before she knows who they are: only so many are
+    let in, for only so long, and none of them closes a door."""
+
+    @pytest.fixture
+    def knock(self):
+        """Callers who connect and say nothing."""
+        callers = []
+
+        def knock(port):
+            callers.append(socket.create_connection(("127.0.0.1", port), timeout=5))
+            return callers[-1]
+
+        yield knock
+        for caller in callers:
+            caller.close()
+
+    @pytest.mark.parametrize("door", ["voice_port", "config_port"])
+    def test_a_crowd_costs_her_a_handful_of_threads(self, house, knock, door):
+        port = getattr(house(Her()), door)
+        before = threading.active_count()
+
+        for _ in range(40):
+            knock(port)
+        time.sleep(0.5)
+
+        assert threading.active_count() - before < 12
+
+    def test_he_is_let_in_once_the_crowd_has_gone(self, house, knock):
+        server = house(Her())
+        crowd = [knock(port) for port in (server.voice_port, server.config_port) for _ in range(20)]
+        time.sleep(0.2)
+        for caller in crowd:
+            caller.close()
+
+        def let_in():
+            with contextlib.suppress(OSError, EOFError, InvalidHandshake):
+                return Device(server).hello["type"] == "hello"
+
+        _eventually(let_in)
+
+    def test_one_address_does_not_take_every_place(self):
+        doorstep = server_module._Doorstep()
+
+        places = [doorstep.admits(object(), "192.168.1.66") for _ in range(50)]
+
+        assert any(places) and not all(places)
+        assert doorstep.admits(object(), "192.168.1.7")
+
+    def test_many_addresses_are_still_only_so_many(self):
+        doorstep = server_module._Doorstep()
+
+        places = [doorstep.admits(object(), f"192.168.1.{n}") for n in range(1, 200)]
+
+        assert 0 < sum(places) < 50
+
+    def test_a_request_sent_a_byte_at_a_time_is_cut_off(self, house, knock, monkeypatch):
+        monkeypatch.setattr(server_module, "_ASK_WITHIN_SEC", 0.5, raising=False)
+        caller = knock(house(Her()).config_port)
+        began = time.monotonic()
+
+        with pytest.raises(OSError):
+            while time.monotonic() - began < 4:
+                caller.sendall(b"G")
+                time.sleep(0.05)
+
+        assert time.monotonic() - began < 2
+
+    def test_a_caller_lost_on_the_doorstep_does_not_close_the_voice_door(self, house, monkeypatch):
+        server = house(Her())
+        port, accept, lost = server.voice_port, socket.socket.accept, []
+
+        def flaky(door):
+            caller, address = accept(door)
+            if door.getsockname()[1] == port and not lost:
+                caller.close()
+                lost.append(address)
+                raise ConnectionResetError("gone before it was answered")
+            return caller, address
+
+        monkeypatch.setattr(socket.socket, "accept", flaky)
+        with contextlib.suppress(OSError):
+            socket.create_connection(("127.0.0.1", port), timeout=5).close()
+        _eventually(lambda: lost)
+
+        assert Device(server).hello["type"] == "hello"
+
+    def test_she_does_not_wait_for_a_silent_caller_to_shut_down(self, house, knock, monkeypatch):
+        """Her memory is saved after the doors close."""
+        monkeypatch.setattr(server_module, "_STOP_WAIT_SEC", 0.5, raising=False)
+        server = house(Her())
+        knock(server.voice_port)
+        time.sleep(0.2)
+        began = time.monotonic()
+
+        server.stop()
+
+        assert time.monotonic() - began < 2
+
+    @pytest.mark.parametrize("door", ["voice_port", "config_port"])
+    def test_a_caller_who_hangs_up_midway_is_not_worth_a_traceback(self, house, knock, capfd, door):
+        caller = knock(getattr(house(Her()), door))
+        caller.sendall(b"GET /xiaozhi/")
+        time.sleep(0.1)
+        # Hung up on rather than closed: the other side reads an error.
+        caller.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER,
+                          struct.pack("hh" if os.name == "nt" else "ii", 1, 0))
+        caller.close()
+        time.sleep(0.3)
+
+        assert "Traceback" not in capfd.readouterr().err
+
+    def test_from_further_than_the_local_network_the_key_opens_neither_door(self, house, monkeypatch):
+        server = house(Her())
+        monkeypatch.setattr(server_module, "_is_nearby", lambda _address: False)
+
+        with pytest.raises(OSError):
+            urllib.request.urlopen(_config_request(server), timeout=5)
+        with pytest.raises((OSError, EOFError, InvalidHandshake)):
+            connect(f"ws://127.0.0.1:{server.voice_port}/xiaozhi/v1/",
+                    additional_headers={"Authorization": f"Bearer {KEY}"}).__enter__()
+
+        assert not server.talking()
 
 
 # ── The frames ───────────────────────────────────────────────────────────
@@ -678,7 +1111,7 @@ class TestHerAnswer:
         return daemon
 
     def test_it_is_the_same_conversation_as_the_microphone(self, daemon):
-        reply = daemon.answer_satellite("Tu te souviens ?", "fr", None, lambda: True)
+        reply = daemon.answer_satellite("Tu te souviens ?", "fr", None, Turn("a robot"))
 
         ((args, options),) = self.calls
         assert reply == "Oui."
@@ -689,7 +1122,7 @@ class TestHerAnswer:
     def test_it_waits_its_turn(self, daemon):
         with daemon.query_lock():
             asking = threading.Thread(
-                target=daemon.answer_satellite, args=("Et moi ?", "fr", None, lambda: True))
+                target=daemon.answer_satellite, args=("Et moi ?", "fr", None, Turn("a robot")))
             asking.start()
             time.sleep(0.1)
             assert self.calls == []
@@ -697,7 +1130,10 @@ class TestHerAnswer:
         assert len(self.calls) == 1
 
     def test_a_question_nobody_waits_on_is_not_run(self, daemon):
-        assert daemon.answer_satellite("Allô ?", "fr", None, lambda: False) is None
+        turn = Turn("a robot")
+        turn.off.set()
+
+        assert daemon.answer_satellite("Allô ?", "fr", None, turn) is None
         assert self.calls == []
 
     def test_new_code_waits_for_the_conversation_to_end(self, daemon, monkeypatch):

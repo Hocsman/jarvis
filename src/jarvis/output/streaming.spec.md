@@ -90,6 +90,12 @@ the reply is generated: the listener's reply thread speaks it as the tail
 once the engine returns. The latency journal relies on this (`jarvis/latency.spec.md`): the
 first sound of a short reply arrives after the engine returned.
 
+On a satellite (`satellite/satellite.spec.md`) the tail is found by the words:
+`unsaid` takes off the reply its longest beginning that what he heard ends
+with, spaces aside. A sentence written before a tool call is no part of the
+reply, and takes nothing from it. When he has heard no beginning of the
+reply, all of it is said: words heard twice cost less than words lost.
+
 ## What must not change
 
 **One reply is still one turn.** The completion callback that opens the
@@ -146,4 +152,6 @@ than a lost answer.
   another language is heard while it is being spoken.
 - The assembled text equals the non-streamed text, character for
   character.
+- On a satellite, nothing of the reply is lost or said twice, whether or not
+  something else was said before it and however its sentences are spaced.
 - The control: a backend without streaming still produces a spoken reply.

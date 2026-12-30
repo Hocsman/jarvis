@@ -189,12 +189,12 @@ def expire_waiting_question(db, dialogue_memory, why: str) -> None:
     """Close the waiting question as one that can no longer be answered.
 
     A new conversation leaves one behind: whatever the user was doing when
-    she asked, they are doing something else now. The voice listener
-    withdraws one he never heard, its reply having been stopped. Either
-    way an approval given to it is not an approval. It ends `expiré`, in
-    the ledger and on the card: dropped without a row, it reads as a
-    question she is still waiting on, and its card stays up for a click
-    that can answer nothing.
+    she asked, they are doing something else now. The voice listener and
+    the satellites withdraw one he never heard, its reply having been
+    stopped or lost. Either way an approval given to it is not an approval.
+    It ends `expiré`, in the ledger and on the card: dropped without a row,
+    it reads as a question she is still waiting on, and its card stays up
+    for a click that can answer nothing.
     """
     take = getattr(dialogue_memory, "take_pending", None)
     if not callable(take):

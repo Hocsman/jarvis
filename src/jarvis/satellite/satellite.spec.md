@@ -21,6 +21,7 @@ The voice address given to the device is the host it used to reach the configura
 
 - **The key.** `satellite.key`, beside the database, made on first use (24 random bytes) and readable by the user alone where the system supports it. It is in the configuration address, and the device presents it as a bearer token at the voice door. Without it the first door answers 404 and the second 401, before any session exists. Deleting the file makes a new key at the next start and locks out every device until it is given the new address.
 - **The local network.** A caller whose address is neither loopback, private nor link-local is refused at both doors, key or not.
+- **Only so many at once.** A caller costs threads before the key is asked for, so each door holds 16 of them at most, 4 from one address, and each has 10 seconds in all to ask for what it came for. The others are hung up on and may come back when there is room. An error on one caller never closes a door. Someone on the network who keeps calling can still keep a device out for as long as they do it, and no longer.
 - **Not encrypted.** The firmware speaks plain `http` and `ws` to a local server, so someone already able to read the network's traffic can read the key and the sound. The doors are for a home network the user trusts and must not be forwarded to the internet.
 
 The key is never logged, and neither is what was said: the debug lines carry lengths and languages.
@@ -34,10 +35,12 @@ The key is never logged, and neither is what was said: the debug lines carry len
 3. Whisper reads it, under the listener's lock. A segment at or above `whisper_no_speech_threshold` is dropped. Nothing read is nothing asked: she keeps listening.
 4. The device shows what was heard and a thinking face.
 5. `daemon.answer_satellite` runs the reply engine under the shared query lock, waiting its turn as the microphone does, with `origin="robot"`.
-6. Each sentence is spoken as it closes (`output/streaming.spec.md`), what is left once the reply is known. Packets leave at the speed they are heard, five ahead: the device's queue is short, and a flood is words dropped.
+6. Each sentence is spoken as it closes, and what he has not yet heard of the reply once it is known (`output/streaming.spec.md`, "Segmentation"). Packets leave at the speed they are heard, five ahead: the device's queue is short, and a flood is words dropped.
 7. `tts stop` is sent when the last word has been heard, not when it has been sent, because a hands-free device opens its microphone on it.
 
-While she thinks or speaks the microphone is ignored. She is interrupted by the device's `abort` (a tap, or its wake word): the voice stops at once, and a reply still being written is dropped when it arrives.
+While she thinks or speaks the microphone is ignored. She is interrupted by the device's `abort` (a tap, or its wake word), and on a device held to talk by the button pressed again: the voice stops at once, and a reply still being written is dropped when it arrives.
+
+What he says next is his next question, however long she goes on writing the reply he stopped. It is recorded whole and read at once, then waits its turn at the query lock. Nothing of the stopped turn reaches the device any more, except the `tts stop` that closes its voice, and that voice closes before the next one opens: a `tts stop` coming after the next `tts start` would silence the new reply.
 
 After `IDLE_CLOSE_SEC` (30 s) without a word the connection is closed, and the device returns to its wake word with its microphone shut.
 
@@ -48,12 +51,13 @@ No wake word is looked for in what a satellite hears: the device has its own, or
 - The reply is written to be heard (units, signs and dates in words), as for `voix`.
 - The action ledger names it.
 - A question that takes a spoken answer is answered from where it was asked: the robot's from the robot, the computer's at the computer. A destructive action keeps needing a click on the computer (`tools/policy.spec.md`), so a voice through a satellite never authorises one.
+- His next words are read as that answer only if the question was played to its last word, on the device he is speaking through. A question he cut short, one the device hung up on, one no sound came of, or one asked on another device is withdrawn before his words are read: `expiré` in the ledger and on its card. A device is known by the `Device-Id` it connects with, so he can still answer once it has gone back to sleep and he has woken it. One that sends none is known for that connection only.
 
 ## When it fails
 
-A device that hangs up ends its turn: a question still waiting for the query lock is not run, a reply being written is not spoken. A sentence that cannot be synthesised costs that sentence. A turn that raises, or Whisper still loading, shows an alert on the device. An unreadable message, frame or packet is ignored.
+A device that hangs up ends its turn: a question still waiting for the query lock is not run, a reply being written is not spoken. A sentence that cannot be synthesised costs that sentence. A turn that raises, or Whisper still loading, shows an alert on the device, unless he has already moved on. An unreadable message, frame or packet is ignored.
 
-A connected satellite counts as something in hand, so a restart for new code waits for the conversation to end. At shutdown the doors close before the wait for the turn in flight.
+A connected satellite counts as something in hand, so a restart for new code waits for the conversation to end. At shutdown the doors close before the wait for the turn in flight. They are waited for 3 seconds at most, since the diary is saved after them and a caller who says nothing would hold it up.
 
 ## Limits
 

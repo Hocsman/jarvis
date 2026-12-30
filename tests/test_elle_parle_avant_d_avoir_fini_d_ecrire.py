@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.jarvis.output.streaming import SentenceStreamer
+from src.jarvis.output.streaming import SentenceStreamer, unsaid
 
 
 def _tout(morceaux, taille=7):
@@ -111,6 +111,25 @@ def test_it_does_not_key_on_one_script():
     phrases = _tout("今日はいい天気です。散歩に行きましょう。")
 
     assert len(phrases) == 2
+
+
+# ── Ce qui reste à dire une fois la réponse connue ─────────────────────
+
+
+@pytest.mark.parametrize("reply, said, left", [
+    ("Il est midi.", "", "Il est midi."),
+    ("Il est midi. Bon appétit.", "Il est midi.", "Bon appétit."),
+    ("Il est midi.", "Il est midi.", ""),
+    ("", "Je regarde.", ""),
+    # Announced before a tool call, and no part of the reply.
+    ("Il est midi. Bon appétit.", "Je regarde. Il est midi.", "Bon appétit."),
+    ("Il est midi.", "Je regarde.", "Il est midi."),
+    # The spaces between two sentences are the writer's, not hers.
+    ("Un.\n\nDeux.\n\nTrois.", "Un. Deux.", "Trois."),
+    ("一です。二です。三です。", "一です。 二です。", "三です。"),
+])
+def test_what_is_left_to_say_is_what_he_has_not_heard(reply, said, left):
+    assert unsaid(reply, said) == left
 
 
 def test_an_empty_stream_says_nothing():

@@ -70,6 +70,10 @@ _global_routines = None
 _global_routine_runner = None
 # The doors voice devices of the local network knock on, when they are open.
 _global_satellites = None
+# The last question she asked through one of them, as its request id, and the
+# turn that asked it, which knows whether he heard it and where. Read and
+# written under the query lock.
+_satellite_question: Optional[tuple] = None
 
 # Surfaces the desktop app wires in bundled mode, where stdout IPC is not
 # how the two halves talk.
@@ -913,24 +917,74 @@ def _resume_after_confirmation(action) -> None:
         _chat_query_lock.release()
 
 
-def answer_satellite(text: str, language: Optional[str], on_token, wanted) -> Optional[str]:
+def answer_satellite(text: str, language: Optional[str], on_token, turn) -> Optional[str]:
     """Her reply to something said into a satellite (`satellite.spec.md`).
 
     The same conversation as the microphone and the chat window, so it waits
-    its turn as a spoken question does. ``wanted`` is asked again once the
-    turn has come: the device may have hung up while another reply was being
-    written, and a question nobody is waiting on is not run.
+    its turn as a spoken question does. ``turn`` is asked again whether it is
+    wanted once that has come: the device may have hung up while another reply
+    was being written, and a question nobody is waiting on is not run.
+
+    These words may be read as the answer to a question of hers. They come
+    after one he did not hear, or heard on another device, all the same, so
+    such a question is withdrawn first.
     """
     from .reply.engine import run_reply_engine
     from .satellite import SATELLITE_ORIGIN
 
     with query_lock():
-        if is_stop_requested() or not wanted():
+        if is_stop_requested() or not turn.wanted():
             return None
-        return run_reply_engine(
+        _withdraw_unheard_question(turn)
+        reply = run_reply_engine(
             _global_db, _global_cfg, None, text, _global_dialogue_memory,
             language=language, on_token=on_token, origin=SATELLITE_ORIGIN,
         )
+        _note_satellite_question(turn)
+        return reply
+
+
+def _waiting_satellite_question():
+    """The question his next words through a satellite could answer, or None."""
+    from .satellite import SATELLITE_ORIGIN
+    from .tools.confirmation import CHANNEL_PAROLE
+
+    peek = getattr(_global_dialogue_memory, "peek_pending", None)
+    waiting = peek() if callable(peek) else None
+    if waiting is None or waiting.origin != SATELLITE_ORIGIN or waiting.channel != CHANNEL_PAROLE:
+        return None
+    return waiting
+
+
+def _withdraw_unheard_question(turn) -> None:
+    """Close a question asked through a satellite that ``turn`` cannot answer.
+
+    An answer is given by someone who heard the question, to its last word
+    and from the device that is now speaking.
+    """
+    waiting = _waiting_satellite_question()
+    if waiting is None:
+        return
+    asked, asked_by = _satellite_question or (None, None)
+    if asked == waiting.request_id and asked_by.heard and asked_by.device == turn.device:
+        return
+    from .reply.engine import expire_waiting_question
+
+    expire_waiting_question(_global_db, _global_dialogue_memory,
+                            why="nobody heard it on the satellite now speaking")
+    print("  🙋 Her question was never heard: withdrawn", flush=True)
+
+
+def _note_satellite_question(turn) -> None:
+    """Remember which turn asked the question it leaves waiting, if any."""
+    global _satellite_question
+
+    from .satellite import SATELLITE_ORIGIN
+
+    waiting = _waiting_satellite_question()
+    if (waiting is not None
+            and waiting.raised_at_turn == _global_dialogue_memory.current_turn(SATELLITE_ORIGIN)):
+        _satellite_question = (waiting.request_id, turn)
 
 
 def start_satellites(cfg, listener, tts):
@@ -952,13 +1006,13 @@ def start_satellites(cfg, listener, tts):
             dataclasses.replace(cfg, tts_engine="piper", tts_enabled=True))
         brain = build_brain(cfg, listener, voice, answer_satellite)
 
-        def new_session(link, header_version):
+        def new_session(link, headers):
             return Session(link, brain, Utterance(
                 voice_detector(cfg.vad_aggressiveness),
                 silence_ms=cfg.endpoint_silence_ms,
                 pre_roll_ms=cfg.vad_pre_roll_ms,
                 longest_ms=cfg.max_utterance_ms,
-            ), header_version=header_version)
+            ), headers=headers)
 
         server = SatelliteServer(
             host=cfg.satellite_host, voice_port=cfg.satellite_voice_port,
