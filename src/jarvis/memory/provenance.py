@@ -52,7 +52,7 @@ _WEB_TOOLS = frozenset({
 # expensive direction to be wrong in.
 _NOT_A_LOOKUP = frozenset({
     # control
-    "stop", "toolSearchTool", "refreshMCPTools", "stopClaudeCode",
+    "stop", "toolSearchTool", "refreshMCPTools", "stopClaudeCode", "setVolume",
     # writes
     "remember", "forget",
     "setReminder", "setRoutine", "cancelRoutine",

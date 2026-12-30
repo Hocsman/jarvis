@@ -58,8 +58,10 @@ class ToolSelection(list):
 # one start to the next. `remember` goes last. Measured on gemma4:e2b,
 # planner only, 30 calls a cell: the planner restated a delegation as a
 # `remember` step 12 times in 30 with this order, against 18 to 21 in 30
-# for the five others.
-_ALWAYS_INCLUDED = ("stop", "forget", "remember")
+# for the five others. `setVolume` is in the catalogue only when he speaks
+# through a device that has a volume to set: "monte le son" is the plainest
+# way to ask for it and one a small router answers with nothing.
+_ALWAYS_INCLUDED = ("stop", "setVolume", "forget", "remember")
 
 # A pasted URL is a deterministic cue that the page-fetching tool belongs in
 # the selection, whichever strategy answered: the router is a small model and

@@ -23,6 +23,7 @@ from .builtin.review_learnings import ReviewLearningsTool
 from .builtin.claude_code import ClaudeCodeTool
 from .builtin.stop_claude_code import StopClaudeCodeTool
 from .builtin.project_activity import ProjectActivityTool
+from .builtin.set_volume import SetVolumeTool
 from .builtin.goals import (
     CloseGoalTool,
     ListGoalsTool,
@@ -69,6 +70,7 @@ BUILTIN_TOOLS = {
     "projectActivity": ProjectActivityTool(),
     "claudeCode": ClaudeCodeTool(),
     "stopClaudeCode": StopClaudeCodeTool(),
+    "setVolume": SetVolumeTool(),
     "stop": StopTool(),
     "toolSearchTool": ToolSearchTool(),
 }
@@ -414,14 +416,17 @@ def generate_tools_description(allowed_tools: Optional[List[str]] = None, mcp_to
 _POLICY_CACHE: Dict[str, Any] = {"stamp": None, "policy": None}
 
 
-def offered_builtin_tools(cfg) -> Dict[str, Any]:
-    """The builtins the router and the model are shown, given ``cfg``.
+def offered_builtin_tools(cfg, satellite=None) -> Dict[str, Any]:
+    """The builtins the router and the model are shown, given ``cfg`` and the
+    device he is speaking through, None when there is none to act on.
 
     A tool its settings or state leave off is left out; calling it anyway
     still reaches it, and it says why it cannot act.
     """
     offered = {}
     for name, tool in BUILTIN_TOOLS.items():
+        if satellite is None and tool.needs_satellite:
+            continue
         try:
             if not tool.offered(cfg):
                 continue
@@ -764,14 +769,16 @@ def run_tool(
     origin: Optional[str] = None,
     confirmation: Optional["Confirmation"] = None,
     scope: Optional["RoutineScope"] = None,
+    satellite: Optional["Controls"] = None,
 ) -> ToolExecutionResult:
     """Run one tool, subject to the user's policy, and record what happened.
 
     ``origin`` labels the ledger row with what set this call going:
-    ``"voix"``, ``"chat"`` or ``"routine"``. Passed rather than read from
-    ambient state because routines run on their own threads while the
-    user is mid-conversation, and a shared slot would label their rows
-    with whoever spoke last. None is the honest value when nothing said.
+    ``"voix"``, ``"robot"`` (a satellite), ``"chat"`` or ``"routine"``.
+    Passed rather than read from ambient state because routines run on
+    their own threads while the user is mid-conversation, and a shared slot
+    would label their rows with whoever spoke last. None is the honest value
+    when nothing said.
 
     ``confirmation`` is a channel the gate can raise a question on, and
     the user's answer to a question raised on an earlier turn. Threaded
@@ -783,6 +790,9 @@ def run_tool(
     envelope. It narrows what is allowed and never widens it, and its
     absence changes nothing: an attended turn is gated by the policy
     alone.
+
+    ``satellite`` is what the device he is speaking through does when told
+    to, for the tools that act on it (``Tool.needs_satellite``).
     """
     # Normalize tool name to canonical camelCase
     raw_name = (tool_name or "").strip()
@@ -946,6 +956,7 @@ def run_tool(
                 user_print=_user_print,
                 language=language,
                 origin=origin,
+                satellite=satellite,
             ))
         except Exception as e:
             # An exception with an empty message (a bare TimeoutError out

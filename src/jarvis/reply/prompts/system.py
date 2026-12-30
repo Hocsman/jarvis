@@ -39,8 +39,8 @@ VOICE_STYLE = (
 # A reply the voice reads aloud: units, signs and dates as the words a person
 # says. The speech engine misreads the symbols (a degree sign, "/h", a minus
 # sign, a slash date, a long run of digits) and reads digits better than
-# numbers spelled out, so the numbers stay digits. Given to a turn from the
-# voice only: a typed reply is read, and keeps its symbols.
+# numbers spelled out, so the numbers stay digits. Given to a turn whose reply
+# is heard only: a typed reply is read, and keeps its symbols.
 SPOKEN_FORM = (
     "Your reply is read aloud by a speech engine that misreads symbols but reads digits well. "
     "So write units, signs and dates as the words a person would say, in the language of "
@@ -61,8 +61,8 @@ SPOKEN_FORM = (
 # request to say something to someone is done in the reply itself. Sending a
 # message is a different request, done with a tool that sends, one in the
 # list or one toolSearchTool finds, and claimed only once such a tool has
-# sent it. Given to a large model's turn from the voice only: a typed reply
-# is read by the user alone, and small models have not been measured on it.
+# sent it. Given to a large model's turn whose reply is heard only: a typed
+# reply is read by the user alone, and small models have not been measured on it.
 SAID_ALOUD = (
     "Your reply is spoken aloud, and whoever is with the user hears it. "
     "When the user asks you to say something to someone (greet them, welcome them, "

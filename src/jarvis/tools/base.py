@@ -22,6 +22,7 @@ class ToolContext:
         user_print: Callable[[str], None],
         language: Optional[str] = None,
         origin: Optional[str] = None,
+        satellite: Optional[Any] = None,
     ):
         self.db = db
         self.cfg = cfg
@@ -35,11 +36,15 @@ class ToolContext:
         # treat absence as "no signal" and fall back to their own default
         # rather than assuming English.
         self.language = language
-        # What set this turn going — "voix", "chat", "routine". A tool
-        # that writes a row of its own stamps it with this, so the user
-        # can later tell something they asked for from something that
-        # happened while they were away.
+        # What set this turn going — "voix", "robot" (a satellite), "chat",
+        # "routine". A tool that writes a row of its own stamps it with this,
+        # so the user can later tell something they asked for from something
+        # that happened while they were away.
         self.origin = origin
+        # What the device he is speaking through does when told to
+        # (`satellite/controls.py`). None everywhere else, and through a
+        # device that offers nothing.
+        self.satellite = satellite
 
 
 class Tool(ABC):
@@ -118,6 +123,14 @@ class Tool(ABC):
     # risk.
     classified_per_call: bool = False
 
+    # Whether the tool acts on the device he is speaking through.
+    #
+    # Such a tool exists only in a turn that comes from one: at the computer
+    # it is not in the catalogue, since there it could only say that there is
+    # no device. The device is handed to the call (`ToolContext.satellite`)
+    # rather than looked up, because two of them can be connected at once.
+    needs_satellite: bool = False
+
     def offered(self, cfg) -> bool:
         """Whether the router and the model are shown this tool at all.
 
@@ -191,6 +204,7 @@ class Tool(ABC):
         user_print: Callable[[str], None],
         language: Optional[str] = None,
         origin: Optional[str] = None,
+        satellite: Optional[Any] = None,
     ) -> ToolExecutionResult:
         """Execute the tool (internal method used by registry).
 
@@ -206,5 +220,6 @@ class Tool(ABC):
             user_print=user_print,
             language=language,
             origin=origin,
+            satellite=satellite,
         )
         return self.run(tool_args, context)

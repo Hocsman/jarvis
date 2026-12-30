@@ -337,6 +337,12 @@ class Settings:
     claude_code_command: str
     claude_code_timeout_sec: float
 
+    # Satellites — voice devices on the local network that speak for her
+    satellite_enabled: bool
+    satellite_host: str
+    satellite_voice_port: int
+    satellite_config_port: int
+
     # Confirmation — how long a question waits, and who reads the answer
     confirmation_ttl_sec: float
     confirmation_hot_window_sec: float
@@ -622,6 +628,15 @@ def load_config() -> Dict[str, Any]:
 # line the user learns to scroll past.
 _announced_pins: set = set()
 _announced_languages: set = set()
+
+
+def _port(value: Any, default: int) -> int:
+    """A port number a program can listen on, else ``default``."""
+    try:
+        port = int(value)
+    except (TypeError, ValueError):
+        return default
+    return port if 1024 <= port <= 65535 else default
 
 
 def _whisper_language(value: Any) -> Optional[str]:
@@ -1019,6 +1034,13 @@ def get_default_config() -> Dict[str, Any]:
         "claude_code_command": "claude",
         "claude_code_timeout_sec": 1800.0,
 
+        # Satellites. Off, no port is open. On, devices of the local
+        # network that hold the key can talk to her.
+        "satellite_enabled": False,
+        "satellite_host": "0.0.0.0",
+        "satellite_voice_port": 8000,
+        "satellite_config_port": 8003,
+
         # Confirmation. The click window is generous because walking to
         # the machine takes longer than answering aloud. The spoken window
         # is wider than `hot_window_seconds`, which is tuned for
@@ -1390,6 +1412,12 @@ def load_settings() -> Settings:
     claude_code_command = str(merged.get("claude_code_command", "claude") or "").strip() or "claude"
     claude_code_timeout_sec = min(max(float(merged.get("claude_code_timeout_sec", 1800.0)), 60.0), 7200.0)
 
+    # Satellites. A port nothing can listen on falls back to the default.
+    satellite_enabled = _as_bool(merged.get("satellite_enabled", False))
+    satellite_host = str(merged.get("satellite_host") or "0.0.0.0").strip()
+    satellite_voice_port = _port(merged.get("satellite_voice_port"), 8000)
+    satellite_config_port = _port(merged.get("satellite_config_port"), 8003)
+
     # Confirmation. Clamped rather than trusted: a TTL of zero would
     # expire every question before it could be read, and an unbounded one
     # would leave a destructive action answerable days later.
@@ -1662,6 +1690,11 @@ def load_settings() -> Settings:
         claude_code_projects_dir=claude_code_projects_dir,
         claude_code_command=claude_code_command,
         claude_code_timeout_sec=claude_code_timeout_sec,
+        # Satellites
+        satellite_enabled=satellite_enabled,
+        satellite_host=satellite_host,
+        satellite_voice_port=satellite_voice_port,
+        satellite_config_port=satellite_config_port,
         # Confirmation
         confirmation_ttl_sec=confirmation_ttl_sec,
         confirmation_hot_window_sec=confirmation_hot_window_sec,

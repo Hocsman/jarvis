@@ -74,6 +74,7 @@ CATEGORIES = [
     ("reminders", "⏰ Rappels"),
     ("routines", "🌅 Routines"),
     ("projets", "🛠️ Projets"),
+    ("satellites", "📡 Satellites"),
     ("mcps", "🔌 MCP Servers"),
     ("advanced", "🔧 Advanced"),
 ]
@@ -653,6 +654,19 @@ def _build_field_metadata() -> List[FieldMeta]:
     f("claude_code_timeout_sec", "Durée maximale d'une tâche",
       "Au-delà, le travail est arrêté et elle te dit pourquoi",
       "projets", "float", min_val=60, max_val=7200, step=60, suffix="s")
+
+    # --- Satellites ---
+    f("satellite_enabled", "Appareils vocaux",
+      "Laisse un petit appareil de ton réseau local (un robot StackChan, une "
+      "carte sous firmware xiaozhi) lui parler et la faire parler. Coupé, "
+      "aucun port n'est ouvert",
+      "satellites", "bool")
+    f("satellite_voice_port", "Port de la voix",
+      "Celui par lequel passe la conversation",
+      "satellites", "int", min_val=1024, max_val=65535, step=1)
+    f("satellite_config_port", "Port de configuration",
+      "Celui de l'adresse écrite dans l'appareil",
+      "satellites", "int", min_val=1024, max_val=65535, step=1)
 
     # --- Advanced ---
     f("echo_energy_threshold", "Echo Energy Threshold",

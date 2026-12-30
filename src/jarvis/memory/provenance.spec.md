@@ -64,8 +64,9 @@ yields no world facts.** Extraction is skipped before the LLM call, not
 filtered after it.
 
 Running a tool is not the same as having consulted something. `stop`,
-`toolSearchTool` and `stopClaudeCode` steer (a report `stopClaudeCode`
-carries came from the `claudeCode` job that produced it); `remember`,
+`toolSearchTool`, `setVolume` and `stopClaudeCode` steer (a report
+`stopClaudeCode` carries came from the `claudeCode` job that produced it);
+`remember`,
 `forget`, `setReminder` and the goal tools write; `listGoals`,
 `reviewLearnings`, `readAgenda` and `projectActivity` read his own records, which are not the world. Only the rest counts, and only the rest decides
 the source label — a window that merely wrote a reminder looked nothing

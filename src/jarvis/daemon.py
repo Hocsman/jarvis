@@ -68,6 +68,12 @@ _global_reminders = None
 # surface with this.
 _global_routines = None
 _global_routine_runner = None
+# The doors voice devices of the local network knock on, when they are open.
+_global_satellites = None
+# The last question she asked through one of them, as its request id, and the
+# turn that asked it, which knows whether he heard it and where. Read and
+# written under the query lock.
+_satellite_question: Optional[tuple] = None
 
 # Surfaces the desktop app wires in bundled mode, where stdout IPC is not
 # how the two halves talk.
@@ -638,8 +644,9 @@ def handle_stop_when_idle_stdin_line(line: str) -> bool:
 
 def _nothing_in_hand() -> bool:
     """Whether a stop now would lose nothing: no question being collected
-    or answered, nothing said or dictated, no query, no Claude Code job, no
-    routine in flight, and no question of hers waiting for his answer.
+    or answered, nothing said or dictated, no query, no satellite connected,
+    no Claude Code job, no routine in flight, and no question of hers waiting
+    for his answer.
 
     A check that cannot be read counts as something in hand.
     """
@@ -647,6 +654,9 @@ def _nothing_in_hand() -> bool:
         if get_jarvis_state().state != JarvisState.IDLE:
             return False
         if _chat_query_lock.locked():
+            return False
+        satellites = _global_satellites
+        if satellites is not None and satellites.talking():
             return False
         from .projets.delegation import DELEGATIONS
 
@@ -906,6 +916,135 @@ def _resume_after_confirmation(action) -> None:
         debug_log(f"confirmation resume failed: {e}", "tools")
     finally:
         _chat_query_lock.release()
+
+
+def answer_satellite(text: str, language: Optional[str], on_token, turn) -> Optional[str]:
+    """Her reply to something said into a satellite (`satellite.spec.md`).
+
+    The same conversation as the microphone and the chat window, so it waits
+    its turn as a spoken question does. ``turn`` is asked again whether it is
+    wanted once that has come: the device may have hung up while another reply
+    was being written, and a question nobody is waiting on is not run.
+
+    These words may be read as the answer to a question of hers. They come
+    after one he did not hear, or heard on another device, all the same, so
+    such a question is withdrawn first.
+    """
+    from .reply.engine import run_reply_engine
+    from .satellite import SATELLITE_ORIGIN
+
+    with query_lock():
+        if is_stop_requested() or not turn.wanted():
+            return None
+        _withdraw_unheard_question(turn)
+        reply = run_reply_engine(
+            _global_db, _global_cfg, None, text, _global_dialogue_memory,
+            language=language, on_token=on_token, origin=SATELLITE_ORIGIN,
+            satellite=turn.controls,
+        )
+        _note_satellite_question(turn)
+        return reply
+
+
+def _waiting_satellite_question():
+    """The question his next words through a satellite could answer, or None."""
+    from .satellite import SATELLITE_ORIGIN
+    from .tools.confirmation import CHANNEL_PAROLE
+
+    peek = getattr(_global_dialogue_memory, "peek_pending", None)
+    waiting = peek() if callable(peek) else None
+    if waiting is None or waiting.origin != SATELLITE_ORIGIN or waiting.channel != CHANNEL_PAROLE:
+        return None
+    return waiting
+
+
+def _withdraw_unheard_question(turn) -> None:
+    """Close a question asked through a satellite that ``turn`` cannot answer.
+
+    An answer is given by someone who heard the question, to its last word
+    and from the device that is now speaking.
+    """
+    waiting = _waiting_satellite_question()
+    if waiting is None:
+        return
+    asked, asked_by = _satellite_question or (None, None)
+    if asked == waiting.request_id and asked_by.heard and asked_by.device == turn.device:
+        return
+    from .reply.engine import expire_waiting_question
+
+    expire_waiting_question(_global_db, _global_dialogue_memory,
+                            why="nobody heard it on the satellite now speaking")
+    print("  🙋 Her question was never heard: withdrawn", flush=True)
+
+
+def _note_satellite_question(turn) -> None:
+    """Remember which turn asked the question it leaves waiting, if any."""
+    global _satellite_question
+
+    from .satellite import SATELLITE_ORIGIN
+
+    waiting = _waiting_satellite_question()
+    if (waiting is not None
+            and waiting.raised_at_turn == _global_dialogue_memory.current_turn(SATELLITE_ORIGIN)):
+        _satellite_question = (waiting.request_id, turn)
+
+
+def _try_satellite_voice(voice) -> None:
+    """Have her voice say a word to nobody before a satellite needs it.
+
+    That is what loads it (and fetches it, the first time), and what tells
+    whether there is one. Otherwise he would wait for it with his first
+    question, or learn from a robot that never speaks that it is broken.
+    """
+    try:
+        for _sound in voice.render("Bonjour."):
+            pass
+    except Exception as e:
+        debug_log(f"satellites have no voice: {e!r}", "satellite")
+        print(f"  ⚠️ Satellites have no voice, her replies will not be heard on them: {e}", flush=True)
+
+
+def start_satellites(cfg, listener, tts):
+    """The satellite server, open, or None when it is off or cannot open."""
+    if not cfg.satellite_enabled:
+        return None
+    try:
+        import dataclasses
+
+        from .output.tts import PiperTTS
+        from .satellite.audio import Utterance, voice_detector
+        from .satellite.brain import build_brain
+        from .satellite.server import SatelliteServer, key_path, read_or_create_key
+        from .satellite.session import Session
+
+        # Piper hands over samples; the other engines only play. The one
+        # already loaded for the computer serves both.
+        voice = tts if isinstance(tts, PiperTTS) and tts.enabled else build_tts_engine(
+            dataclasses.replace(cfg, tts_engine="piper", tts_enabled=True))
+        brain = build_brain(cfg, listener, voice, answer_satellite)
+
+        def new_session(link, headers):
+            return Session(link, brain, Utterance(
+                voice_detector(cfg.vad_aggressiveness),
+                silence_ms=cfg.endpoint_silence_ms,
+                pre_roll_ms=cfg.vad_pre_roll_ms,
+                longest_ms=cfg.max_utterance_ms,
+            ), headers=headers)
+
+        server = SatelliteServer(
+            host=cfg.satellite_host, voice_port=cfg.satellite_voice_port,
+            config_port=cfg.satellite_config_port,
+            key=read_or_create_key(key_path(cfg)), new_session=new_session,
+        )
+        server.start()
+        threading.Thread(target=_try_satellite_voice, args=(voice,),
+                         name="satellite-voice-load", daemon=True).start()
+    except Exception as e:
+        debug_log(f"satellites not started: {e!r}", "satellite")
+        print(f"  ⚠️ Satellites not available: {e}", flush=True)
+        return None
+    print("📡 Satellites on (giving a device its address: Satellites, in the README)", flush=True)
+    return server
 
 
 def _speak_from_worker(text: str, on_spoken=None) -> bool:
@@ -1486,6 +1625,11 @@ def _shut_down(db: Database, cfg, *, dictation, voice_thread, tts, face) -> None
 
     _shutdown_step("Claude Code job", _close_delegations)
 
+    # Before the chat worker is waited on: a satellite's turn holds the same
+    # lock, and a device that connected now would find her half gone.
+    if _global_satellites is not None:
+        _shutdown_step("satellites", _global_satellites.stop)
+
     if voice_thread is not None:
         def _stop_listener() -> None:
             voice_thread.stop()
@@ -1820,6 +1964,12 @@ def main() -> None:
         print("🛠️ Claude Code projects on", flush=True)
     else:
         print("🛠️ Claude Code projects off", flush=True)
+
+    # Satellites. After the listener, whose Whisper they hear with.
+    global _global_satellites
+    _global_satellites = start_satellites(cfg, voice_thread, tts)
+    if not cfg.satellite_enabled:
+        print("📡 Satellites off", flush=True)
 
     # Initialize dictation engine (hold-to-dictate)
     dictation = None

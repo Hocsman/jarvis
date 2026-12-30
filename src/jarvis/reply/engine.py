@@ -23,6 +23,7 @@ from ..tools.confirmation import (
 )
 from ..debug import debug_log
 from ..latency import get_latency_journal
+from ..satellite import SATELLITE_ORIGIN
 from ..state import JarvisState, get_jarvis_state
 from ..llm import (
     CACHE_MARKS,
@@ -188,12 +189,12 @@ def expire_waiting_question(db, dialogue_memory, why: str) -> None:
     """Close the waiting question as one that can no longer be answered.
 
     A new conversation leaves one behind: whatever the user was doing when
-    she asked, they are doing something else now. The voice listener
-    withdraws one he never heard, its reply having been stopped. Either
-    way an approval given to it is not an approval. It ends `expiré`, in
-    the ledger and on the card: dropped without a row, it reads as a
-    question she is still waiting on, and its card stays up for a click
-    that can answer nothing.
+    she asked, they are doing something else now. The voice listener and
+    the satellites withdraw one he never heard, its reply having been
+    stopped or lost. Either way an approval given to it is not an approval.
+    It ends `expiré`, in the ledger and on the card: dropped without a row,
+    it reads as a question she is still waiting on, and its card stays up
+    for a click that can answer nothing.
     """
     take = getattr(dialogue_memory, "take_pending", None)
     if not callable(take):
@@ -1361,7 +1362,8 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
                     granted: Optional[Any] = None,
                     granted_action: Optional[Any] = None,
                     scope: Optional[Any] = None,
-                    heard: Optional[str] = None) -> Optional[str]:
+                    heard: Optional[str] = None,
+                    satellite: Optional[Any] = None) -> Optional[str]:
     """
     Main entry point for reply generation.
 
@@ -1390,12 +1392,13 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
             web_search can pick locale-appropriate resources (e.g. the
             right Wikipedia host). None when invoked outside the voice
             path — tools then fall back to their own default.
-        origin: What set this turn going — ``"voix"``, ``"chat"``, and
+        origin: What set this turn going — ``"voix"``, ``"chat"``,
+            ``"robot"`` (a satellite, `satellite.spec.md`), and
             later the routines that run unattended. Recorded against every
             tool call in the action ledger, so the user can tell an action
             they asked for from one that happened while they were away.
-            ``"voix"`` is also the one turn whose reply is read aloud, so it
-            alone gets the spoken-form rule (units, signs and dates in
+            ``"voix"`` and ``"robot"`` are also the turns whose reply is read
+            aloud, so they alone get the spoken-form rule (units, signs and dates in
             words) and, on a large model, the said-aloud rule (what she is
             asked to say to someone, she says); any other origin, or none,
             gets a reply that is read.
@@ -1413,6 +1416,10 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
             to every tool call, where the gate re-checks it: the
             catalogue is what she can reach for, the gate is what she can
             reach.
+        satellite: what the device he is speaking through does when told to
+            (`satellite/controls.py`), or None when there is no such device.
+            It brings the tools that act on it into this turn's catalogue,
+            and every tool call is handed it.
 
     Returns:
         Generated reply text or None
@@ -1592,7 +1599,7 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
     # A positive single-step ``["Reply to the user."]`` plan is NOT the
     # same as ``[]``: it's the planner deciding no memory or tools are
     # needed. Both cases are preserved for the engine to distinguish.
-    _offered_builtins = offered_builtin_tools(cfg)
+    _offered_builtins = offered_builtin_tools(cfg, satellite)
     _all_builtin_names = list(_offered_builtins.keys())
     _all_mcp_names = list(mcp_tools.keys())
     _full_catalog_names = _all_builtin_names + _all_mcp_names
@@ -2326,9 +2333,10 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
     # model has a concrete template to follow. Using text tools from the start also avoids
     # the wasted round-trip and prompt confusion of starting native and falling back mid-turn.
     use_text_tools = (model_size == ModelSize.SMALL)
-    # Only a turn from the voice is heard. The text chat's reply is read
-    # and a routine's is written to its journal, so they keep "11 °C".
-    spoken = origin == "voix"
+    # Only a turn from a voice is heard, the computer's or a satellite's. The
+    # text chat's reply is read and a routine's is written to its journal, so
+    # they keep "11 °C".
+    spoken = origin in ("voix", SATELLITE_ORIGIN)
     prompts = get_system_prompts(model_size, spoken=spoken)
     debug_log(f"Model size detected: {model_size.value} for {cfg.llm_chat_model} (use_text_tools={use_text_tools}, spoken={spoken})", "planning")
 
@@ -2615,7 +2623,7 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
             db=db, cfg=cfg, tool_name=_granted.tool, tool_args=_granted.args,
             system_prompt="", original_prompt="", redacted_text=redacted,
             language=language, origin=origin,
-            confirmation=_confirmation, scope=scope,
+            confirmation=_confirmation, scope=scope, satellite=satellite,
         )
         if _granted_result.pending_id:
             # The gate asked instead of running. The turn ends on the
@@ -3003,6 +3011,7 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
                                 origin=origin,
                                 confirmation=_confirmation,
                                 scope=scope,
+                                satellite=satellite,
                             )
                             if _plan_result.pending_id:
                                 return _end_turn_with_question(
@@ -3302,6 +3311,7 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
                 origin=origin,
                 confirmation=_confirmation,
                 scope=scope,
+                satellite=satellite,
             )
 
             # The gate asked instead of running. Checked before everything

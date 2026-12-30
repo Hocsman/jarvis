@@ -143,6 +143,13 @@ hiddenimports = [
     'jarvis.memory',
     'jarvis.memory.conversation',
     'jarvis.memory.db',
+    # Satellites (imported when the setting is on)
+    'jarvis.satellite',
+    'jarvis.satellite.audio',
+    'jarvis.satellite.brain',
+    'jarvis.satellite.server',
+    'jarvis.satellite.session',
+    'websockets.sync.server',
     # Output modules
     'jarvis.output',
     'jarvis.output.tts',

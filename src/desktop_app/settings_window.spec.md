@@ -71,8 +71,9 @@ The settings window uses a sidebar navigation pattern: a fixed-width `QListWidge
 18. ⏰ Rappels
 19. 🌅 Routines
 20. 🛠️ Projets
-21. MCP Servers
-22. Advanced
+21. 📡 Satellites
+22. MCP Servers
+23. Advanced
 
 ### 👤 Visage
 
@@ -111,6 +112,14 @@ default, which keeps both off: Claude Code sends the user's code to
 Anthropic, and the history's commit titles and file names go to the chat
 model's provider when it is remote, so it belongs where he can see it and
 switch it off, not only in `config.json`.
+
+### 📡 Satellites
+
+The switch that lets voice devices of the local network talk to her, off by
+default, and the two ports they use (`src/jarvis/satellite/satellite.spec.md`).
+The switch opens ports on this machine, so its description says so. The
+address the doors listen on stays in `config.json`, and the key is a file
+rather than a setting: it is never shown in this window.
 
 ### Piper TTS
 
