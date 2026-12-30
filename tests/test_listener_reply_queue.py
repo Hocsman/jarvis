@@ -47,7 +47,7 @@ def listener():
     obj._tune_player = None
     # Nothing was streamed, so `_speak_reply` says the whole reply — the
     # path every one of these tests is about.
-    obj._streamed_chars = 0
+    obj._streamed_sentences = []
     obj._last_detected_language = None
     obj.state_manager = MagicMock()
     obj._room_floor = RoomFloor(frame_ms=20)

@@ -90,11 +90,16 @@ the reply is generated: the listener's reply thread speaks it as the tail
 once the engine returns. The latency journal relies on this (`jarvis/latency.spec.md`): the
 first sound of a short reply arrives after the engine returned.
 
-On a satellite (`satellite/satellite.spec.md`) the tail is found by the words:
-`unsaid` takes off the reply its longest beginning that what he heard ends
-with, spaces aside. A sentence written before a tool call is no part of the
-reply, and takes nothing from it. When he has heard no beginning of the
-reply, all of it is said: words heard twice cost less than words lost.
+The tail is found by the words, on the computer and on a satellite
+(`satellite/satellite.spec.md`) alike. The sentences said while the reply is
+being written are kept, and `unsaid` takes off the reply its longest beginning
+that they end with, spaces aside: paragraphs, or full-width sentences with
+nothing between them, leave the same tail as sentences one space apart. A
+sentence written before a tool call is no part of the reply, and takes nothing
+from it. When no beginning of the reply has been said, all of it is: words
+heard twice cost less than words lost. A reply the code writes in place of the
+model's, such as the question that asks for an approval, is said whole for
+that reason.
 
 ## What must not change
 
@@ -123,11 +128,11 @@ in what was said.
 
 **A tool-calling turn speaks nothing.** Only the final prose is spoken.
 A model may write a sentence before a tool call; that text is not the
-answer, and a backend that streams it would have it spoken and would
-shift the tail the listener computes from what was already said. The
-Anthropic backend, whose models often write one, holds text back while a
-tool call can still follow (`src/jarvis/llm/llm.spec.md`, Anthropic,
-"Streaming"). The OpenAI-compatible backend streams content as it comes.
+answer. The Anthropic backend, whose models often write one, holds text
+back while a tool call can still follow (`src/jarvis/llm/llm.spec.md`,
+Anthropic, "Streaming"). The OpenAI-compatible backend streams content as
+it comes: such a sentence is then spoken ahead of the answer, which is
+still said whole.
 
 ## Failure
 
@@ -152,6 +157,11 @@ than a lost answer.
   another language is heard while it is being spoken.
 - The assembled text equals the non-streamed text, character for
   character.
-- On a satellite, nothing of the reply is lost or said twice, whether or not
-  something else was said before it and however its sentences are spaced.
+- On the computer and on a satellite, nothing of the reply is lost or said
+  twice, whether or not something else was said before it and however its
+  sentences are spaced.
+- What she said of a reply that was stopped, or that failed, takes nothing
+  from what she says next.
+- A sentence her voice refused while the reply was being written is still
+  said.
 - The control: a backend without streaming still produces a spoken reply.

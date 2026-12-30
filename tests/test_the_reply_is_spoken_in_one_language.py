@@ -37,7 +37,7 @@ def _listener(detected="fr"):
     obj._tune_player = None
     obj.state_manager = MagicMock()
     obj._room_floor = RoomFloor(frame_ms=20)
-    obj._streamed_chars = 0
+    obj._streamed_sentences = []
     obj._reply_queue = None
     obj.dialogue_memory = None
     obj.tts.is_speaking.return_value = False

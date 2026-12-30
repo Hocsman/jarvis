@@ -5,8 +5,9 @@ accumulates, the queue carries its callbacks. This is the assembly, and
 the two things it must not get wrong are the two that would be heard.
 
 Nothing may be said twice, and nothing may be dropped. `_speak_reply`
-finishes what streaming started, so it must know exactly how much was
-already spoken.
+finishes what streaming started, so it must find exactly what is left to
+say, whatever else was said before the reply and however its sentences
+are spaced.
 
 And the hot window opens once, after everything. Opening it per sentence
 would let her own next sentence in as a follow-up — the failure three
@@ -17,7 +18,9 @@ walk straight back into.
 from __future__ import annotations
 
 import threading
-from unittest.mock import MagicMock
+from contextlib import ExitStack
+from typing import Optional
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -36,7 +39,7 @@ def _listener():
     obj._tune_player = None
     obj.state_manager = MagicMock()
     obj._room_floor = RoomFloor(frame_ms=20)
-    obj._streamed_chars = 0
+    obj._streamed_sentences = []
     obj._last_detected_language = None
     obj._reply_queue = None
     obj.dialogue_memory = None
@@ -62,16 +65,28 @@ REPONSE = ("Il fait beau à Bagneux aujourd'hui. "
            "Prends une veste quand même.")
 
 
-def _tour(listener, reponse: str, taille: int = 9):
-    """Generate `reponse` through the token callback, then finish."""
+def _tour(listener, reponse: str, ecrit: Optional[str] = None, taille: int = 9):
+    """Generate through the token callback, then finish on `reponse`.
+    `ecrit` is all the model wrote, when that is not the reply alone."""
+    ecrit = reponse if ecrit is None else ecrit
     sur_jeton = listener._speak_as_it_comes(_tour_en_cours())
-    for i in range(0, len(reponse), taille):
-        sur_jeton(reponse[i:i + taille])
+    for i in range(0, len(ecrit), taille):
+        sur_jeton(ecrit[i:i + taille])
     listener._speak_reply(reponse)
 
 
 def _dit(listener):
     return [c.args[0] for c in listener.tts.speak.call_args_list]
+
+
+def _entendu(listener):
+    """What she said that makes a sound: the end-of-reply marker is blank."""
+    return [m for m in _dit(listener) if m.strip()]
+
+
+def _rappels(listener):
+    return [c.kwargs.get("completion_callback")
+            for c in listener.tts.speak.call_args_list]
 
 
 def test_the_first_sentence_leaves_before_the_last_is_written():
@@ -91,8 +106,7 @@ def test_everything_is_said_exactly_once():
 
     _tour(listener, REPONSE)
 
-    assemble = " ".join(m for m in _dit(listener) if m.strip())
-    assert assemble.split() == REPONSE.split()
+    assert " ".join(_entendu(listener)).split() == REPONSE.split()
 
 
 def test_the_window_opens_once_and_at_the_end():
@@ -102,8 +116,7 @@ def test_the_window_opens_once_and_at_the_end():
 
     _tour(listener, REPONSE)
 
-    rappels = [c.kwargs.get("completion_callback")
-               for c in listener.tts.speak.call_args_list]
+    rappels = _rappels(listener)
     assert sum(1 for r in rappels if r is not None) == 1
     assert rappels[-1] is not None
 
@@ -120,6 +133,17 @@ def test_the_echo_reference_holds_the_whole_reply():
     assert _carries_speech_she_did_not_say(
         "il fait beau à bagneux aujourd'hui",
         listener.echo_detector._last_tts_text) is False
+
+
+def test_the_next_reply_has_an_echo_reference_of_its_own():
+    """Compared with two replies at once, what he says to the second could
+    match the first and be taken for her."""
+    listener = _listener()
+
+    _tour(listener, REPONSE)
+    listener._speak_reply("C'est noté.")
+
+    assert listener.echo_detector.her_reply_as_said == "C'est noté."
 
 
 def test_a_reply_that_never_streamed_is_spoken_whole():
@@ -147,3 +171,129 @@ def test_without_tts_there_is_no_token_callback():
     listener.tts.enabled = False
 
     assert listener._speak_as_it_comes(_tour_en_cours()) is None
+
+
+# ── What is left once the reply is known ───────────────────────────────
+#
+# What she says while the model writes is a preview of the reply, and not
+# always its beginning: a sentence written before a tool call is said, and
+# is no part of it. Nor does it tell how the sentences are spaced. What is
+# left is found by the words she said, never by how many characters they
+# hold.
+
+# The reply the engine returns, all the model wrote when that is something
+# else, and what she says.
+_FINS = pytest.mark.parametrize("reponse, ecrit, dit", [
+    pytest.param(
+        "Il fera douze degrés à Paris. Prends un manteau.",
+        "Je vérifie la météo de demain.\n\nIl fera douze degrés à Paris. Prends un manteau.",
+        ["Je vérifie la météo de demain.", "Il fera douze degrés à Paris.", "Prends un manteau."],
+        id="a sentence before a tool call"),
+    # The tool she announced asks first, and the code writes the question.
+    pytest.param(
+        "Je m'apprête à envoyer un message. Tu valides ?",
+        "D'accord, je m'en occupe.\n\n",
+        ["D'accord, je m'en occupe.", "Je m'apprête à envoyer un message. Tu valides ?"],
+        id="nothing in common"),
+    pytest.param(
+        "Le premier point.\n\nLe deuxième point.\n\nLe troisième point.\n\nVoilà tout.",
+        None,
+        ["Le premier point.", "Le deuxième point.", "Le troisième point.", "Voilà tout."],
+        id="paragraphs"),
+    # No space follows a full-width stop.
+    pytest.param(
+        "今日は雨です。傘は必要です。気をつけてね",
+        None,
+        ["今日は雨です。", "傘は必要です。", "気をつけてね"],
+        id="full-width stops"),
+    pytest.param(
+        "Le premier point.\n\nLe deuxième point.\n\nLe troisième point.\n\nEt c'est bien tout.",
+        "Le premier point.\n\nLe deuxième point.\n\nLe troisième point.\n\nEt c'est bien tout.\n",
+        ["Le premier point.", "Le deuxième point.", "Le troisième point.", "Et c'est bien tout."],
+        id="all of it said already"),
+])
+
+
+@_FINS
+def test_nothing_of_her_reply_is_lost_or_said_twice(reponse, ecrit, dit):
+    listener = _listener()
+
+    _tour(listener, reponse, ecrit)
+
+    assert _entendu(listener) == dit
+
+
+@_FINS
+def test_the_window_opens_once_however_the_reply_ends(reponse, ecrit, dit):
+    """Something left to say, all of the reply or nothing: the callback goes
+    out once, after everything."""
+    listener = _listener()
+
+    _tour(listener, reponse, ecrit)
+
+    *avant, dernier = _rappels(listener)
+    assert avant == [None] * len(avant)
+    assert dernier is not None
+
+
+@_FINS
+def test_whatever_she_said_is_in_the_echo_reference(reponse, ecrit, dit):
+    """A sentence written before a tool call comes back through the
+    microphone like any other."""
+    listener = _listener()
+
+    _tour(listener, reponse, ecrit)
+
+    assert listener.echo_detector.her_reply_as_said == " ".join(dit)
+
+
+def test_the_answer_is_whole_after_a_tool_the_model_announced():
+    """Through the reply engine: it hands her what the model writes on every
+    call of a turn, the one that asks for a tool included, and returns the
+    answer alone."""
+    from src.jarvis.memory.conversation import DialogueMemory
+    from src.jarvis.tools.types import ToolExecutionResult
+    from tests.test_distinct_calls_of_one_tool import _answer, _call, _engine_patches
+    from tests.test_engine_tool_carryover_guard import _mock_cfg
+
+    demande = _call("getWeather", {"location": "Paris"}, "c1")
+    demande["message"]["content"] = "Je vérifie la météo de demain.\n\n"
+    appels = iter([demande, _answer("Il fera douze degrés à Paris. Prends un manteau.")])
+
+    def modele(*, on_token, **_kwargs):
+        reponse = next(appels)
+        on_token(reponse["message"]["content"])
+        return reponse
+
+    listener = _listener()
+    listener.cfg = _mock_cfg()
+    listener.dialogue_memory = DialogueMemory()
+    with ExitStack() as pile:
+        for remplace in _engine_patches(select=["getWeather"]) + [
+            patch("src.jarvis.reply.engine.plan_query", return_value=[]),
+            patch("src.jarvis.reply.engine.chat_with_messages", side_effect=modele),
+            patch("src.jarvis.reply.engine.run_tool", return_value=ToolExecutionResult(
+                success=True, reply_text="Paris: 12°C.")),
+            patch("src.jarvis.listening.listener.get_latency_journal"),
+        ]:
+            pile.enter_context(remplace)
+        listener._dispatch_query(_tour_en_cours())
+
+    assert _entendu(listener) == [
+        "Je vérifie la météo de demain.", "Il fera douze degrés à Paris.", "Prends un manteau."]
+
+
+def test_a_sentence_her_voice_refused_is_not_lost():
+    """Delivery that fails mid-reply costs a repetition, never words."""
+    listener = _listener()
+    refusee = "La température atteint vingt-quatre degrés."
+
+    def speak(texte, **_kwargs):
+        if texte == refusee:
+            raise RuntimeError("no voice")
+
+    listener.tts.speak.side_effect = speak
+
+    _tour(listener, REPONSE + " Bonne journée.")
+
+    assert refusee in _dit(listener)[-1]

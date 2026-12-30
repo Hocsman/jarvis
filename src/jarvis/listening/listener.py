@@ -47,6 +47,7 @@ from .intent_judge import (
 )
 from ..debug import debug_log
 from ..latency import get_latency_journal
+from ..output.streaming import SentenceStreamer, unsaid
 from ..state import JarvisState, get_jarvis_state
 from ..utils.location import is_location_available
 
@@ -869,10 +870,10 @@ class VoiceListener(threading.Thread):
         # it is on. Announced here rather than at stream-open so a failure
         # to query the audio device cannot swallow the notice.
         self._input_device_name = ""
-        # How much of the current reply streaming already spoke. Read by
-        # `_speak_reply` to know whether it has a tail to say or a whole
-        # reply, and reset when the turn ends.
-        self._streamed_chars = 0
+        # The sentences of the turn in hand she said while the model was
+        # writing. `_speak_reply` takes them off the reply to find what is
+        # left to say, and they are forgotten when the turn ends.
+        self._streamed_sentences: list[str] = []
         self._capture = UtteranceCapture.from_env()
         self._capture.announce()
 
@@ -1020,10 +1021,8 @@ class VoiceListener(threading.Thread):
         if not (self.tts and self.tts.enabled):
             return None
 
-        from ..output.streaming import SentenceStreamer
-
         decoupeur = SentenceStreamer()
-        self._streamed_chars = 0
+        self._streamed_sentences = []
 
         def _sur_jeton(delta: str) -> None:
             try:
@@ -1033,12 +1032,12 @@ class VoiceListener(threading.Thread):
                             return
                         if turn.answer_said_at is None:
                             turn.answer_said_at = time.time()
-                        self.track_tts_start(phrase, continues=self._streamed_chars > 0)
+                        self.track_tts_start(phrase, continues=bool(self._streamed_sentences))
                         self.tts.speak(phrase, language=turn.language)
-                    self._streamed_chars += len(phrase) + 1
+                    self._streamed_sentences.append(phrase)
             except Exception as e:
-                # Never let delivery break generation: the buffered path
-                # at the end still says the whole reply.
+                # Never let delivery break generation: what she could not
+                # say is still part of what `_speak_reply` finds left.
                 debug_log(f"streaming TTS chunk failed, falling back: {e}", "voice")
 
         return _sur_jeton
@@ -2768,7 +2767,7 @@ class VoiceListener(threading.Thread):
             finally:
                 journal.flush()
         finally:
-            self._streamed_chars = 0
+            self._streamed_sentences = []
 
     def _note_question_asked(self, turn: _Turn, waiting_before) -> Optional[_AskedQuestion]:
         """The spoken question this turn's reply ends on, if it raised one."""
@@ -2829,33 +2828,21 @@ class VoiceListener(threading.Thread):
                 if self.echo_detector:
                     self.echo_detector._tts_exact_duration = duration
 
-            # What streaming already said, if anything. The chunks are
-            # spoken as they close; what is left here is the tail — and
-            # when the last sentence ended on punctuation there is none,
-            # so the completion callback rides the end-of-reply marker
-            # instead. It has to fire exactly once, after everything:
-            # firing per chunk would open the hot window mid-reply and
-            # invite her own next sentence in as a follow-up.
-            deja_dit = self._streamed_chars
-            self._streamed_chars = 0
-
-            if deja_dit:
-                reste = reply[deja_dit:].strip()
-                debug_log(f"TTS tail after streaming ({len(reste)} chars)", "voice")
-                if reste:
-                    self.track_tts_start(reste, continues=True)
-                self.tts.speak(reste, completion_callback=_on_tts_complete,
-                               duration_callback=_on_duration_known,
-                               language=language)
-                return
-
-            # Track TTS start for echo detection with actual text
-            self.track_tts_start(reply)
-            debug_log(f"starting TTS for reply ({len(reply)} chars)", "voice")
-
-            self.tts.speak(reply, completion_callback=_on_tts_complete,
-                          duration_callback=_on_duration_known,
-                          language=language)
+            # What is left to say: the whole reply when none of it was said
+            # as it was written, nothing when all of it was. Then the
+            # completion callback rides the end-of-reply marker instead.
+            # It has to fire exactly once, after everything: firing per
+            # chunk would open the hot window mid-reply and invite her own
+            # next sentence in as a follow-up.
+            said, self._streamed_sentences = self._streamed_sentences, []
+            left = unsaid(reply, " ".join(said))
+            debug_log(f"starting TTS for reply ({len(left)} of {len(reply)} chars left, "
+                      f"after {len(said)} streamed sentences)", "voice")
+            if left:
+                self.track_tts_start(left, continues=bool(said))
+            self.tts.speak(left, completion_callback=_on_tts_complete,
+                           duration_callback=_on_duration_known,
+                           language=language)
         else:
             debug_log(f"no TTS output: reply={bool(reply)}, tts={bool(self.tts)}, enabled={getattr(self.tts, 'enabled', False) if self.tts else False}", "voice")
             # Stop thinking tune if no TTS response
