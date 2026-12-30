@@ -845,9 +845,8 @@ def real_model_config(_bac_a_sable, request, monkeypatch):
     the rest of the test (``fence_the_home``): ``HOME`` and ``USERPROFILE``
     name an empty folder in the sandbox. ``localFiles``, which roots itself
     at the home folder, reaches only that folder, and refuses the user's
-    files and the repository alike. The places the location helpers read
-    from their caches in the real home when imported are set aside, and
-    their cache files move into the sandbox. The settings are loaded before
+    files and the repository alike. The location helpers start from empty
+    caches, whose files are in the sandbox. The settings are loaded before
     the move, since the configuration file is found from the home folder;
     the guards that keep the user's data home out of the evals measure
     against the one the run started with (``THE_USERS_DATA_HOME``).

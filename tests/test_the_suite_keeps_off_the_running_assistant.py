@@ -14,12 +14,13 @@ its files are within reach of what they run:
   reads them when it is imported and writes them after a lookup.
 
 ``assistant_guard.py`` blanks the four variables and gives the run a temp
-directory and location caches of its own, before anything imports the app, so
-that nothing a run does is given the assistant's: not a test's body, not a
-wider fixture, not a program either starts. It then refuses a program whose
-environment leads it to the assistant all the same, and fails the test that
-started it. These tests hold it to that in both suites, and never put the
-developer's own files at stake: each uses stand-ins in a directory of its own.
+directory of its own, before anything imports the app, so that nothing a run
+does is given the assistant's: not a test's body, not a wider fixture, not a
+program either starts. The places are the exception, kept from the run's own
+process alone. It then refuses a program whose environment leads it to the
+assistant all the same, and fails the test that started it. These tests hold it
+to that in both suites, and never put the developer's own files at stake: each
+uses stand-ins in a directory of its own.
 
 The assistant's crash files and its lock are within reach of the desktop app's
 own tests alone. ``test_desktop_app.py`` gives each of them a home of its own,
@@ -34,7 +35,7 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -69,18 +70,19 @@ class StartedBesideIt:
     CASE: Path
     LOG = "a line of the assistant's own\n"
     STATE = "idle"
-    LONG_AGO, NOW = "2020-01-01T00:00:00+00:00", datetime.now(timezone.utc).isoformat()
     # The app reads back a place for as many minutes as its ``ttl``, and an
     # address for an hour. It drops the rest, so it never writes a file back as
-    # it was.
+    # it was. A day ahead is good however long the run takes to come to it.
+    EXPIRED = "2020-01-01T00:00:00+00:00"
+    GOOD = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
     PLACES = {
         "location_cache.json": {
-            "203.0.113.42": {"data": {"city": "Port-Ondine"}, "ts": NOW, "ttl": 60},
-            "203.0.113.43": {"data": {"city": "Val-Ondine"}, "ts": LONG_AGO, "ttl": 60},
+            "203.0.113.42": {"data": {"city": "Port-Ondine"}, "ts": GOOD, "ttl": 60},
+            "203.0.113.43": {"data": {"city": "Val-Ondine"}, "ts": EXPIRED, "ttl": 60},
         },
         "cgnat_cache.json": {
-            "100.64.0.9": {"ts": NOW, "resolved": "8.8.8.8"},
-            "100.64.0.10": {"ts": LONG_AGO, "resolved": "8.8.4.4"},
+            "100.64.0.9": {"ts": GOOD, "resolved": "8.8.8.8"},
+            "100.64.0.10": {"ts": EXPIRED, "resolved": "8.8.4.4"},
         },
     }
 
@@ -92,8 +94,8 @@ class StartedBesideIt:
         (assistant / "recordings").mkdir()
         (assistant / "temp").mkdir()
         (assistant / "temp" / "jarvis_state").write_text(self.STATE, encoding="utf-8")
-        # A database no lookup can read: the app keeps a lookup that failed there
-        # as it keeps one that succeeded.
+        # A database no lookup can read. One that fails there writes both files
+        # as well.
         (self.data(assistant) / "geoip").mkdir(parents=True)
         (self.data(assistant) / "geoip" / "GeoLite2-City.mmdb").write_bytes(b"unreadable")
         for name, places in self.PLACES.items():
@@ -262,9 +264,25 @@ class TestTheGuard:
 
         assert found.stdout.strip() == ascii(str(tmp_path))
 
+    @pytest.mark.parametrize(
+        "variable", ["JARVIS_VOICE_DEBUG", "JARVIS_SAVE_AUDIO", "JARVIS_DUMP_PROMPTS"]
+    )
+    def test_a_program_a_dotenv_file_could_turn_a_diagnostic_on_for_is_refused(
+        self, tmp_path, monkeypatch, variable
+    ):
+        """``load_settings()`` fills in what a program was not given."""
+        monkeypatch.delenv(variable)
+
+        self.assert_refused(tmp_path, variable)
+
     @pytest.mark.parametrize("variable", assistant_guard.TEMP_DIR_VARIABLES)
     def test_a_program_given_the_temp_directory_is_refused(self, temp_dir, tmp_path, variable):
         self.assert_refused(tmp_path, "its temp directory", **{variable: str(temp_dir)})
+
+    @pytest.mark.skipif(os.name != "nt", reason="these are two variables elsewhere")
+    def test_a_program_given_it_under_a_name_in_another_case_is_refused(self, temp_dir, tmp_path):
+        """A Python program is left with the last of the two."""
+        self.assert_refused(tmp_path, "its temp directory", Temp=str(temp_dir))
 
     def test_a_program_that_inherits_the_temp_directory_is_refused(
         self, temp_dir, tmp_path, monkeypatch
@@ -316,7 +334,10 @@ class TestTheGuard:
 
     def test_an_environment_of_bytes_is_read_as_well(self, log, temp_dir):
         """POSIX takes one."""
-        given = {"JARVIS_DEBUG_FILE": log, "TMPDIR": temp_dir}
+        given = {
+            **dict.fromkeys(assistant_guard.SWITCHES, " "),
+            "JARVIS_DEBUG_FILE": log, "TMPDIR": temp_dir,
+        }
         in_bytes = {os.fsencode(name): os.fsencode(value) for name, value in given.items()}
 
         assert len(assistant_guard.reached_by(b"/usr/bin/python3", in_bytes)) == 2

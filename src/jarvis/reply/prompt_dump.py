@@ -14,6 +14,10 @@ PII). Users opt in only when hunting a bug.
 
 Files are written to `~/.local/share/jarvis/prompts/` as per-turn JSON so
 each dump is self-contained and easy to `cat` or paste into a test.
+
+A run of `tests/` or `evals/` blanks the variable (`tests/assistant_guard.py`),
+so it adds nothing to the user's dumps. A test that wants one sets it, with a
+home directory of its own.
 """
 
 from __future__ import annotations

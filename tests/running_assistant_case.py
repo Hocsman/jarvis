@@ -43,7 +43,9 @@ import src.jarvis.utils.location
 
 SRC_DIR = Path(__file__).resolve().parent.parent / "src"
 
-# The settings that have the app write to files of the developer's own.
+# The settings that have the app write to files of the developer's own. Written
+# out rather than taken from ``assistant_guard``, so that one dropped there fails
+# here.
 SETTINGS = (
     "JARVIS_DEBUG_FILE", "JARVIS_VOICE_DEBUG", "JARVIS_DUMP_PROMPTS", "JARVIS_SAVE_AUDIO",
 )

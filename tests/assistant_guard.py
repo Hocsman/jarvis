@@ -10,9 +10,13 @@ environment, which leads to files of the assistant's:
 * its prompts, which ``JARVIS_DUMP_PROMPTS`` has it keep, and the places it was
   found in, both below the home directory.
 
-``keep_the_run_off_it()`` takes them out of the run's reach. The ``conftest.py``
-of the tests and the one of the evals call it before anything imports the app,
-and the programs a run starts get their environment from the run's.
+``keep_the_run_off_it()`` takes them out of the run's reach, and arms the guard
+below first. The ``conftest.py`` of the tests and the one of the evals call it
+before anything imports the app, and the programs a run starts get their
+environment from the run's. Both files also import two names from here:
+``pytest_runtest_teardown``, which fails a test on what was refused while it
+ran, and ``_pytest_keeps_its_own_directories``, which leaves what a failed test
+wrote where pytest keeps it.
 
 The guard is what notices a program that was given one of them all the same.
 What it protects is what the environment the run started in names. ``arm()``
@@ -24,11 +28,14 @@ From then on a program is refused, before it starts, when its environment
   ``JARVIS_SAVE_AUDIO`` (a test may name its own there);
 * sets ``JARVIS_DUMP_PROMPTS`` without a home directory of its own in ``HOME``,
   or in ``USERPROFILE`` on Windows;
+* leaves out one of the settings that turn a diagnostic on, which
+  ``load_settings()`` then fills in from a ``.env``;
 * names the assistant's temp directory in ``TMPDIR``, ``TEMP`` or ``TMP``;
-* names no directory that exists in any of those three, as one written out from
-  nothing does: Python then finds the system's temp directory by itself. Only
-  ``ldconfig`` is let through, which runs none of the app's code: ``ctypes``
-  gives it such an environment on Linux, to find a library.
+* names no directory that exists in any of those three: Python then finds the
+  system's temp directory by itself.
+
+Only ``ldconfig`` may be given an environment written out from nothing. It runs
+none of the app's code, and ``ctypes`` gives it one on Linux, to find a library.
 
 The refusal raises ``ReachesTheRunningAssistant`` and is recorded. The code
 under test may swallow it, so the test fails at teardown on the record, naming
@@ -38,6 +45,10 @@ The guard sees the programs started through ``subprocess``, ``asyncio``'s
 among them. It does not see one started any other way (``os.system``,
 ``multiprocessing``, Qt), which is clear of the assistant as long as it
 inherits the run's own environment.
+
+Nor does it see one that looks a place up. The places are out of reach of the
+run's own process alone: a program finds them in the home directory, which it
+shares with the developer.
 
 ``tests/test_the_suite_keeps_off_the_running_assistant.py`` holds this module to
 all of it, in both suites.
@@ -60,9 +71,11 @@ from config_guard import key
 LOG_VARIABLE = "JARVIS_DEBUG_FILE"
 RECORDINGS_VARIABLE = "JARVIS_SAVE_AUDIO"
 PROMPTS_VARIABLE = "JARVIS_DUMP_PROMPTS"
-DIAGNOSTIC_VARIABLES = (
-    LOG_VARIABLE, "JARVIS_VOICE_DEBUG", RECORDINGS_VARIABLE, PROMPTS_VARIABLE,
-)
+# Those that turn the writing on. A program may be left without the log's name,
+# as the face's client leaves the renderer: nothing goes to the log while
+# ``JARVIS_VOICE_DEBUG`` is blank.
+SWITCHES = ("JARVIS_VOICE_DEBUG", RECORDINGS_VARIABLE, PROMPTS_VARIABLE)
+DIAGNOSTIC_VARIABLES = (LOG_VARIABLE, *SWITCHES)
 
 # What names the temp directory, in the order ``tempfile`` reads them.
 TEMP_DIR_VARIABLES = ("TMPDIR", "TEMP", "TMP")
@@ -104,7 +117,7 @@ def keep_the_run_off_it() -> None:
     keep them; and a Windows program does not inherit an empty one.
 
     The run gets a temp directory of its own, for this process and for every
-    program it starts, and keeps the places it looks up there.
+    program it starts. This process keeps the places it looks up there.
     """
     global _system_temp_dir
     if _system_temp_dir is not None:
@@ -120,19 +133,23 @@ def keep_the_run_off_it() -> None:
     for name in TEMP_DIR_VARIABLES:
         os.environ[name] = run_temp_dir
     tempfile.tempdir = run_temp_dir
-    _keep_the_places_looked_up_in(Path(run_temp_dir))
+    keep_the_places_looked_up_in(Path(run_temp_dir))
 
 
-def _keep_the_places_looked_up_in(directory: Path) -> None:
-    """The location module names its two files from the home directory and
-    reads them when it is imported, so what it read is dropped as well: no
-    test starts from a place the developer was found in."""
+def keep_the_places_looked_up_in(directory: Path, replace=setattr) -> None:
+    """Have the app look places up from empty caches, whose files are in
+    ``directory``.
+
+    The location module names its two files from the home directory and reads
+    them when it is imported, so what it read is set aside as well: nothing is
+    answered from a place the developer was found in. ``replace`` is for a
+    caller that puts it all back, with ``monkeypatch.setattr``."""
     for name in LOCATION_MODULES:
         location = importlib.import_module(name)
-        location._LOCATION_CACHE_FILE = directory / "location_cache.json"
-        location._CGNAT_CACHE_FILE = directory / "cgnat_cache.json"
-        location._location_cache.clear()
-        location._cgnat_resolution_cache.clear()
+        replace(location, "_LOCATION_CACHE_FILE", directory / "location_cache.json")
+        replace(location, "_CGNAT_CACHE_FILE", directory / "cgnat_cache.json")
+        replace(location, "_location_cache", {})
+        replace(location, "_cgnat_resolution_cache", {})
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -177,8 +194,12 @@ def temp_dirs_named_by(environment: Mapping[str, str]) -> FrozenSet[str]:
 
 def reached_by(executable, environment: Mapping) -> List[str]:
     """What of the assistant's a program started this way reaches."""
-    # POSIX takes names and values as bytes too.
-    given = {os.fsdecode(name): os.fsdecode(value) for name, value in environment.items()}
+    # POSIX takes names and values as bytes too. Windows takes a name in any
+    # case, and leaves a Python program with the last of two spellings.
+    spelt = str.upper if os.name == "nt" else str
+    given = {
+        spelt(os.fsdecode(name)): os.fsdecode(value) for name, value in environment.items()
+    }
     variables = ", ".join(TEMP_DIR_VARIABLES)
     reached = []
     if named_by(given, LOG_VARIABLE) & _logs:
@@ -189,12 +210,19 @@ def reached_by(executable, environment: Mapping) -> List[str]:
         home = named_by(given, HOME_VARIABLE)
         # Named none, Python finds the developer's by itself.
         if not home or home & _homes:
-            reached.append(f"its prompts ({PROMPTS_VARIABLE} adds to them, in its home)")
+            reached.append(
+                f"its prompts ({PROMPTS_VARIABLE} adds to them, in the home directory: "
+                f"{HOME_VARIABLE} can name another)"
+            )
     temp_dirs = temp_dirs_named_by(given)
     if temp_dirs & _temp_dirs:
         reached.append(f"its temp directory (one of {variables} names it)")
-    elif not temp_dirs and os.path.basename(os.fsdecode(executable or "")) != "ldconfig":
-        reached.append(f"its temp directory (none of {variables} names another)")
+    if os.path.basename(os.fsdecode(executable or "")) != "ldconfig":
+        if not temp_dirs:
+            reached.append(f"its temp directory (none of {variables} names another)")
+        left_out = [name for name in SWITCHES if name not in given]
+        if left_out:
+            reached.append(f"what a .env turns on ({', '.join(left_out)} left out)")
     return reached
 
 
@@ -214,7 +242,8 @@ def _refuse(refusal: str):
     _refusals.append(refusal)
     raise ReachesTheRunningAssistant(
         f"this run keeps off the running assistant: {refusal}. "
-        "Make the program's environment from os.environ."
+        "Make the program's environment from os.environ, with places of its own "
+        "for what it turns on."
     )
 
 
@@ -230,7 +259,8 @@ def report(nodeid: str, refusals: List[str]) -> str:
     return (
         f"{len(refusals)} program(s) that would reach the running assistant were "
         f"refused by the end of {nodeid}; make a program's environment from "
-        "os.environ, which conftest.py keeps clear of it:\n"
+        "os.environ, which conftest.py keeps clear of it, with places of its own "
+        "for what it turns on:\n"
         + "\n".join(f"  - {refusal}" for refusal in refusals)
     )
 
