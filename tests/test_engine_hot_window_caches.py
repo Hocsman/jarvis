@@ -157,8 +157,8 @@ def test_router_fallback_to_all_tools_is_not_cached(
     Field trace (2026-05-03): user said "navigate to youtube.com". The router
     LLM flaked, fell open to ~41 tools, the cache stored that, every
     subsequent navigate attempt replayed the cached 41-tool set, and the small
-    chat model produced an empty reply ("Sorry, I had trouble processing
-    that"). Pre-#281 this didn't happen because the router re-rolled per turn.
+    chat model produced an empty reply (he was told ``NO_ANSWER_REPLY``).
+    Pre-#281 this didn't happen because the router re-rolled per turn.
     """
     from src.jarvis.tools.registry import offered_builtin_tools
 

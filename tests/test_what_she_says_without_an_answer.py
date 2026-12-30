@@ -36,7 +36,7 @@ _HALF_A_DATA_DUMP = '{"location": "Paris", "daily": [{"temperature_2m_max": 12.4
 
 # What he plausibly says next, as Whisper writes it. Not a lexicon the code
 # matches on: it is the corpus the wording is measured against. It holds
-# nothing that takes up her own words ("je reformule", "tu peux me répondre ?",
+# nothing too close to her own words ("je reformule", "tu peux me répondre ?",
 # "c'est quoi l'assistant de configuration ?"): in the window after any reply
 # of hers that is taken for her voice coming back, and no wording avoids it.
 # Nor does it hold what ends the exchange ("merci", "tant pis", "annule"):

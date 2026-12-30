@@ -577,9 +577,8 @@ def test_direct_exec_fires_despite_prior_query_tool_carryover(
     message list — including those from dialogue carryover — so a plan with
     one tool step appeared 'already done' whenever the prior turn used any
     tool, and direct-exec silently skipped the current query's tool call.
-    The LLM then produced an empty reply → 'Sorry, I had trouble processing
-    that'. This test verifies direct-exec fires correctly when carryover is
-    present.
+    The LLM then produced an empty reply → ``NO_ANSWER_REPLY``. This test
+    verifies direct-exec fires correctly when carryover is present.
     """
     from jarvis.reply import engine as engine_mod
     from jarvis.tools.types import ToolExecutionResult

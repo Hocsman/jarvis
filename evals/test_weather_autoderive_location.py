@@ -7,8 +7,8 @@ Field failures captured 2026-04-20 and 2026-04-21:
     are you asking about?" without calling the tool.
   - 2026-04-21 "How's the weather, Jarvis?": with ten prior diary entries
     about weather loaded (~890 char digest), gemma produced malformed
-    output and the engine shipped the canned fallback "I had trouble
-    understanding that request." The tool was never invoked.
+    output and the engine shipped its canned fallback for an answer nobody
+    could read. The tool was never invoked.
 
 The tool's description explicitly states it uses the user's current location
 when none is given. This eval asserts the model respects that contract
