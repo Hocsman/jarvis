@@ -441,6 +441,15 @@ class TestQuickStopAction:
         )
 
 
+@pytest.fixture
+def a_home_of_its_own(tmp_path, monkeypatch):
+    """The app keeps its crash files under the user's home, where a Jarvis
+    running beside the suite has its own."""
+    for name in ("HOME", "USERPROFILE", "LOCALAPPDATA"):
+        monkeypatch.setenv(name, str(tmp_path))
+
+
+@pytest.mark.usefixtures("a_home_of_its_own")
 class TestGetCrashPaths:
     """Tests for get_crash_paths() function."""
 
@@ -488,6 +497,7 @@ class TestGetCrashPaths:
             assert "Library" in str(crash_log) or "Logs" in str(crash_log)
 
 
+@pytest.mark.usefixtures("a_home_of_its_own")
 class TestCrashMarkerFunctions:
     """Tests for mark_session_started() and mark_session_clean_exit()."""
 
@@ -533,6 +543,7 @@ class TestCrashMarkerFunctions:
         mark_session_clean_exit()
 
 
+@pytest.mark.usefixtures("a_home_of_its_own")
 class TestCheckPreviousCrash:
     """Tests for check_previous_crash() function."""
 
