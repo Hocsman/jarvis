@@ -237,8 +237,7 @@ class TestWhatDoesNotCutHerReply:
 
     @patch("builtins.print")
     def test_words_said_while_she_asks_her_question_before_acting(self, _print, canceller):
-        """They come before her question and are set aside when their turn
-        comes: cut, her question would never be heard."""
+        """Cut, her question would never be heard."""
         listener, tts = _create_listener()
         _her_question_waits(listener)
         listener._asked = _AskedQuestion(_ASKED_ID, _Turn("archive mes photos"))
