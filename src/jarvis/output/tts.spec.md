@@ -124,8 +124,8 @@ completion callback is the end-of-reply marker: it speaks nothing, and
 when the engine reaches it, after everything queued before it has been
 said, it fires its callback (for Kyutai, the player reaches it, so the
 marker waits for the audio of the items before it to finish playing). A
-streamed reply whose last sentence ended on punctuation leaves no tail
-for the callback to ride on, so it travels as a marker of its own
+streamed reply with no words left to say has no text for the callback to
+ride on, so it travels as a marker of its own
 (`streaming.spec.md`, "One reply is still one turn").
 
 **Callbacks belong to their item.** They are queued with the text and

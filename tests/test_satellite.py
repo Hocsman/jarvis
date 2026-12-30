@@ -255,7 +255,15 @@ class TestAConversation:
          ["Le premier point.", "Le deuxième point.", "Le troisième point.", "Voilà tout."]),
         (["傘は必要です。", "今日は雨です。明日"], "傘は必要です。今日は雨です。明日は晴れます。",
          ["傘は必要です。", "今日は雨です。", "明日は晴れます。"]),
-    ], ids=["asked first", "looked it up", "paragraphs", "no spaces"])
+        # Her answer is in the words her announcement ended on.
+        (["Je vérifie si c'est Lyon ou Paris. ", "Paris."], "Paris.",
+         ["Je vérifie si c'est Lyon ou Paris.", "Paris."]),
+        # Nothing came between her announcement and her answer.
+        (['Je regarde."Salut" veut dire bonjour. ', "Voilà tout."],
+         '"Salut" veut dire bonjour. Voilà tout.',
+         ['Je regarde."Salut" veut dire bonjour.', "Voilà tout."]),
+    ], ids=["asked first", "looked it up", "paragraphs", "no spaces", "the same words",
+            "run together"])
     def test_nothing_of_her_reply_is_lost_or_said_twice(self, house, tokens, reply, spoken):
         her = Her(tokens=tokens, reply=reply)
         device = Device(house(her))

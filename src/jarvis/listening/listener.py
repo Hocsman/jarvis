@@ -871,9 +871,11 @@ class VoiceListener(threading.Thread):
         # to query the audio device cannot swallow the notice.
         self._input_device_name = ""
         # The sentences of the turn in hand she said while the model was
-        # writing. `_speak_reply` takes them off the reply to find what is
-        # left to say, and they are forgotten when the turn ends.
+        # writing, forgotten when the turn ends, and what cuts them, which
+        # holds the text not closed yet. `_speak_reply` finds what is left to
+        # say from the two.
         self._streamed_sentences: list[str] = []
+        self._sentence_streamer = SentenceStreamer()
         self._capture = UtteranceCapture.from_env()
         self._capture.announce()
 
@@ -1021,7 +1023,7 @@ class VoiceListener(threading.Thread):
         if not (self.tts and self.tts.enabled):
             return None
 
-        decoupeur = SentenceStreamer()
+        decoupeur = self._sentence_streamer = SentenceStreamer()
         self._streamed_sentences = []
 
         def _sur_jeton(delta: str) -> None:
@@ -1038,7 +1040,8 @@ class VoiceListener(threading.Thread):
             except Exception as e:
                 # Never let delivery break generation: what she could not
                 # say is still part of what `_speak_reply` finds left.
-                debug_log(f"streaming TTS chunk failed, falling back: {e}", "voice")
+                debug_log(f"sentence not taken by the voice, left for the end of the reply: {e}",
+                          "voice")
 
         return _sur_jeton
 
@@ -2780,11 +2783,12 @@ class VoiceListener(threading.Thread):
 
     def _speak_reply(self, reply: Optional[str], on_spoken=None,
                      language: Optional[str] = None, asks: Optional[str] = None) -> None:
-        """Say one reply, and do the echo bookkeeping that goes with it.
+        """Say what is left of one reply, and do the echo bookkeeping that
+        goes with it.
 
-        The only place anything is spoken. A sentence said without being
-        recorded here is one the echo detector will not recognise coming
-        back, so she answers herself.
+        `_speak_as_it_comes` may have said its first sentences. There as
+        here, what she says is recorded with the echo detector: a sentence
+        it does not recognise coming back is one she answers herself.
 
         ``on_spoken`` fires when the speech finished — not when it
         started, and not at all when it was interrupted, because
@@ -2822,24 +2826,34 @@ class VoiceListener(threading.Thread):
                     except Exception as e:
                         debug_log(f"delivery callback raised, ignoring: {e}", "voice")
 
-            # Duration callback to update echo detector with exact timing (Piper only)
+            # Duration callback to update echo detector with exact timing
             def _on_duration_known(duration: float):
                 debug_log(f"TTS exact duration: {duration:.2f}s", "voice")
                 if self.echo_detector:
                     self.echo_detector._tts_exact_duration = duration
 
-            # What is left to say: the whole reply when none of it was said
-            # as it was written, nothing when all of it was. Then the
-            # completion callback rides the end-of-reply marker instead.
-            # It has to fire exactly once, after everything: firing per
-            # chunk would open the hot window mid-reply and invite her own
-            # next sentence in as a follow-up.
+            # What is left to say: the end of the reply as a rule, all of it
+            # when none was said as it was written, nothing when all was. A
+            # question he is to approve is said whole whatever was said before
+            # it: his yes is worth what he heard.
             said, self._streamed_sentences = self._streamed_sentences, []
-            left = unsaid(reply, " ".join(said))
-            debug_log(f"starting TTS for reply ({len(left)} of {len(reply)} chars left, "
+            held = self._sentence_streamer.flush()
+            left = reply if asks is not None else unsaid(reply, " ".join(said), held)
+            debug_log(f"saying what is left of the reply ({len(left)} of {len(reply)} chars, "
                       f"after {len(said)} streamed sentences)", "voice")
             if left:
                 self.track_tts_start(left, continues=bool(said))
+            if said and left and not any(map(str.isalnum, left)):
+                # The mark that closes « Avec plaisir ! », say. Her voice may
+                # make no sound of it, and a text without sound does not fire
+                # the callback it carries.
+                self.tts.speak(left, language=language)
+                left = ""
+            # Called with nothing left too: an empty text that carries the
+            # completion callback is the end-of-reply marker (`tts.spec.md`).
+            # The callback has to fire exactly once, after everything: firing
+            # per chunk would open the hot window mid-reply and invite her own
+            # next sentence in as a follow-up.
             self.tts.speak(left, completion_callback=_on_tts_complete,
                            duration_callback=_on_duration_known,
                            language=language)

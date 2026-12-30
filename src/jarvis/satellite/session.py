@@ -379,7 +379,7 @@ class Session:
             reply = self.brain.answer(heard.text, heard.language, on_token, turn)
             # The reply is the truth and the tokens are its preview: what the
             # preview did not cover is said now.
-            mouth.say(unsaid(reply or "", " ".join(spoken)))
+            mouth.say(unsaid(reply or "", " ".join(spoken), sentences.flush()))
         finally:
             said_something = mouth.finish()
         if said_something:

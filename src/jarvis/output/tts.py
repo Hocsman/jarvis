@@ -668,9 +668,9 @@ class ChatterboxTTS:
         if not text.strip() and completion_callback is None:
             return
         # Empty text with a callback is the end-of-reply marker. A streamed
-        # reply whose last sentence ends on punctuation leaves no tail, so
-        # the callback has nothing to ride on; it gets an item of its own,
-        # spoken after everything queued before it.
+        # reply with no words left to say has no text for the callback to
+        # ride on; it gets an item of its own, spoken after everything
+        # queued before it.
         # Lazy start the worker thread and lazy init on first speak
         if self._thread is None:
             self.start()
@@ -1192,9 +1192,9 @@ class PiperTTS:
         if not text.strip() and completion_callback is None:
             return
         # Empty text with a callback is the end-of-reply marker. A streamed
-        # reply whose last sentence ends on punctuation leaves no tail, so
-        # the callback has nothing to ride on; it gets an item of its own,
-        # spoken after everything queued before it.
+        # reply with no words left to say has no text for the callback to
+        # ride on; it gets an item of its own, spoken after everything
+        # queued before it.
         # Lazy start the worker thread
         if self._thread is None:
             self.start()
@@ -1721,9 +1721,9 @@ class KokoroTTS:
         if not text.strip() and completion_callback is None:
             return
         # Empty text with a callback is the end-of-reply marker. A streamed
-        # reply whose last sentence ends on punctuation leaves no tail, so
-        # the callback has nothing to ride on; it gets an item of its own,
-        # spoken after everything queued before it.
+        # reply with no words left to say has no text for the callback to
+        # ride on; it gets an item of its own, spoken after everything
+        # queued before it.
         if self._thread is None:
             self.start()
         # The callbacks travel with their text. Set on the engine, they

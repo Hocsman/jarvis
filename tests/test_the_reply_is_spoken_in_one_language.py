@@ -24,6 +24,7 @@ import pytest
 
 from src.jarvis.listening.echo_detection import EchoDetector
 from src.jarvis.listening.room_floor import RoomFloor
+from src.jarvis.output.streaming import SentenceStreamer
 
 
 def _listener(detected="fr"):
@@ -38,6 +39,7 @@ def _listener(detected="fr"):
     obj.state_manager = MagicMock()
     obj._room_floor = RoomFloor(frame_ms=20)
     obj._streamed_sentences = []
+    obj._sentence_streamer = SentenceStreamer()
     obj._reply_queue = None
     obj.dialogue_memory = None
     obj.tts.is_speaking.return_value = False
@@ -90,10 +92,14 @@ def test_a_reply_that_never_streamed_carries_the_language_it_was_heard_in():
 
 
 @pytest.mark.unit
-def test_every_part_of_a_streamed_reply_carries_the_same_language():
+@pytest.mark.parametrize("reply", [
+    REPLY,
+    "Il a répondu à son ami : « Avec plaisir ! »",
+], ids=["three sentences", "a closing mark left alone"])
+def test_every_part_of_a_streamed_reply_carries_the_same_language(reply):
     listener = _listener(detected="fr")
 
-    _tour(listener, REPLY)
+    _tour(listener, reply)
 
     langues = _languages(listener)
     assert len(langues) >= 3, "the reply should have been spoken in several pieces"
