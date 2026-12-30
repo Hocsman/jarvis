@@ -49,6 +49,7 @@ Two independent caches exist, each with in-memory and on-disk tiers:
 - Disk caches are loaded on module import and persisted after each successful lookup or CGNAT resolution.
 - Expired entries are discarded on load.
 - All cache reads and writes are protected by a module-level `threading.RLock` (`_cache_lock`) for thread safety.
+- The process that runs `tests/` or `evals/` starts from empty caches and keeps both files in the run's own temp directory, so it neither answers from the places the developer was found in nor changes them (`tests/test_the_suite_keeps_off_the_running_assistant.py`).
 
 ### GeoLite2 Database
 
