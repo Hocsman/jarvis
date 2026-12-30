@@ -2,10 +2,9 @@
 
 ## Why
 
-She writes the whole reply, then starts speaking it. On a three-sentence
-answer that is several seconds of silence where a person would already
-be talking — and the complaint that prompted this was exactly that: an
-exchange that should feel like one with another person.
+Writing a three-sentence answer takes several seconds, where a person
+would already be talking. So she speaks each sentence as it closes, while
+the model writes the next.
 
 The cost is not the model. A turn makes four cloud round-trips before she
 opens her mouth (intent judge, memory keywords, tool router, chat model),
@@ -15,9 +14,10 @@ Speaking each sentence as it closes reclaims the whole generation time,
 and it is the only lever that changes how the exchange *feels* rather
 than how long it takes.
 
-The plumbing exists. `on_token` runs from `run_reply_engine` through
-`chat_with_messages` to the backend. Nothing consumes it on the voice
-path.
+`on_token` runs from `run_reply_engine` through `chat_with_messages` to the
+backend. The listener and a satellite's session each hand the engine a
+callback that cuts the deltas into sentences (`SentenceStreamer`) and speaks
+them.
 
 ## The constraint that shapes everything
 
@@ -71,10 +71,11 @@ the reply keeps the floor it began with.
 
 ## Segmentation
 
-A sentence closes on terminal punctuation followed by whitespace or end
-of text: `.`, `!`, `?`, `…`, and their full-width counterparts `。`,
-`！`, `？` so the rule does not privilege a script. Punctuation is
-orthographic, not lexical — no word list, no language detection.
+A sentence closes on terminal punctuation: on a full-width mark (`。`, `！`,
+`？`) by itself, on `.`, `!`, `?` or `…` when whitespace follows, since those
+also stand in decimals, abbreviations and initials. The rule does not
+privilege a script, and it is orthographic, not lexical — no word list, no
+language detection.
 
 A chunk is spoken when it closes **and** carries enough to be worth a
 synthesis call; below that it waits for the next one. Decimals,
@@ -84,24 +85,45 @@ replaces, and the text reaching the user is unchanged.
 
 If the stream ends with an unterminated tail, that tail is spoken as-is.
 
-A sentence closes only when something follows its punctuation, so the last
-sentence of a reply, and the only one of a short reply, is not spoken while
-the reply is generated: the listener's reply thread speaks it as the tail
-once the engine returns. The latency journal relies on this (`jarvis/latency.spec.md`): the
-first sound of a short reply arrives after the engine returned.
+Nothing follows the last sentence of a reply, nor the only one of a short
+reply, so it is not spoken while the reply is generated, unless a full-width
+mark or a line end closes it: the listener's reply thread speaks it as the tail
+once the engine returns. The latency journal relies on this
+(`jarvis/latency.spec.md`): the first sound of a short reply arrives after the
+engine returned.
 
-On a satellite (`satellite/satellite.spec.md`) the tail is found by the words:
-`unsaid` takes off the reply its longest beginning that what he heard ends
-with, spaces aside. A sentence written before a tool call is no part of the
-reply, and takes nothing from it. When he has heard no beginning of the
-reply, all of it is said: words heard twice cost less than words lost.
+The tail is found in one way, on the computer and on a satellite
+(`satellite/satellite.spec.md`) alike, by `unsaid`. The sentences said while
+the model was writing and the text the streamer had not closed are together
+all it wrote, and the reply is the end of that. So what is left of the reply is
+what was not closed: all of it, when none of it was said. A sentence written
+before a tool call is no part of the reply and takes nothing from it, even when
+it ends in the words of the answer: "Paris." is still said after "Let me check
+whether it is Lyon or Paris.". Spaces are not compared: paragraphs, or
+full-width sentences with nothing between them, leave the same tail as
+sentences one space apart.
+
+The code may return something else than what was streamed, such as the question
+that asks for an approval, or the text of a JSON object. The longest beginning
+of that reply which the sentences said end with then counts as heard. When
+there is none, all of it is said: words heard twice cost less than words lost.
+
+A question that his spoken yes would settle is said whole whatever was said
+before it, on the computer and on a satellite, since that yes is worth what he
+heard. Words are compared as the model wrote them, which is not always what her
+voice says: a link that spells the question is read as "a page under" its site.
 
 ## What must not change
 
 **One reply is still one turn.** The completion callback that opens the
 hot window fires once, when the last chunk finishes — not per sentence.
 Firing per sentence would open the window mid-reply and invite her own
-next sentence in as a follow-up.
+next sentence in as a follow-up. On the computer the callback goes with the
+tail. When the sentences already said leave no tail, or one that has no letter
+and no digit, it goes with the end-of-reply marker queued behind
+(`tts.spec.md`): her voice may make no sound of the mark that closes
+`« Avec plaisir ! »`, and a text without sound does not fire the callback it
+carries.
 
 **Interruption still stops everything.** `stop` mid-reply drops the
 queued chunks as well as the one playing, and cancels what has not been
@@ -121,20 +143,22 @@ what is stored in dialogue memory is the whole text, assembled, exactly
 as today. Streaming is a delivery detail; it must not become a difference
 in what was said.
 
-**A tool-calling turn speaks nothing.** Only the final prose is spoken.
-A model may write a sentence before a tool call; that text is not the
-answer, and a backend that streams it would have it spoken and would
-shift the tail the listener computes from what was already said. The
-Anthropic backend, whose models often write one, holds text back while a
+**A tool-calling turn speaks nothing, as far as its backend can tell.** A
+model may write a sentence before a tool call; that text is not the answer.
+The Anthropic backend, whose models often write one, holds text back while a
 tool call can still follow (`src/jarvis/llm/llm.spec.md`, Anthropic,
-"Streaming"). The OpenAI-compatible backend streams content as it comes.
+"Streaming"). The OpenAI-compatible backend streams content as it comes, so
+such a sentence can be spoken: ahead of the answer, or run into its first
+sentence when no space follows it. The answer is still said whole.
 
 ## Failure
 
-Fails back, not open. If the backend does not stream, or streaming raises
-mid-reply, the reply is spoken whole by the existing path — the current
-behaviour is the fallback, so the worst case is today's latency rather
-than a lost answer.
+When the backend does not stream, nothing is said while the reply is being
+written, and all of it is left to say: that costs a wait, not words. A
+sentence her voice took and could not synthesise costs that sentence, on the
+computer as on a satellite. One the computer's voice would not take (its
+`speak` raises) is still part of what is left, and the sentences around it may
+then be heard twice.
 
 ## Testing
 
@@ -146,12 +170,20 @@ than a lost answer.
   alone, and his soft answer right after her last word still counts as a
   voice, while her own words coming back as she stops are still set aside
   as hers. A new reply reads it again.
-- The hot window opens once, after the last chunk.
+- The hot window opens once, after the last chunk, even when that chunk is
+  a closing mark alone.
 - A stop during chunk one leaves chunks two and three unspoken.
 - Every chunk and the tail of a reply carry the same language, even when
   another language is heard while it is being spoken.
 - The assembled text equals the non-streamed text, character for
   character.
-- On a satellite, nothing of the reply is lost or said twice, whether or not
-  something else was said before it and however its sentences are spaced.
+- On the computer and on a satellite, nothing of the reply is lost or said
+  twice, whether or not something else was said before it and however its
+  sentences are spaced.
+- What she said of a reply that was stopped, or that failed, takes nothing
+  from what she says next.
+- On the computer and on a satellite, a question that his spoken yes would
+  settle is said whole, even after a text that spells it.
+- A sentence the computer's voice would not take while the reply was being
+  written is still said.
 - The control: a backend without streaming still produces a spoken reply.

@@ -302,7 +302,15 @@ class TestAConversation:
          ["Le premier point.", "Le deuxième point.", "Le troisième point.", "Voilà tout."]),
         (["傘は必要です。", "今日は雨です。明日"], "傘は必要です。今日は雨です。明日は晴れます。",
          ["傘は必要です。", "今日は雨です。", "明日は晴れます。"]),
-    ], ids=["asked first", "looked it up", "paragraphs", "no spaces"])
+        # Her answer is in the words her announcement ended on.
+        (["Je vérifie si c'est Lyon ou Paris. ", "Paris."], "Paris.",
+         ["Je vérifie si c'est Lyon ou Paris.", "Paris."]),
+        # Nothing came between her announcement and her answer.
+        (['Je regarde."Salut" veut dire bonjour. ', "Voilà tout."],
+         '"Salut" veut dire bonjour. Voilà tout.',
+         ['Je regarde."Salut" veut dire bonjour.', "Voilà tout."]),
+    ], ids=["asked first", "looked it up", "paragraphs", "no spaces", "the same words",
+            "run together"])
     def test_nothing_of_her_reply_is_lost_or_said_twice(self, house, tokens, reply, spoken):
         her = Her(tokens=tokens, reply=reply)
         device = Device(house(her))
@@ -564,6 +572,8 @@ class TestHerQuestionThroughARobot:
         self.memory = DialogueMemory()
         self.done, self.ended = [], []
         self.breaks_down = False
+        # What the model writes before the code asks in its place.
+        self.written = ""
 
         def reply_engine(_db, cfg, _tts, text, conversation, *, origin, on_token, **_options):
             turn = conversation.begin_turn(origin)
@@ -573,6 +583,8 @@ class TestHerQuestionThroughARobot:
                 self.done.append(settled.action.tool)
                 return "C'est fait."
             self._ask(origin, CHANNEL_PAROLE, turn)
+            if self.written:
+                on_token(self.written)
             if self.breaks_down:
                 on_token("Je m'en occupe. Un")
                 raise RuntimeError("no model")
@@ -608,6 +620,23 @@ class TestHerQuestionThroughARobot:
         kitchen.hear_reply()
 
         assert self.done == ["sendMessage"]
+
+    @pytest.mark.parametrize("written", [
+        "Je m'apprête à envoyer un message. ",
+        "https://x.io/?Jem'apprêteàenvoyerunmessage. ",
+    ], ids=["the same words", "the same letters in a link"])
+    def test_the_question_he_is_to_approve_is_said_whole(self, robots, written):
+        """His yes is worth what he heard, and a link is read as "a page
+        under" its site: the letters in it are no words he heard."""
+        her, robot = robots
+        self.written = written
+        kitchen = robot("kitchen")
+
+        kitchen.ask()
+        kitchen.hear_reply()
+
+        assert [text for text, _ in her.rendered] == [
+            written.strip(), "Je m'apprête à envoyer un message. Tu valides ?"]
 
     def test_he_can_still_answer_once_the_robot_has_gone_back_to_sleep(self, robots):
         """It hangs up after a silence, and comes back when he wakes it."""
