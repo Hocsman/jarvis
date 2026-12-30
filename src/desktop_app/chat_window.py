@@ -1136,8 +1136,9 @@ class ChatWindow(QMainWindow):
     # --- Rendering helpers ----------------------------------------------
 
     def _append_user(self, text: str) -> None:
-        # Ordinal over the turns the memory holds: a row without one is a
-        # message the daemon never took, or a turn of a memory that is gone.
+        # Ordinal over the turns the memory counts: a row without one is a
+        # message the daemon never took or had no reply to, or a turn of a
+        # memory that is gone.
         user_index = 1 + sum(
             1 for m in self._messages
             if m.get("kind") == "user" and m.get("user_index") is not None

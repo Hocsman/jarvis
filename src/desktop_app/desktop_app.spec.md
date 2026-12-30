@@ -294,7 +294,7 @@ The desktop app registers callbacks with the daemon for:
 #### Bundled Mode (QThread)
 
 In bundled mode, the daemon runs in the same process, so callbacks can be set directly via `set_diary_update_callbacks()`. The DiaryUpdateDialog receives:
-- `on_chunks`: List of conversation chunks being summarized
+- `on_chunks`: List of conversation chunks being summarized, as they were said: the note that follows a lost reply is for the models (`reply.spec.md`, A Reply Lost After a Tool Ran)
 - `on_token`: Streaming tokens as the diary is generated
 - `on_status`: Status messages ("Writing diary entry...")
 - `on_complete`: Completion signal (success/failure)

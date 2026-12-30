@@ -17,6 +17,7 @@ The gate runs only when:
 
 1. The planner did **not** explicitly emit a `searchMemory` step. An explicit planner intent always wins; the gate does not second-guess it.
 2. There is at least one recent message in the hot window.
+3. Her last reply is not one that gives up (`FALLBACK_REPLIES`, `reply.spec.md`, Without an Answer). He then asks the same thing again: his own question would cover it, beside the result of a tool that ran before the reply was lost, and he has had no answer.
 
 When the planner returned an empty plan (fail-open), the gate is allowed to short-circuit. When the planner returned a concrete plan that doesn't include `searchMemory`, the engine is already skipping enrichment, so the gate is a no-op.
 

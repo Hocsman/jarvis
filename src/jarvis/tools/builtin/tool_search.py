@@ -216,7 +216,7 @@ class ToolSearchTool(Tool):
                 "tools",
             )
             return ToolExecutionResult(
-                success=True,
+                success=True, still_to_do=True,
                 reply_text="No additional tools found for that description.",
                 error_message=None,
             )
@@ -239,7 +239,7 @@ class ToolSearchTool(Tool):
             "tools",
         )
         return ToolExecutionResult(
-            success=True,
+            success=True, still_to_do=True,
             reply_text="\n".join(lines),
             error_message=None,
         )

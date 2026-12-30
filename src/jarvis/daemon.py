@@ -233,7 +233,10 @@ def set_diary_update_callbacks(
 
 def get_hot_window_messages() -> list:
     """Return the part of the current conversation the model reads word for
-    word, from the shared dialogue memory.
+    word, from the shared dialogue memory, as he was given it: without the
+    note that follows a lost reply, which is for the models, and without the
+    turns that got no reply, which the window does not count
+    (`reply/reply.spec.md`, "A Reply Lost After a Tool Ran").
 
     Used by the chat window to populate its transcript with any prior voice
     or text turns that are still warm in memory. Returns [] if memory is
@@ -242,7 +245,12 @@ def get_hot_window_messages() -> list:
     global _global_dialogue_memory
     if _global_dialogue_memory is None:
         return []
-    return _global_dialogue_memory.get_recent_messages()
+    from .reply.engine import as_she_said_it
+
+    return [
+        {**message, "content": as_she_said_it(message["content"])}
+        for message in _global_dialogue_memory.get_recent_messages(failed_turns=False)
+    ]
 
 
 def rewind_chat_to_user(user_index: int, content: str) -> bool:
@@ -1358,7 +1366,8 @@ def _check_and_update_diary(
                 return
 
             # Notify about chunks and status
-            _notify("chunks", pending_chunks)
+            from .reply.engine import as_she_said_it
+            _notify("chunks", [as_she_said_it(chunk) for chunk in pending_chunks])
             _notify("status", "Writing diary entry...")
 
             if verbose:
