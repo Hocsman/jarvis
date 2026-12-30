@@ -346,7 +346,7 @@ The daemon's shutdown (`_shut_down` in `jarvis/daemon.py`) is a sequence of step
 
 The console can be gone before the shutdown is over. In subprocess mode it is the pipe the desktop app reads, and the pipe closes when the app's process ends, whether or not the app waited for the daemon. The daemon's entry point (`python -m jarvis.main`) wraps stdout and stderr so that writing to the console never raises. A console that is gone (the pipe or the file beneath it reports an error, or there is no console at all) is given up for the rest of the run, and the shutdown goes on unchanged, diary included. A console that is still there and refuses one line is kept: a line it cannot encode goes out with what it cannot carry replaced, and any other refusal costs that one write, so the chat and diary events that follow still reach the desktop app.
 
-**The log file.** When `JARVIS_DEBUG_FILE` names a file, that entry point mirrors everything the daemon prints into it, each line once and whole, written before the console so that it is there whatever the console does, and with the launch's secret left out (see Subprocess Mode); the moment a console went is noted in the file (`🔌 <stdout> gone (…)`), after the line in progress. Lines from several threads never splice: each thread's text reaches the file a whole line at a time, under one lock both streams share. The daemon's debug lines reach the file through that mirror. A process whose console is not mirrored (the desktop app itself, and the daemon run in its thread in bundled mode) appends its debug lines to the file itself. The talking face's renderer is started without `JARVIS_DEBUG_FILE`: what it prints reaches the file once, through the daemon, which relays it as plain text with colour codes dropped (`jarvis/output/face/face.spec.md`).
+**The log file.** When `JARVIS_DEBUG_FILE` names a file, that entry point mirrors everything the daemon prints into it, each line once and whole, written before the console so that it is there whatever the console does, and with the launch's secret left out (see Subprocess Mode); the moment a console went is noted in the file (`🔌 <stdout> gone (…)`), after the line in progress. Lines from several threads never splice: each thread's text reaches the file a whole line at a time, under one lock both streams share. The daemon's debug lines reach the file through that mirror. A process whose console is not mirrored (the desktop app itself, and the daemon run in its thread in bundled mode) appends its debug lines to the file itself. The talking face's renderer is started without `JARVIS_DEBUG_FILE`: what it prints reaches the file once, through the daemon, which relays it as plain text with colour codes dropped (`jarvis/output/face/face.spec.md`). A run of `tests/` blanks `JARVIS_DEBUG_FILE` and `JARVIS_VOICE_DEBUG` for itself and for every program it starts, so one beside an app the developer has open writes nothing to that app's file (`tests/test_the_suite_keeps_off_the_running_assistant.py`).
 
 ## Theme System
 
@@ -494,6 +494,8 @@ The Knowledge tab hides the `user` and `directives` branches once they are empty
 2. On clean exit, removes the marker
 3. On next startup, if marker exists → previous session crashed
 4. Offers to submit crash report to the issue tracker of `GITHUB_REPO`
+
+Each test of the desktop app has a home of its own, so a run beside an app the developer has open leaves that app's marker, crash logs and lock as they are (`tests/test_desktop_app.py`).
 
 ### Fallbacks
 

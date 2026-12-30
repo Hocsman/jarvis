@@ -1,3 +1,4 @@
+import atexit
 import gc
 import ipaddress
 import os
@@ -24,6 +25,12 @@ from native_guard import _no_native_inference  # noqa: F401
 # its own module for the same reason.
 import config_guard
 from config_guard import _no_real_user_config, _real_user_config  # noqa: F401
+
+# The guard that refuses a program given the log or the temp directory of a
+# Jarvis running beside the suite, and the hook that fails the test it was
+# started in. It lives in its own module for the same reason.
+import assistant_guard
+from assistant_guard import pytest_runtest_teardown  # noqa: F401
 
 # Robustly locate repository root (directory containing src/jarvis)
 _this_file = Path(__file__).resolve()
@@ -131,6 +138,19 @@ class MockConfig:
             self.llm_base_url = self.ollama_base_url
         if not self.embedding_model:
             self.embedding_model = self.ollama_embed_model
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _pytest_keeps_its_own_directories(tmp_path_factory):
+    """Leave pytest's directories in the system temp directory.
+
+    pytest keeps those of the last runs there, for a look at what a failed
+    test left behind. Made in the run's own temp directory, they would go with
+    it when the run ends.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(tempfile, "tempdir", _system_temp_dir)
+        tmp_path_factory.getbasetemp()
 
 
 @pytest.fixture(scope="session")
@@ -289,20 +309,21 @@ def _no_stream_counted_open(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _isolate_jarvis_state(_bac_a_sable, request, monkeypatch):
-    """Keep the suite's state changes off the live state file.
+    """Give each test a state file and a process-wide manager of its own.
 
     The assistant's state (idle, listening, speaking, ...) is shared with the
-    desktop app through a file in the system temp directory, and the orb of a
-    running Jarvis polls it. A test that drives the listener or a speech
-    engine publishes to it, so without this a test run would flicker the orb
-    of the app the developer has open. Each test gets its own file and a fresh
-    process-wide manager.
+    desktop app through a file in the temp directory. A test that drives the
+    listener or a speech engine publishes to it, and would leave its state to
+    the test after it. Outside a test's own fixtures, and in the programs the
+    tests start, the run's temp directory set in ``pytest_configure`` holds
+    instead, so none of them publishes to the file of a running Jarvis, which
+    its orb and its face show.
     """
     target = str(_bac_a_sable / f"state-{abs(hash(request.node.nodeid)):x}")
 
     # The suite imports modules both as ``jarvis.x`` and as ``src.jarvis.x``,
     # which are two distinct module objects. Patching one leaves the other
-    # publishing to the live file; both share the sandbox file, so a state
+    # publishing to the run's file; both share the test's file, so a state
     # published through one is read through the other.
     import importlib
 
@@ -529,15 +550,50 @@ def pytest_configure(config):
         # collection, so a module that probes a server at import is covered.
         sys.addaudithook(_refuse_the_network)
         _network_guard_installed = True
+    _keep_the_run_off_the_running_assistant()
     _give_the_run_a_config_home()
 
 
-# The directory ``_give_the_run_a_config_home`` made, removed when the run ends.
-_run_config_home: Optional[str] = None
+# The temp directory the run started with, and the run's own, made in it.
+_system_temp_dir: Optional[str] = None
+_run_temp_dir: Optional[str] = None
+
+
+def _keep_the_run_off_the_running_assistant() -> None:
+    """Put a Jarvis running beside the suite out of its reach, before
+    anything imports ``jarvis``.
+
+    Its log is the file ``JARVIS_DEBUG_FILE`` names, which ``jarvis.debug``
+    reads once, at import, and ``JARVIS_VOICE_DEBUG`` turns on the lines that
+    go there. The run has both blank, which the app reads as unset. Were they
+    absent, ``load_settings()`` would fill them in, here or in a program a
+    test starts, from a ``.env`` found above the app's code, where a
+    developer may keep them; and a Windows program does not inherit an empty
+    one.
+
+    Its state is a file in the temp directory, which its orb and its face
+    show. The run gets a temp directory of its own, for this process and for
+    every program it starts.
+
+    The guard takes what it protects first, from the environment the run
+    started in.
+    """
+    global _system_temp_dir, _run_temp_dir
+    assistant_guard.arm()
+    for name in assistant_guard.DEBUG_VARIABLES:
+        os.environ[name] = " "
+    _system_temp_dir = tempfile.gettempdir()
+    _run_temp_dir = tempfile.mkdtemp(prefix="jarvis-tests-")
+    # When the process ends rather than the session: what a thread left
+    # running does in between stays there.
+    atexit.register(shutil.rmtree, _run_temp_dir, ignore_errors=True)
+    for name in assistant_guard.TEMP_DIR_VARIABLES:
+        os.environ[name] = _run_temp_dir
+    tempfile.tempdir = _run_temp_dir
 
 
 def _give_the_run_a_config_home() -> None:
-    """Point the config path at a directory of the run's own, before collection.
+    """Point the config path into the run's own temp directory, before collection.
 
     The per-test sandbox (``_isolate_user_config_path``) holds only inside a
     test's own fixtures. Collection, class- and module-scoped fixtures, a
@@ -550,19 +606,11 @@ def _give_the_run_a_config_home() -> None:
     environment the run started in, so it protects the user's file and not
     this one.
     """
-    global _run_config_home
     config_guard.arm()
-    if _run_config_home is None:
-        _run_config_home = tempfile.mkdtemp(prefix="jarvis-config-")
     from jarvis.config import default_config_path
 
-    os.environ["XDG_CONFIG_HOME"] = _run_config_home
+    os.environ["XDG_CONFIG_HOME"] = os.path.join(_run_temp_dir, "config")
     os.environ["JARVIS_CONFIG_PATH"] = str(default_config_path())
-
-
-def pytest_unconfigure(config):
-    if _run_config_home is not None:
-        shutil.rmtree(_run_config_home, ignore_errors=True)
 
 
 @pytest.fixture

@@ -84,8 +84,8 @@ def child_run(tmp_path_factory):
         # The Linux runners refuse the user namespaces Chromium's sandbox
         # needs; the child loads only the dashboard and its own loopback page.
         "QTWEBENGINE_DISABLE_SANDBOX": "1",
-        # The assistant's state file lives in the temp directory, and the
-        # dashboard's bridge reads it: the child's must not reach the live one.
+        # The dashboard's bridge reads the assistant's state file, which lives
+        # in the temp directory: the child has one of its own.
         "TMP": str(home), "TEMP": str(home), "TMPDIR": str(home),
         "XDG_CONFIG_HOME": str(home / "config"),
         "JARVIS_CONFIG_PATH": str(home / "config" / "config.json"),

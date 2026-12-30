@@ -96,12 +96,7 @@ class TestTheDaemonSigns:
             print(child.stdout.strip())
             """
         )
-        env = {
-            key: value for key, value in os.environ.items()
-            if key not in ("JARVIS_DEBUG_FILE", "JARVIS_VOICE_DEBUG")
-        }
-        env["PYTHONPATH"] = str(SRC)
-        env[CONSOLE_TOKEN_ENV] = SECRET
+        env = {**os.environ, "PYTHONPATH": str(SRC), CONSOLE_TOKEN_ENV: SECRET}
 
         result = subprocess.run(
             [sys.executable, "-c", script, CONSOLE_TOKEN_ENV],

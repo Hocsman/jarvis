@@ -28,8 +28,8 @@ def run_dashboard_child(script: Path, home: Path) -> dict:
         # The Linux runners refuse the user namespaces Chromium's sandbox
         # needs; the child loads only files it wrote and the dashboard's own.
         "QTWEBENGINE_DISABLE_SANDBOX": "1",
-        # The assistant's state file lives in the temp directory, and a new
-        # state manager writes to it: the child's must not reach the live one.
+        # What the child leaves in the temp directory, the assistant's state
+        # file among it, stays in this test's home.
         "TMP": str(home), "TEMP": str(home), "TMPDIR": str(home),
         "XDG_CONFIG_HOME": str(home / "config"),
         "JARVIS_CONFIG_PATH": str(home / "config" / "config.json"),

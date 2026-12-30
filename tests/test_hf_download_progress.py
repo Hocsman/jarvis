@@ -77,7 +77,8 @@ def _fake_model_info(total_mb, include_non_matching=False):
 
 @pytest.fixture
 def fake_hub(monkeypatch, tmp_path):
-    """Point the helper at a fake HF cache with a controllable snapshot."""
+    """Point the helper at a fake HF cache with a controllable snapshot, and
+    fail a test that puts the size it simulates on the disk."""
     import huggingface_hub
     import huggingface_hub.constants
 
@@ -111,8 +112,9 @@ def fake_hub(monkeypatch, tmp_path):
         path.touch()
         reported_sizes[path] = size_bytes
 
-    return SimpleNamespace(cache=cache, blobs=blobs, monkeypatch=monkeypatch, hf=huggingface_hub,
-                           grow_blob=grow_blob)
+    yield SimpleNamespace(cache=cache, blobs=blobs, monkeypatch=monkeypatch, hf=huggingface_hub,
+                          grow_blob=grow_blob)
+    assert _bytes_on_disk(cache) <= _DISK_BUDGET
 
 
 def _progress_lines(capsys):
@@ -360,13 +362,12 @@ def test_progress_never_dips_when_completed_files_leave_the_blobs_dir(monkeypatc
 
     def shrinking_snapshot(repo_id, allow_patterns=None, **kwargs):
         target = fake_hub.blobs / "big.incomplete"
-        fake_hub.blobs.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(b"\0" * (900 * 1024 * 1024))
+        fake_hub.grow_blob(target, 900 * _MIB)
         time.sleep(0.2)
         # huggingface_hub moves a completed file out: the directory shrinks
-        target.write_bytes(b"\0" * (300 * 1024 * 1024))
+        fake_hub.grow_blob(target, 300 * _MIB)
         time.sleep(0.2)
-        target.write_bytes(b"\0" * (1000 * 1024 * 1024))
+        fake_hub.grow_blob(target, 1000 * _MIB)
         time.sleep(0.2)
         return str(fake_hub.blobs.parent)
 
