@@ -16,24 +16,24 @@ looks good" so we pin the structural contract instead:
 
 4. Each halo contributes 4 colour stops to its radial gradient
    (inner, mid, tint, outer): the "colour depth".
-   We verify this by mocking the painter and counting setColorAt
-   calls per drawn ellipse.
+   We verify this by mocking the painter and reading the gradient
+   of each brush it is given.
 
 5. The bloom stack drawing path is wired into ``paintEvent`` — i.e.
    ``_draw_glow_halo`` is actually called once per frame and emits
    the expected number of drawEllipse calls.
 
-Strategy: substitute QPainter.drawEllipse + QRadialGradient.setColorAt
-with counting mocks during a single paintEvent call. This stays at
-the public-behaviour level (number of draws / colour stops) rather
-than asserting pixel values, which would be brittle.
+Strategy: hand the drawing code a mock painter and read what it was
+given. This stays at the public-behaviour level (number of draws /
+colour stops) rather than asserting pixel values, which would be
+brittle.
 """
 
 from __future__ import annotations
 
 import math
 import os
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -132,37 +132,27 @@ class TestBloomDrawingCalls:
 
     @pytest.mark.unit
     def test_each_halo_has_at_least_three_color_stops(self, _qapp) -> None:
-        """Colour depth: 3+ stops per halo gradient. We intercept
-        QRadialGradient construction to verify how many setColorAt
-        calls each receives."""
+        """Colour depth: 3+ stops per halo gradient. Each brush the
+        painter is given holds its gradient, stops included."""
         from desktop_app.orb.orb_widget import OrbWidget
-        from PyQt6.QtGui import QColor, QRadialGradient
-
-        stops_per_gradient: list[int] = []
-
-        original_set_color_at = QRadialGradient.setColorAt
-
-        # Wrap setColorAt to count calls per gradient instance.
-        counts: dict[int, int] = {}
-
-        def counting_set_color_at(self, position, color):
-            counts[id(self)] = counts.get(id(self), 0) + 1
-            return original_set_color_at(self, position, color)
+        from PyQt6.QtGui import QColor
 
         widget = OrbWidget()
         try:
             painter = MagicMock()
             color = QColor(120, 200, 255)
-            with patch.object(QRadialGradient, "setColorAt", counting_set_color_at):
-                widget._draw_glow_halo(
-                    painter, cx=160.0, cy=160.0, r=80.0,
-                    color=color, intensity=0.8,
-                )
+            widget._draw_glow_halo(
+                painter, cx=160.0, cy=160.0, r=80.0,
+                color=color, intensity=0.8,
+            )
 
             # We should have at least one gradient per halo; each
             # gradient must have >= 3 stops (inner + at least 1 mid
             # + outer).
-            stops_per_gradient = list(counts.values())
+            stops_per_gradient = [
+                len(call.args[0].gradient().stops())
+                for call in painter.setBrush.call_args_list
+            ]
             assert len(stops_per_gradient) >= len(OrbWidget._BLOOM_HALOS), (
                 f"Expected >= {len(OrbWidget._BLOOM_HALOS)} gradients (one per "
                 f"halo); got {len(stops_per_gradient)}"

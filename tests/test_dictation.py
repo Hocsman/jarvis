@@ -270,7 +270,10 @@ class TestRecordingStateMachine:
     def test_start_recording_checks_whisper_model(self):
         """Should not start recording if Whisper model is None (non-mlx)."""
         engine = _make_engine(whisper_model_ref=lambda: None)
+        before = thread_guard.snapshot()
         engine._start_recording()
+        # The start worker is what looks for the model, and gives up.
+        thread_guard.wait_for_workers(before)
         assert engine._recording is False
 
     def test_start_recording_allows_mlx_without_model(self):
@@ -449,11 +452,13 @@ class TestRecordingStateMachine:
             mock_stream = MagicMock()
             mock_sd.InputStream.return_value = mock_stream
             engine._start_recording()
+            # The start worker is what calls back, and uses the patched audio.
+            thread_guard.wait_for_workers(before)
             assert start_called.is_set()
+            assert not end_called.is_set()
 
             engine._stop_recording(discard=True)
             assert end_called.is_set()
-            thread_guard.wait_for_workers(before)
 
 
 # ---------------------------------------------------------------------------
