@@ -11,6 +11,8 @@ from src.jarvis.tools.base import ToolContext
 from src.jarvis.tools.types import ToolExecutionResult
 from src.jarvis.utils import fence
 
+pytestmark = pytest.mark.usefixtures("web_through_requests_get")
+
 
 def _make_response_mock(**attrs) -> Mock:
     """Build a Mock that doubles as both the requests response and a context

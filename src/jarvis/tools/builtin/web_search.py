@@ -1,14 +1,13 @@
 """Web search tool implementation using DuckDuckGo."""
 
-import ipaddress
 import re
-import socket
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import urlparse
 
 import requests
 from typing import Dict, Any, Optional, List, Tuple
 from ...debug import debug_log
+from .. import public_http
 from ..base import Tool, ToolContext
 from ..types import ToolExecutionResult
 from ...utils import fence
@@ -80,36 +79,19 @@ def _user_agent_for(url: str) -> str:
     return _BROWSER_USER_AGENT
 
 
-def _is_public_ip(address: str) -> bool:
-    """Whether an IP address is one of the public Internet's. Raises
-    ValueError when `address` is not an IP address.
-
-    `is_global` is False for private, loopback, link-local and unspecified
-    addresses, and for the shared space (100.64.0.0/10) a provider or a
-    private network laid over the Internet numbers its machines from. It is
-    True for multicast, for the IPv6 blocks held in reserve and for the old
-    site-local block (fec0::/10), so those are named here.
-
-    An IPv6 address with a zone (a `%` and what follows) is never public.
-    A zone tells this machine's own links apart, and `ipaddress` takes any
-    text for one: `2606:4700::1111%x.attacker.example` is an address to it
-    and may be a name to the resolver.
-    """
-    ip = ipaddress.ip_address(address)
-    return ip.is_global and not (
-        ip.is_multicast or ip.is_reserved
-        or getattr(ip, "is_site_local", False) or getattr(ip, "scope_id", None))
-
-
 def _is_public_url(url: str) -> bool:
     """Whether a request to `url` stays on the public web.
 
     Defence against SSRF: search results (or a redirect chain from one) could
     point at 127.0.0.1, 169.254.169.254 (cloud metadata), 10.x/192.168.x, or
     file:///etc/passwd. The host judged is the one the request connects to
-    (`_host_reached`), and every A/AAAA record of a name must be public
-    (`_is_public_ip`). An address that reads as another site's is refused
-    outright, whatever it points at.
+    (`_host_reached`), and every address of a name must be public. An
+    address that reads as another site's is refused outright, whatever it
+    points at.
+
+    The answer holds for now: a name can lead elsewhere a moment later. The
+    request itself goes through `public_http.get`, which judges the address
+    it connects to.
     """
     try:
         parsed = urlparse(url)
@@ -137,29 +119,18 @@ def _is_public_url(url: str) -> bool:
         return False
     # Literal IP in the URL — check directly, don't resolve.
     try:
-        public = _is_public_ip(host)
+        public = public_http.is_public_ip(host)
     except ValueError:
         pass
     else:
         if not public:
             debug_log(f"Rejecting {url!r}: not a public address", "web")
         return public
-    # Hostname — resolve all addresses and reject if any is non-public. This
-    # is stricter than checking only the first A record: a hostile DNS could
-    # return [1.1.1.1, 127.0.0.1] and some clients would try both.
     try:
-        infos = socket.getaddrinfo(host, None)
+        public_http.public_addresses(host)
     except Exception as e:
-        debug_log(f"DNS lookup failed for {host}: {e}", "web")
+        debug_log(f"Rejecting {url!r}: {e}", "web")
         return False
-    for info in infos:
-        try:
-            addr = info[4][0]
-            if not _is_public_ip(addr):
-                debug_log(f"Rejecting {url!r}: resolves to non-public {addr}", "web")
-                return False
-        except Exception:
-            return False
     return True
 
 
@@ -182,7 +153,7 @@ def _fetch_page_content(url: str, max_chars: int = 1500,
         current_url = url
         response: Optional[requests.Response] = None
         for _ in range(_MAX_REDIRECTS + 1):
-            response = requests.get(
+            response = public_http.get(
                 current_url,
                 headers={**headers, 'User-Agent': _user_agent_for(current_url)},
                 timeout=timeout, allow_redirects=False, stream=True,
@@ -384,8 +355,11 @@ def _brave_search(query: str, api_key: str, count: int = 5
     if not api_key:
         return []
     try:
-        response = requests.get(
+        # A redirect is not followed: the key would go where it leads.
+        response = public_http.get(
             "https://api.search.brave.com/res/v1/web/search",
+            chosen_here=True,
+            allow_redirects=False,
             params={"q": query, "count": count},
             headers={
                 "Accept": "application/json",
@@ -499,8 +473,9 @@ def _resolve_wikipedia_title(
     timeout = _wikipedia_request_timeout(deadline)
     if timeout is None:
         return None
-    search_resp = requests.get(
+    search_resp = public_http.get(
         search_url,
+        chosen_here=True,
         params={
             "action": "opensearch",
             "search": query,
@@ -531,8 +506,9 @@ def _resolve_wikipedia_title(
     timeout = _wikipedia_request_timeout(deadline)
     if timeout is None:
         return None
-    fulltext_resp = requests.get(
+    fulltext_resp = public_http.get(
         search_url,
+        chosen_here=True,
         params={
             "action": "query",
             "list": "search",
@@ -612,7 +588,8 @@ def _wikipedia_summary(
             f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/"
             + urllib.parse.quote(title, safe="")
         )
-        summary_resp = requests.get(summary_url, headers=headers, timeout=timeout)
+        summary_resp = public_http.get(
+            summary_url, chosen_here=True, headers=headers, timeout=timeout)
         if summary_resp.status_code != 200:
             debug_log(
                 f"Wikipedia summary status {summary_resp.status_code}",
@@ -702,7 +679,8 @@ class WebSearchTool(Tool):
                     "no_html": "1",
                     "skip_disambig": "1"
                 }
-                instant_response = requests.get(ddg_instant_url, params=ddg_instant_params, timeout=5)
+                instant_response = public_http.get(
+                    ddg_instant_url, chosen_here=True, params=ddg_instant_params, timeout=5)
                 instant_response.raise_for_status()
                 instant_data = instant_response.json()
                 if instant_data.get("Abstract"):
@@ -734,7 +712,8 @@ class WebSearchTool(Tool):
                 encoded_query = urllib.parse.quote_plus(search_query)
                 ddg_lite_url = f"https://lite.duckduckgo.com/lite/?q={encoded_query}"
                 headers = {'User-Agent': _user_agent_for(ddg_lite_url)}
-                ddg_response = requests.get(ddg_lite_url, headers=headers, timeout=10)
+                ddg_response = public_http.get(
+                    ddg_lite_url, chosen_here=True, headers=headers, timeout=10)
                 body_bytes = ddg_response.content or b""
                 # Challenge detection: HTTP 202/400/429 is the strongest signal,
                 # but DDG has also been observed serving 200 with the anomaly

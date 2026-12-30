@@ -12,6 +12,8 @@ from src.jarvis.tools.base import ToolContext
 from src.jarvis.tools.types import ToolExecutionResult
 from src.jarvis.utils import fence
 
+pytestmark = pytest.mark.usefixtures("web_through_requests_get")
+
 
 # What a page can show in the hope of ending the fence it is read in.
 PLANTED_MARKERS = [

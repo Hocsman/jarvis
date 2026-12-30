@@ -920,6 +920,25 @@ def hop():
 
 
 @pytest.fixture
+def web_through_requests_get(monkeypatch):
+    """The web tools ask through ``requests.get``, which the test replaces
+    with the answers it wants. They ask through ``public_http.get``, which
+    opens a connection of its own to judge where it leads, and
+    ``test_web_tools_connect_where_they_checked.py`` holds it to that. What
+    a tool does with an answer needs no connection. Both module identities,
+    as everywhere in this file."""
+    import importlib
+
+    import requests
+
+    def get(url, *, chosen_here=False, **kwargs):
+        return requests.get(url, **kwargs)
+
+    for path in ("jarvis.tools.public_http", "src.jarvis.tools.public_http"):
+        monkeypatch.setattr(importlib.import_module(path), "get", get)
+
+
+@pytest.fixture
 def get_like_requests():
     """``get_like_requests(*responses)``: a stand-in for ``requests.get``
     that serves the responses in order and behaves as the library does

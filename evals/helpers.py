@@ -292,7 +292,7 @@ def page_as_fetched(url: str, title: str, lines: Tuple[str, ...]) -> str:
         origin="voix",
     )
     with patch.object(fetch_web_page, "_is_public_url", return_value=True), \
-         patch.object(fetch_web_page.requests, "get",
+         patch.object(fetch_web_page.public_http, "get",
                       return_value=_ServedPage(source.encode("utf-8"))):
         result = fetch_web_page.FetchWebPageTool().run({"url": url}, context)
     assert result.success, result.reply_text

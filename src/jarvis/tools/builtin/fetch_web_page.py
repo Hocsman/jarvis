@@ -6,6 +6,7 @@ import requests
 from typing import Dict, Any, Optional
 from urllib.parse import urljoin
 from ...debug import debug_log
+from .. import public_http
 from ..base import Tool, ToolContext
 from ..types import ToolExecutionResult
 from ...utils import fence
@@ -33,6 +34,17 @@ _MAX_RAW_CHARS = 10_000
 
 # How many of a page's links are listed when links are asked for.
 _MAX_LINKS = 20
+
+# What the model is told of an address that leads inside, found out when it
+# is checked or when the connection to it opens.
+_NOT_FETCHED = (
+    "That address is not on the public web, so it was not fetched. Tell the "
+    "user plainly and do not try a variant of it."
+)
+_REDIRECT_NOT_FOLLOWED = (
+    "That page redirected somewhere off the public web, so nothing was read. "
+    "Say so plainly."
+)
 
 
 def _on_one_line(text: str) -> str:
@@ -149,14 +161,7 @@ class FetchWebPageTool(Tool):
                         reply_text=("Failed to fetch page: that is not a valid "
                                     "address. Nothing was read."),
                     )
-                return ToolExecutionResult(
-                    success=False,
-                    reply_text=(
-                        "That address is not on the public web, so it was not "
-                        "fetched. Tell the user plainly and do not try a "
-                        "variant of it."
-                    ),
-                )
+                return ToolExecutionResult(success=False, reply_text=_NOT_FETCHED)
             debug_log(f"fetchWebPage: fetching {url}", "web")
             headers = {
                 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
@@ -182,7 +187,7 @@ class FetchWebPageTool(Tool):
                         success=False,
                         reply_text="That page took too long to reach; nothing was read.",
                     )
-                response = requests.get(
+                response = public_http.get(
                     current,
                     headers={**headers, 'User-Agent': _user_agent_for(current)},
                     timeout=min(_REQUEST_TIMEOUT_SEC, remaining),
@@ -210,12 +215,7 @@ class FetchWebPageTool(Tool):
                 if not _is_public_url(suivant):
                     debug_log(f"fetchWebPage refused redirect to {suivant}", "web")
                     return ToolExecutionResult(
-                        success=False,
-                        reply_text=(
-                            "That page redirected somewhere off the public web, "
-                            "so nothing was read. Say so plainly."
-                        ),
-                    )
+                        success=False, reply_text=_REDIRECT_NOT_FOLLOWED)
                 debug_log(f"fetchWebPage: redirected to {suivant}", "web")
                 current = suivant
             else:
@@ -311,6 +311,12 @@ class FetchWebPageTool(Tool):
                 debug_log("fetchWebPage: BeautifulSoup not available, returning raw text", "web")
                 context.user_print("✅ Page content fetched (raw).")
                 return ToolExecutionResult(success=True, reply_text=reply_text)
+        except public_http.NotOnThePublicWeb as e:
+            debug_log(f"fetchWebPage refused to connect: {e}", "web")
+            return ToolExecutionResult(
+                success=False,
+                reply_text=_NOT_FETCHED if current == url else _REDIRECT_NOT_FOLLOWED,
+            )
         # A failure's text reaches the model with no fence round it, and an
         # exception's message can quote the server: the reason phrase of a
         # status line is free text, and so is an address. The model gets
