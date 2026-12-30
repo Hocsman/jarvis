@@ -28,6 +28,9 @@ class SharedEars:
         audio = samples.astype(np.float32) / 32768.0
         mlx = getattr(self._listener, "_whisper_backend", None) == "mlx"
         if not mlx and getattr(self._listener, "model", None) is None:
+            if not self._listener.is_alive():
+                # It has ended and said why. Nothing will load it now.
+                raise RuntimeError("Whisper is not loaded, and the listener has stopped")
             raise NotReady("Je n'ai pas fini de démarrer.")
         with self._listener.transcribe_lock:
             segments, language = self._read_mlx(audio) if mlx else self._read(audio)

@@ -87,6 +87,8 @@ class _Mouth:
         self._started_at: Optional[float] = None
         self._sent = 0
         self._lost_a_sentence = False
+        # What her voice last broke on, if it did.
+        self.broke_on: Optional[Exception] = None
         self._thread = threading.Thread(target=self._run, name="satellite-voice", daemon=True)
         self._thread.start()
 
@@ -94,10 +96,14 @@ class _Mouth:
         if sentence.strip():
             self._sentences.put(sentence)
 
-    def finish(self) -> None:
-        """Return once everything has been heard, or the turn was stopped."""
+    def finish(self) -> bool:
+        """Return once everything has been heard, or the turn was stopped.
+
+        Whether she said anything at all.
+        """
         self._sentences.put(None)
         self._thread.join()
+        return self._started_at is not None
 
     def _run(self) -> None:
         try:
@@ -112,10 +118,12 @@ class _Mouth:
                     self._send_packets(self._encoder.finish())
                     break
                 try:
-                    self._say_one(sentence)
+                    if not self._say_one(sentence):
+                        self._lost_a_sentence = True
                 except Exception as e:
                     # One sentence lost, not the rest of the reply.
                     self._lost_a_sentence = True
+                    self.broke_on = e
                     debug_log(f"satellite: sentence not spoken: {e!r}", "satellite")
             self._wait_until_heard()
             # Settled before the device is told she has finished: what he says
@@ -127,8 +135,8 @@ class _Mouth:
                 self._session.send(protocol.speech(self._session.id, "stop"))
                 self._session.speaking.release()
 
-    def _say_one(self, sentence: str) -> None:
-        """Raises when no sound came of it, so it is not taken for heard."""
+    def _say_one(self, sentence: str) -> bool:
+        """Whether any sound came of it: without one it was not heard."""
         announced = False
         for samples, rate in self._session.brain.render(sentence, self._language):
             if not announced:
@@ -136,13 +144,12 @@ class _Mouth:
                 # the device is still showing that she is thinking.
                 self._open()
             if not self._turn.wanted():
-                return
+                break
             if not announced:
                 self._session.send(protocol.speech(self._session.id, "sentence_start", sentence))
                 announced = True
             self._send_packets(self._encoder.feed(samples, rate))
-        if not announced:
-            raise RuntimeError("her voice made no sound of it")
+        return announced
 
     def _open(self) -> None:
         if self._started_at is not None:
@@ -227,6 +234,9 @@ class Session:
         elif kind == "abort":
             debug_log("satellite: asked to stop talking", "satellite")
             self._stop_turn()
+            # A device woken while she thinks goes on wearing the face it was
+            # given, and now it is listening.
+            self.send(protocol.face(self.id, "neutral"))
         # Anything else (the device's own tools, ``mcp``) is not used.
 
     def on_audio(self, data: bytes) -> None:
@@ -371,6 +381,16 @@ class Session:
             # preview did not cover is said now.
             mouth.say(unsaid(reply or "", " ".join(spoken)))
         finally:
-            mouth.finish()
-        if not reply:
+            said_something = mouth.finish()
+        if said_something:
+            return
+        if mouth.broke_on is None:
+            # Nothing to say, so no "stop" either to put the thinking face away.
             self._tell(turn, protocol.face(self.id, "neutral"))
+            return
+        print(f"  ⚠️ Satellite: her reply could not be spoken: {mouth.broke_on}", flush=True)
+        # Told apart from no reply: she may have done what he asked, and he is
+        # not to ask for it twice.
+        self._tell(turn, protocol.alert(
+            self.id, "Sans voix",
+            "J'ai répondu, mais ma voix ne marche pas. Regarde l'ordinateur."))

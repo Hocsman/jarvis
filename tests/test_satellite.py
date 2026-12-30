@@ -35,6 +35,8 @@ from jarvis.satellite.session import Brain, Heard, NotReady, Session, Turn
 
 pytestmark = pytest.mark.unit
 
+windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows alone lets the two meet")
+
 KEY = "a-key-for-the-tests"
 FRAME = HEARING_RATE * protocol.FRAME_MS // 1000
 
@@ -91,7 +93,7 @@ class Her:
         self.release.wait(5)
         return self.reply if turn.wanted() else None
 
-    def render(self, text, language):
+    def render(self, text, language=None):
         self.rendered.append((text, language))
         yield _tone(0.2, 22050), 22050
 
@@ -679,6 +681,57 @@ class TestWhenSomethingGoesWrong:
 
         assert device.hear_until(lambda m: m["type"] == "alert")["message"] == "pas encore"
 
+    def test_he_is_told_when_her_voice_is_broken(self, house, capsys):
+        """She did answer, and may have done what he asked: he is not to
+        take her silence for a question lost and ask again."""
+        her = Her()
+        said = her.render
+
+        def broken(text, language):
+            raise RuntimeError("no Piper voice")
+
+        her.render = broken
+        device = Device(house(her))
+
+        device.ask()
+        told = device.hear_until(lambda m: m["type"] == "alert")
+
+        assert "J'ai répondu" in told["message"] and "voix" in told["message"]
+        assert "no Piper voice" in capsys.readouterr().out, "why is for the computer to say"
+
+        her.render = said
+        device.ask()
+        device.hear_reply()
+
+    @pytest.mark.parametrize("reply", ["👍", None], ids=["nothing to pronounce", "no reply"])
+    def test_a_turn_with_nothing_to_say_puts_the_thinking_face_away(self, house, reply):
+        her = Her(reply=reply)
+        her.render = lambda *_: iter(())
+        device = Device(house(her))
+
+        device.ask()
+        device.hear_until(lambda m: m.get("emotion") == "thinking")
+
+        after = device.hear_until(lambda _: True)
+        assert (after["type"], after.get("emotion")) == ("llm", "neutral")
+
+    def test_stopped_before_her_first_word_she_no_longer_looks_busy(self, house):
+        """A device woken while she thinks stays in the same state, and keeps
+        the face it was given."""
+        her = Her()
+        her.release.clear()
+        device = Device(house(her))
+        device.ask()
+        device.hear_until(lambda m: m.get("emotion") == "thinking")
+
+        device.say({"type": "abort"})
+        try:
+            after = device.hear_until(lambda _: True)
+        finally:
+            her.release.set()
+
+        assert (after["type"], after.get("emotion")) == ("llm", "neutral")
+
     def test_a_sentence_that_cannot_be_spoken_does_not_cost_the_others(self, house):
         her = Her(tokens=["Cette phrase se casse. ", "Celle-ci passe bien. "],
                   reply="Cette phrase se casse. Celle-ci passe bien.")
@@ -698,7 +751,9 @@ class TestWhenSomethingGoesWrong:
         said = [m["text"] for m in device.messages if m.get("state") == "sentence_start"]
         assert said == ["Celle-ci passe bien."]
 
-    @pytest.mark.parametrize("rubbish", ["not json", "[]", '{"type": 3}', '{"no": "type"}'])
+    @pytest.mark.parametrize("rubbish", [
+        "not json", "[]", '{"type": 3}', '{"no": "type"}',
+        pytest.param("[" * 100_000, id="nested without end")])
     def test_rubbish_does_not_end_the_conversation(self, house, rubbish):
         her = Her()
         device = Device(house(her))
@@ -769,6 +824,18 @@ class TestTheDoors:
         assert abs(given["server_time"]["timestamp"] / 1000 - time.time()) < 60
         assert "activation" not in given and "mqtt" not in given
 
+    @pytest.mark.parametrize("described", [
+        pytest.param(b"not json", id="not json"), pytest.param(b"[]", id="a list"),
+        pytest.param(b"[" * 60_000, id="nested without end")])
+    def test_a_device_that_describes_itself_badly_is_sent_there_too(self, house, described):
+        request = _config_request(house(Her()))
+        request.data = described
+
+        given = json.load(urllib.request.urlopen(request, timeout=5))
+
+        assert given["websocket"]["token"] == KEY
+        assert given["firmware"]["version"] == "0.0.0"
+
     @pytest.mark.parametrize("key", ["wrong", "", KEY[:-1], KEY + "x"])
     def test_without_the_key_there_is_no_configuration(self, house, key):
         with pytest.raises(urllib.error.HTTPError) as refused:
@@ -816,6 +883,30 @@ class TestTheDoors:
             second.start()
         second.stop()
 
+    @pytest.mark.parametrize("door", ["voice_port", "config_port"])
+    @pytest.mark.parametrize("family, address", [
+        pytest.param(socket.AF_INET, "127.0.0.1", id="loopback"),
+        pytest.param(socket.AF_INET6, "::", id="ipv6", marks=windows_only),
+        pytest.param(socket.AF_INET6, "::1", id="ipv6 loopback", marks=windows_only)])
+    def test_a_port_another_program_holds_at_another_address_is_taken(self, family, address, door):
+        """Docker publishes a port on the IPv6 side, a development server on
+        the loopback alone. Windows lets the same port be opened beside them,
+        and which of the two is then reached depends on who calls."""
+        with socket.socket(family, socket.SOCK_STREAM) as other:
+            try:
+                other.bind((address, 0))
+            except OSError:
+                pytest.skip("this machine has no such address")
+            other.listen()
+            ports = {"voice_port": 0, "config_port": 0, door: other.getsockname()[1]}
+            server = SatelliteServer(
+                host="0.0.0.0", key=KEY, new_session=lambda *_: None, **ports)
+            try:
+                with pytest.raises(OSError):
+                    server.start()
+            finally:
+                server.stop()
+
     def test_closing_hangs_up_on_whoever_is_talking(self, house):
         her = Her()
         her.release.clear()
@@ -840,6 +931,18 @@ class TestTheDoors:
 
         assert len(key) >= 32
         assert read_or_create_key(path) == key
+
+    def test_a_key_file_that_cannot_be_read_does_not_tell_what_it_holds(self, tmp_path):
+        """What goes wrong as she starts is written to the console and the log."""
+        path = tmp_path / "satellite.key"
+        path.write_bytes(KEY.encode() + b"\xff")
+
+        with pytest.raises(ValueError) as told:
+            read_or_create_key(path)
+
+        assert "satellite.key" in str(told.value)
+        assert KEY not in repr(told.value)
+        assert told.value.__suppress_context__, "the error it comes from carries the whole file"
 
 
 class TestCallersWithoutTheKey:
@@ -1094,8 +1197,20 @@ class TestTheEarsAreTheListeners:
         from jarvis.satellite.brain import SharedEars
 
         with pytest.raises(NotReady):
-            SharedEars(types.SimpleNamespace(model=None, _whisper_backend=None),
-                       types.SimpleNamespace())(_tone(0.1, HEARING_RATE))
+            SharedEars(self._not_loaded(starting=True), types.SimpleNamespace())(
+                _tone(0.1, HEARING_RATE))
+
+    def test_once_whisper_will_never_load_she_does_not_ask_him_to_wait(self):
+        """The listener has ended without it, and said why on the console."""
+        from jarvis.satellite.brain import SharedEars
+
+        with pytest.raises(RuntimeError, match="Whisper"):
+            SharedEars(self._not_loaded(starting=False), types.SimpleNamespace())(
+                _tone(0.1, HEARING_RATE))
+
+    def _not_loaded(self, starting):
+        return types.SimpleNamespace(
+            model=None, _whisper_backend=None, is_alive=lambda: starting)
 
 
 class TestHerAnswer:
@@ -1149,6 +1264,76 @@ class TestHerAnswer:
 
         talking.talking = lambda: False
         assert daemon._nothing_in_hand() is True
+
+    @pytest.fixture
+    def opened(self, daemon, monkeypatch, tmp_path):
+        """The doors as the daemon opens them, on ports the system picks, for
+        the holder of the key beside her database."""
+        import dataclasses
+
+        from jarvis.config import load_settings
+
+        (tmp_path / "satellite.key").write_text(KEY, encoding="utf-8")
+        cfg = dataclasses.replace(
+            load_settings(), satellite_enabled=True, satellite_host="127.0.0.1",
+            satellite_voice_port=0, satellite_config_port=0,
+            db_path=str(tmp_path / "jarvis.db"))
+        listener = types.SimpleNamespace(
+            model=types.SimpleNamespace(transcribe=lambda _audio, **_options: (
+                iter([types.SimpleNamespace(text="Quelle heure est-il ?", no_speech_prob=0.0)]),
+                types.SimpleNamespace(language="fr"))),
+            _whisper_backend="faster-whisper", transcribe_lock=threading.Lock())
+        servers = []
+
+        def open_doors(render, *, computer_speaks_with_it=False):
+            from jarvis.output.tts import PiperTTS
+
+            voice = PiperTTS(enabled=True)
+            monkeypatch.setattr(voice, "render", render)
+            others = [] if computer_speaks_with_it else [voice]
+            monkeypatch.setattr(daemon, "build_tts_engine", lambda _cfg: others.pop())
+            servers.append(daemon.start_satellites(
+                cfg, listener, voice if computer_speaks_with_it else None))
+            return servers[-1]
+
+        yield open_doors
+        for server in servers:
+            server.stop()
+
+    @pytest.mark.parametrize("computer_speaks_with_it", [True, False],
+                             ids=["the computer's Piper voice", "a Piper voice of their own"])
+    def test_a_robot_is_heard_answered_and_spoken_to(self, opened, capsys, computer_speaks_with_it):
+        her = Her()
+        device = Device(opened(her.render, computer_speaks_with_it=computer_speaks_with_it),
+                        mode="manual")
+
+        device.listen()
+        device.speak(_tone(0.6, HEARING_RATE))
+        device.say({"type": "listen", "state": "stop"})
+        device.hear_reply()
+
+        ((asked, options),) = self.calls
+        assert asked[3] == "Quelle heure est-il ?" and options["origin"] == SATELLITE_ORIGIN
+        assert [m["text"] for m in device.messages if m.get("state") == "sentence_start"] == ["Oui."]
+        assert len(device.played()) > 0
+        said = capsys.readouterr().out
+        assert "Satellites on" in said and "⚠️" not in said
+        assert KEY not in said
+
+    @pytest.mark.parametrize("computer_speaks_with_it", [True, False],
+                             ids=["the computer's Piper voice", "a Piper voice of their own"])
+    def test_with_no_voice_for_them_the_console_says_so_from_the_start(
+            self, opened, capsys, computer_speaks_with_it):
+        """Rather than leave him to find a robot that never says a word."""
+        def broken(_text, _language=None):
+            raise RuntimeError("Failed to download voice: fr_FR-someone")
+
+        opened(broken, computer_speaks_with_it=computer_speaks_with_it)
+
+        said = []
+        _eventually(lambda: said.append(capsys.readouterr().out) or "fr_FR-someone" in "".join(said))
+        (line,) = [line for line in "".join(said).splitlines() if "fr_FR-someone" in line]
+        assert "⚠️" in line and "voice" in line
 
     def test_doors_that_cannot_open_do_not_stop_her(self, daemon, monkeypatch, capsys):
         import dataclasses
@@ -1207,9 +1392,12 @@ class TestThePiperVoiceHandedOver:
         assert said == ["Il est midi."]
         assert not engine.is_speaking() and engine._thread is None
 
-    def test_no_voice_is_an_error_he_is_told_about(self, monkeypatch):
-        engine, _ = self._engine(monkeypatch, [])
-        monkeypatch.setattr(engine, "_voice_for", lambda language: None)
+    def test_without_a_voice_it_says_why(self, monkeypatch):
+        from jarvis.output.tts import PiperTTS
 
-        with pytest.raises(RuntimeError):
+        engine = PiperTTS(enabled=True)
+        monkeypatch.setattr(engine, "_load_voice_file", lambda *_args, **_options: (
+            None, 0, "Failed to download voice: fr_FR-someone"))
+
+        with pytest.raises(RuntimeError, match="Failed to download voice: fr_FR-someone"):
             list(engine.render("Bonjour.", "fr"))

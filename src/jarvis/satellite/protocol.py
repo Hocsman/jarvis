@@ -35,7 +35,7 @@ def parse_message(text: str) -> Optional[Dict[str, Any]]:
     """A control message as a dict, or None for anything that is not one."""
     try:
         message = json.loads(text)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         return None
     if not isinstance(message, dict) or not isinstance(message.get("type"), str):
         return None

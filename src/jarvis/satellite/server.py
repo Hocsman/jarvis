@@ -11,6 +11,7 @@ doorstep that holds only so many callers, for only so long.
 
 from __future__ import annotations
 
+import errno
 import hmac
 import io
 import ipaddress
@@ -59,6 +60,10 @@ def read_or_create_key(path: Path) -> str:
             return key
     except FileNotFoundError:
         pass
+    except UnicodeDecodeError:
+        # The error itself carries what the file holds.
+        raise ValueError(
+            f"{path.name} cannot be read, delete it to have a new key made") from None
     key = secrets.token_urlsafe(24)
     path.parent.mkdir(parents=True, exist_ok=True)
     handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -93,6 +98,28 @@ def _is_nearby(address: str) -> bool:
         return False
     ip = getattr(ip, "ipv4_mapped", None) or ip
     return ip.is_loopback or ip.is_private or ip.is_link_local
+
+
+def _must_be_free(port: int) -> None:
+    """Raise OSError when another program holds ``port``, at any address.
+
+    Windows lets a port be opened on every IPv4 address beside a program that
+    holds it on the IPv6 side, as Docker does, or on the loopback alone, and
+    which of the two is then reached depends on who calls. Elsewhere, opening
+    the port is enough to learn that it is taken.
+    """
+    if os.name != "nt":
+        return
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            probe.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+            probe.bind(("::", port))
+    except OSError as e:
+        # Any other error is a machine without IPv6, where opening the port
+        # tells whether it is free.
+        if e.errno == errno.EADDRINUSE:
+            raise OSError(e.errno, f"port {port} is used by another program") from None
 
 
 class _Doorstep:
@@ -206,6 +233,8 @@ class SatelliteServer:
 
     def start(self) -> None:
         """Open both doors, or neither. Raises OSError when a port is taken."""
+        for port in (self._config_port, self._voice_port):
+            _must_be_free(port)
         # The configuration door first: it is the one that can be closed
         # before it has served, which is what a taken voice port needs.
         self._config = self._open_config_door()
@@ -388,5 +417,5 @@ class SatelliteServer:
                 return "0.0.0"
             described = json.loads(request.rfile.read(size))
             return str(described["application"]["version"])[:32]
-        except (KeyError, TypeError, ValueError, OSError):
+        except (KeyError, TypeError, ValueError, OSError, RecursionError):
             return "0.0.0"

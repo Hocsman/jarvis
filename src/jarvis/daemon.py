@@ -644,8 +644,9 @@ def handle_stop_when_idle_stdin_line(line: str) -> bool:
 
 def _nothing_in_hand() -> bool:
     """Whether a stop now would lose nothing: no question being collected
-    or answered, nothing said or dictated, no query, no Claude Code job, no
-    routine in flight, and no question of hers waiting for his answer.
+    or answered, nothing said or dictated, no query, no satellite connected,
+    no Claude Code job, no routine in flight, and no question of hers waiting
+    for his answer.
 
     A check that cannot be read counts as something in hand.
     """
@@ -987,6 +988,21 @@ def _note_satellite_question(turn) -> None:
         _satellite_question = (waiting.request_id, turn)
 
 
+def _try_satellite_voice(voice) -> None:
+    """Have her voice say a word to nobody before a satellite needs it.
+
+    That is what loads it (and fetches it, the first time), and what tells
+    whether there is one. Otherwise he would wait for it with his first
+    question, or learn from a robot that never speaks that it is broken.
+    """
+    try:
+        for _sound in voice.render("Bonjour."):
+            pass
+    except Exception as e:
+        debug_log(f"satellites have no voice: {e!r}", "satellite")
+        print(f"  ⚠️ Satellites have no voice, her replies will not be heard on them: {e}", flush=True)
+
+
 def start_satellites(cfg, listener, tts):
     """The satellite server, open, or None when it is off or cannot open."""
     if not cfg.satellite_enabled:
@@ -1020,16 +1036,13 @@ def start_satellites(cfg, listener, tts):
             key=read_or_create_key(key_path(cfg)), new_session=new_session,
         )
         server.start()
-        if voice is not tts:
-            # Loaded now (fetched, the first time) rather than while he waits
-            # for the first answer.
-            threading.Thread(target=voice._ensure_initialized,
-                             name="satellite-voice-load", daemon=True).start()
+        threading.Thread(target=_try_satellite_voice, args=(voice,),
+                         name="satellite-voice-load", daemon=True).start()
     except Exception as e:
         debug_log(f"satellites not started: {e!r}", "satellite")
         print(f"  ⚠️ Satellites not available: {e}", flush=True)
         return None
-    print("📡 Satellites on (address for a device: python -m jarvis.satellite)", flush=True)
+    print("📡 Satellites on (giving a device its address: Satellites, in the README)", flush=True)
     return server
 
 

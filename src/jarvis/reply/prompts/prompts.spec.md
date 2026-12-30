@@ -129,16 +129,16 @@ models have not been measured.
 spoken=True)` adds it right after `voice_style`; `spoken=False`, the
 default, leaves it out, and nothing but it and, on a large model, the
 said-aloud rule (below) differs between the two. The reply
-engine passes `spoken=True` for a turn whose `origin` is `"voix"`, the one
-turn whose reply is read aloud (including the narration of an action
-approved from a voice question). A turn from the text chat (`"chat"`) is
-read and can keep "11 °C"; a routine's (`"routine"`) is written to its journal;
-a turn that names no origin is treated as read.
+engine passes `spoken=True` for a turn whose `origin` is `"voix"` or
+`"robot"` (a satellite), the turns whose reply is read aloud (including the
+narration of an action approved from a question they raised). A turn from the
+text chat (`"chat"`) is read and can keep "11 °C"; a routine's (`"routine"`) is
+written to its journal; a turn that names no origin is treated as read.
 
 When the loop runs out of turns and the max-turn digest writes the final
-reply (#6 in `docs/llm_contexts.md`), a turn from the voice hands the
-digest the same rule, after its own instructions. What the voice speaks
-without passing through the reply engine, a reminder or a Claude Code
+reply (#6 in `docs/llm_contexts.md`), a turn from the voice or a satellite
+hands the digest the same rule, after its own instructions. What the voice
+speaks without passing through the reply engine, a reminder or a Claude Code
 report, keeps whatever symbols it carries.
 
 It is a prompt rule, not a rewrite of the text before the voice: a table of
@@ -209,11 +209,11 @@ All prompts are language-agnostic:
    - Model size detection for various model names
    - Prompt component selection
    - The spoken-form rule, and on a large model the said-aloud rule, reach a
-     turn from the voice, and not one from the text chat, a routine, or no
-     named origin, and they are all that sets a spoken prompt apart from a
-     read one; a small model is not given the said-aloud rule; on a turn
-     from the voice the spoken-form rule also reaches the max-turn digest,
-     and the said-aloud rule does not
+     turn from the voice or a satellite, and not one from the text chat, a
+     routine, or no named origin, and they are all that sets a spoken prompt
+     apart from a read one; a small model is not given the said-aloud rule;
+     on a turn from the voice or a satellite the spoken-form rule also
+     reaches the max-turn digest, and the said-aloud rule does not
 
 2. **Eval tests**:
    - `evals/test_greeting_no_tools.py`: greetings in multiple languages

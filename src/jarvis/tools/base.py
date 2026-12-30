@@ -35,10 +35,10 @@ class ToolContext:
         # treat absence as "no signal" and fall back to their own default
         # rather than assuming English.
         self.language = language
-        # What set this turn going — "voix", "chat", "routine". A tool
-        # that writes a row of its own stamps it with this, so the user
-        # can later tell something they asked for from something that
-        # happened while they were away.
+        # What set this turn going — "voix", "robot" (a satellite), "chat",
+        # "routine". A tool that writes a row of its own stamps it with this,
+        # so the user can later tell something they asked for from something
+        # that happened while they were away.
         self.origin = origin
 
 

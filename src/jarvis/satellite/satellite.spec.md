@@ -13,20 +13,21 @@ Everything runs in the daemon: the listener's Whisper model, the reply engine, t
 
 `satellite_enabled` is `false` by default, and off no port is open. `satellite_host` is the address the doors listen on (`0.0.0.0`, every interface); it has no field in the settings window. A port below 1024 or that is not a number falls back to its default.
 
-A port that is already taken leaves both doors closed, prints one line and lets her start: a satellite is never worth her voice on the computer.
+A port that is already taken leaves both doors closed, prints one line and lets her start: a satellite is never worth her voice on the computer. It is taken when another program holds it at any address of this computer. Windows would let both have it when the other holds it on the IPv6 side (Docker does) or on the loopback alone, and a caller would reach one or the other, so there it is looked at before the doors open.
 
 The voice address given to the device is the host it used to reach the configuration door, taken from the `Host` header and accepted only when it reads as a host name or an address. The firmware version it announces is given back to it, so it never looks for an update. No activation code and no MQTT address are given, which is what makes the firmware use the WebSocket.
 
 ## Who is let in
 
-- **The key.** `satellite.key`, beside the database, made on first use (24 random bytes) and readable by the user alone where the system supports it. It is in the configuration address, and the device presents it as a bearer token at the voice door. Without it the first door answers 404 and the second 401, before any session exists. Deleting the file makes a new key at the next start and locks out every device until it is given the new address.
+- **The key.** `satellite.key`, beside the database, made on first use (24 random bytes) and readable by the user alone where the system supports it. It is in the configuration address, and the device presents it as a bearer token at the voice door. Without it the first door answers 404 and the second 401, before any session exists. Deleting the file makes a new key at the next start and locks out every device until it is given the new address. A file that is not text leaves the doors closed, and the line that says so quotes nothing of it.
 - **The local network.** A caller whose address is neither loopback, private nor link-local is refused at both doors, key or not.
 - **Only so many at once.** A caller costs threads before the key is asked for, so each door holds 16 of them at most, 4 from one address, and each has 10 seconds in all to ask for what it came for. The others are hung up on and may come back when there is room. An error on one caller never closes a door. Someone on the network who keeps calling can still keep a device out for as long as they do it, and no longer.
+- **Whoever is let in is taken for him.** She does not tell voices apart. Anyone who holds the key, or who stands near a device, talks to her as he does: they can ask what she remembers of him, and approve the actions a spoken yes approves. A destructive one still needs a click on the computer. The computer's own microphone is no different for whoever stands near it.
 - **Not encrypted.** The firmware speaks plain `http` and `ws` to a local server, so someone already able to read the network's traffic can read the key and the sound. The doors are for a home network the user trusts and must not be forwarded to the internet.
 
-The key is never logged, and neither is what was said: the debug lines carry lengths and languages.
+The key is never logged. The satellites' own debug lines carry lengths and languages, never words. The reply engine treats the turn as it does any other, so the computer's console shows her reply, what her memory is searched for and what a tool is called with, and with debug on its lines quote what the model wrote.
 
-`python -m jarvis.satellite` prints the address to write into a device. It is the one place that shows the key.
+`python -m jarvis.satellite` prints the address to write into a device. It is the one place that shows the key. The installed app has no such command: there the address is put together by hand from the key file, as the README says.
 
 ## A turn
 
@@ -38,7 +39,7 @@ The key is never logged, and neither is what was said: the debug lines carry len
 6. Each sentence is spoken as it closes, and what he has not yet heard of the reply once it is known (`output/streaming.spec.md`, "Segmentation"). Packets leave at the speed they are heard, five ahead: the device's queue is short, and a flood is words dropped.
 7. `tts stop` is sent when the last word has been heard, not when it has been sent, because a hands-free device opens its microphone on it.
 
-While she thinks or speaks the microphone is ignored. She is interrupted by the device's `abort` (a tap, or its wake word), and on a device held to talk by the button pressed again: the voice stops at once, and a reply still being written is dropped when it arrives.
+While she thinks or speaks the microphone is ignored. She is interrupted by the device's `abort` (a tap, or its wake word), and on a device held to talk by the button pressed again: the voice stops at once, and a reply still being written is dropped when it arrives. An `abort` also puts the thinking face away: a device woken while she thinks goes on listening and would keep it.
 
 What he says next is his next question, however long she goes on writing the reply he stopped. It is recorded whole and read at once, then waits its turn at the query lock. Nothing of the stopped turn reaches the device any more, except the `tts stop` that closes its voice, and that voice closes before the next one opens: a `tts stop` coming after the next `tts start` would silence the new reply.
 
@@ -55,7 +56,17 @@ No wake word is looked for in what a satellite hears: the device has its own, or
 
 ## When it fails
 
-A device that hangs up ends its turn: a question still waiting for the query lock is not run, a reply being written is not spoken. A sentence that cannot be synthesised costs that sentence. A turn that raises, or Whisper still loading, shows an alert on the device, unless he has already moved on. An unreadable message, frame or packet is ignored.
+A device that hangs up ends its turn: a question still waiting for the query lock is not run, a reply being written is not spoken. An unreadable message, frame or packet is ignored.
+
+What keeps him from being answered is shown on the device as an alert, unless he has already moved on:
+
+- Whisper is still loading: he is asked to wait. Once the listener has ended without loading it, no wait will help, and it is a turn that fails.
+- The turn fails: she could not answer. The console says why.
+- She answered and none of it could be spoken: the alert says that she did answer, because what he asked for may be done and he is not to ask for it twice. The console has the reply and the reason.
+
+A sentence that cannot be synthesised costs that sentence when the others are spoken. A reply with nothing to pronounce shows no alert, and the thinking face is put away.
+
+Her voice is tried as the doors open, on a word nobody hears. A voice not on disk yet is fetched then rather than with his first question, and one that cannot speak is said on the console from the start: it is not loaded again before she is restarted.
 
 A connected satellite counts as something in hand, so a restart for new code waits for the conversation to end. At shutdown the doors close before the wait for the turn in flight. They are waited for 3 seconds at most, since the diary is saved after them and a caller who says nothing would hold it up.
 

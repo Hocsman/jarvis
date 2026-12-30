@@ -1187,8 +1187,8 @@ def digest_loop_for_max_turns(
     model with no thinking mode refuses a request that asks for one.
 
     ``spoken`` is True when the reply will be read aloud (a turn from the
-    voice): the spoken-form rule then follows the digest's own instructions,
-    as it does in the chat model's prompt.
+    voice or a satellite): the spoken-form rule then follows the digest's own
+    instructions, as it does in the chat model's prompt.
     """
     query = (user_query or "").strip()
     if not query:

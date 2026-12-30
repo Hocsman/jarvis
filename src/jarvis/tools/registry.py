@@ -768,10 +768,11 @@ def run_tool(
     """Run one tool, subject to the user's policy, and record what happened.
 
     ``origin`` labels the ledger row with what set this call going:
-    ``"voix"``, ``"chat"`` or ``"routine"``. Passed rather than read from
-    ambient state because routines run on their own threads while the
-    user is mid-conversation, and a shared slot would label their rows
-    with whoever spoke last. None is the honest value when nothing said.
+    ``"voix"``, ``"robot"`` (a satellite), ``"chat"`` or ``"routine"``.
+    Passed rather than read from ambient state because routines run on
+    their own threads while the user is mid-conversation, and a shared slot
+    would label their rows with whoever spoke last. None is the honest value
+    when nothing said.
 
     ``confirmation`` is a channel the gate can raise a question on, and
     the user's answer to a question raised on an earlier turn. Threaded
