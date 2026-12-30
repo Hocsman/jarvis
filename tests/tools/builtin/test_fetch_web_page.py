@@ -423,8 +423,8 @@ class TestFetchWebPageReadsTheWebCarefully:
 
     def test_a_wikipedia_article_is_read(self, get_like_requests, as_wikipedia_answers):
         """`webSearch` hands over an article's address when it falls back on
-        Wikipedia, and Wikimedia's policy refuses a script that gives a
-        browser's name, on its pages as on its API."""
+        Wikipedia, and Wikimedia's policy refuses a script that passes for
+        a browser, on its pages as on its API."""
         page = _page(b'<html><body><p>What the article says</p></body></html>')
 
         with patch('requests.get', side_effect=as_wikipedia_answers(get_like_requests(page))):
@@ -435,7 +435,7 @@ class TestFetchWebPageReadsTheWebCarefully:
         assert result.success is True, result.reply_text
         assert "What the article says" in result.reply_text
 
-    def test_each_hop_gives_the_name_its_own_site_is_asked_under(
+    def test_each_hop_gives_the_user_agent_of_its_own_site(
             self, hop, get_like_requests, as_wikipedia_answers):
         page = _page(b'<html><body><p>The page at the end</p></body></html>')
         web = as_wikipedia_answers(get_like_requests(

@@ -878,7 +878,10 @@ def get_like_requests():
     about the body: unless asked for a stream, it reads the whole body
     before handing the response back. A bare mock in that place cannot
     tell a streamed request from an unstreamed one; this can. It also
-    refuses to make a request while a hop it served is still open."""
+    refuses to make a request while a hop it served is still open, and to
+    serve a hop to a request that lets the library follow it: the walk,
+    and what is checked or sent at each hop, would no longer be the
+    tool's."""
     def make(*responses):
         queue = iter(responses)
         served = []
@@ -889,6 +892,9 @@ def get_like_requests():
                     "a hop was left open when the next request was made")
             response = next(queue)
             served.append(response)
+            if getattr(response, "is_redirect", False) is True:
+                assert kwargs.get("allow_redirects") is False, (
+                    "the library would follow this redirect by itself")
             if kwargs.get("stream") is not True:
                 response.content
             return response
@@ -903,23 +909,30 @@ class _Asked:
     ``User-Agent`` it gave."""
 
     url: str
-    name: str
+    user_agent: str
 
     @property
     def as_a_browser(self) -> bool:
-        return any(word in self.name for word in (
+        return any(word in self.user_agent for word in (
             "Mozilla", "AppleWebKit", "Gecko", "Chrome", "Safari", "Firefox"))
+
+    @property
+    def says_what_is_asking(self) -> bool:
+        """Not a browser, not nothing, not only the library it was made
+        with."""
+        return bool(self.user_agent) and not self.as_a_browser and not (
+            self.user_agent.startswith("python-requests"))
 
 
 @pytest.fixture
 def as_wikipedia_answers():
     """``as_wikipedia_answers(get)``: ``get``, a stand-in for
-    ``requests.get``, behind the rule Wikipedia holds a script to. One of
-    its addresses asked for under a browser's name, or under nothing but
-    the library's, is answered with HTTP 429 and never reaches ``get``.
-    ``.asked`` lists every request in order, the refused ones included.
-    Both web tools can read an article, so they share this one double
-    rather than each keeping a copy, since two copies drift."""
+    ``requests.get``, behind the rule Wikipedia holds a script to. A
+    request that reaches one of its hosts without saying what is asking
+    is answered with HTTP 429 and never reaches ``get``. ``.asked`` lists
+    every request in order, the refused ones included. Both web tools can
+    read an article, so they share this one double rather than each
+    keeping a copy, since two copies drift."""
     import io
     from urllib.parse import urlparse
 
@@ -932,7 +945,7 @@ def as_wikipedia_answers():
             answer.asked.append(asked)
             host = urlparse(url).hostname or ""
             if (host == "wikipedia.org" or host.endswith(".wikipedia.org")) and (
-                    asked.as_a_browser or asked.name.startswith("python-requests")):
+                    not asked.says_what_is_asking):
                 refusal = requests.Response()
                 refusal.status_code = 429
                 refusal.raw = io.BytesIO(b"")

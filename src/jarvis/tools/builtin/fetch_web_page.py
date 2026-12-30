@@ -10,8 +10,8 @@ from ..base import Tool, ToolContext
 from ..types import ToolExecutionResult
 from ...utils import fence
 
-# One guard, one hop cap, one byte ceiling and one rule for the name a
-# request gives, not two of each: `webSearch` holds them and this tool
+# One guard, one hop cap, one byte ceiling and one rule for the
+# `User-Agent`, not two of each: `webSearch` holds them and this tool
 # imports them, since a copy would be the one that drifts.
 from .web_search import (
     _MAX_FETCH_BYTES, _MAX_REDIRECTS, _is_public_url, _user_agent_for,

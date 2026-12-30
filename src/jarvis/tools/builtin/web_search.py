@@ -31,12 +31,10 @@ _MAX_REDIRECTS = 3
 # injection surface and protects against hostile servers streaming forever.
 _MAX_FETCH_BYTES = 512 * 1024
 
-# The two names a request gives (web_search.spec.md, The name a request
-# gives). Wikipedia refuses a script that gives a browser's (HTTP 429 from
-# its API), so it is told what is asking: the kind of program, and nothing
-# that says whose. A product name, an address or a link would show
-# Wikimedia's logs which machines run Jarvis, at every search that falls back
-# there.
+# The `User-Agent` of a page and of a Wikipedia lookup (web_search.spec.md,
+# User-Agent). Wikipedia refuses a script that passes for a browser (HTTP
+# 429 from its API), so it is told what is asking: the kind of program, and
+# nothing that says whose. `1.0` is not the release.
 _BROWSER_USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
@@ -45,7 +43,7 @@ _WIKIPEDIA_USER_AGENT = "VoiceAssistant/1.0 (desktop voice assistant) python-req
 
 
 def _user_agent_for(url: str) -> str:
-    """The name a request to `url` gives.
+    """The `User-Agent` a request to `url` gives.
 
     It depends on the host alone, and a redirect can lead to Wikipedia or
     away from it, so a walk asks again at every hop.
@@ -540,13 +538,13 @@ def _wikipedia_summary(
     # hitting a non-existent subdomain.
     if not lang.isalpha() or not (2 <= len(lang) <= 3):
         lang = "en"
-    headers = {
-        "Accept": "application/json",
-        "User-Agent": _WIKIPEDIA_USER_AGENT,
-    }
     try:
         import urllib.parse
         search_url = f"https://{lang}.wikipedia.org/w/api.php"
+        headers = {
+            "Accept": "application/json",
+            "User-Agent": _user_agent_for(search_url),
+        }
         title = _resolve_wikipedia_title(
             query, search_url, headers, deadline=deadline
         )
@@ -680,7 +678,7 @@ class WebSearchTool(Tool):
                 from bs4 import BeautifulSoup
                 encoded_query = urllib.parse.quote_plus(search_query)
                 ddg_lite_url = f"https://lite.duckduckgo.com/lite/?q={encoded_query}"
-                headers = {'User-Agent': _BROWSER_USER_AGENT}
+                headers = {'User-Agent': _user_agent_for(ddg_lite_url)}
                 ddg_response = requests.get(ddg_lite_url, headers=headers, timeout=10)
                 body_bytes = ddg_response.content or b""
                 # Challenge detection: HTTP 202/400/429 is the strongest signal,

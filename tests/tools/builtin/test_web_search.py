@@ -1251,10 +1251,10 @@ def _results_page(address):
 
 
 @pytest.mark.usefixtures("public_dns")
-class TestTheNameARequestGives:
-    """Wikipedia refuses a script that gives a browser's name (HTTP 429), so
+class TestTheUserAgentARequestGives:
+    """Wikipedia refuses a script that passes for a browser (HTTP 429), so
     it is told what is asking, whatever it is asked for. A page of any other
-    site is asked for under a browser's name."""
+    site is asked for as a browser."""
 
     EXTRACT = "Marie Curie est une physicienne et chimiste polonaise."
     ARTICLE = {
@@ -1308,16 +1308,13 @@ class TestTheNameARequestGives:
         with patch("requests.get", side_effect=web):
             found = _wikipedia_summary("la physicienne aux deux prix Nobel", lang="fr")
 
-        assert not any(asked.as_a_browser for asked in web.asked), web.asked
-        assert len(web.asked) == 3
+        assert all(asked.says_what_is_asking for asked in web.asked), web.asked
         assert found == (
             "Marie Curie", "https://fr.wikipedia.org/wiki/Marie_Curie", self.EXTRACT)
 
-    def test_the_name_given_to_wikipedia_does_not_say_whose_program_it_is(
+    def test_the_one_given_to_wikipedia_does_not_say_whose_program_it_is(
             self, get_like_requests, as_wikipedia_answers):
-        """A product name, an address or a link would show Wikipedia's logs
-        which machines run this program, at every search that falls back
-        there."""
+        """No product name, no address and no link reach Wikipedia's logs."""
         from src.jarvis.tools.builtin.web_search import _wikipedia_summary
         web = as_wikipedia_answers(get_like_requests(
             _response(["q", ["Marie Curie"], [], []]), _response(self.ARTICLE)))
@@ -1327,22 +1324,40 @@ class TestTheNameARequestGives:
 
         for asked in web.asked:
             for trace in ("jarvis", "yuba", "@", "://", "www.", "github"):
-                assert trace not in asked.name.lower(), asked.name
+                assert trace not in asked.user_agent.lower(), asked.user_agent
 
+    @pytest.mark.parametrize("address", [
+        "https://fr.wikipedia.org/wiki/Marie_Curie",
+        "https://wikipedia.org/wiki/Marie_Curie",
+        "https://FR.Wikipedia.org:443/wiki/Marie_Curie",
+    ])
     def test_an_article_among_the_results_is_read(
-            self, get_like_requests, as_wikipedia_answers):
+            self, address, get_like_requests, as_wikipedia_answers):
         """The article is a page like another when DuckDuckGo lists it, and
         Wikimedia's policy holds for its pages as it does for its API."""
         self.context.cfg.wikipedia_fallback_enabled = False
         reply = self._search(as_wikipedia_answers(get_like_requests(
             _response(self.NO_INSTANT_ANSWER),
-            _response(_results_page("https://fr.wikipedia.org/wiki/Marie_Curie")),
+            _response(_results_page(address)),
             _response(f"<p>{self.EXTRACT}</p>"),
         )))
 
         assert self.EXTRACT in reply
 
-    def test_each_hop_gives_the_name_its_own_site_is_asked_under(
+    def test_duckduckgo_is_asked_for_its_results_as_a_browser(
+            self, get_like_requests, as_wikipedia_answers):
+        web = as_wikipedia_answers(get_like_requests(
+            _response(self.NO_INSTANT_ANSWER),
+            _response(_results_page("https://example.com/marie-curie")),
+            _response(f"<p>{self.EXTRACT}</p>"),
+        ))
+
+        self._search(web)
+
+        [listed] = [asked for asked in web.asked if "//lite.duckduckgo.com/" in asked.url]
+        assert listed.as_a_browser
+
+    def test_each_hop_gives_the_user_agent_of_its_own_site(
             self, hop, get_like_requests, as_wikipedia_answers):
         web = as_wikipedia_answers(get_like_requests(
             _response(self.NO_INSTANT_ANSWER),
