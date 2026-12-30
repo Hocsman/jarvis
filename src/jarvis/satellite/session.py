@@ -54,6 +54,8 @@ class Turn:
         self.off = threading.Event()
         # Whether he heard her answer to its end, every sentence of it.
         self.heard = False
+        # Whether her answer is a question that his next words may settle.
+        self.asks = False
 
     def wanted(self) -> bool:
         return not self.off.is_set()
@@ -66,7 +68,8 @@ class Brain:
     ``hear(samples)``: the words in 16 kHz mono samples; raises NotReady.
     ``answer(text, language, on_token, turn)``: her reply, or None.
         ``turn.wanted()`` turns false when nobody is waiting for it any more,
-        and ``turn.heard`` true once he has heard it.
+        and ``turn.heard`` true once he has heard it. It sets ``turn.asks``
+        when the reply is a question that his next words may settle.
     ``render(text, language)``: her voice, as ``(samples, rate)`` chunks.
     """
 
@@ -376,10 +379,13 @@ class Session:
                 spoken.append(sentence)
 
         try:
-            reply = self.brain.answer(heard.text, heard.language, on_token, turn)
+            reply = self.brain.answer(heard.text, heard.language, on_token, turn) or ""
             # The reply is the truth and the tokens are its preview: what the
-            # preview did not cover is said now.
-            mouth.say(unsaid(reply or "", " ".join(spoken), sentences.flush()))
+            # preview did not cover is said now. A question he is to approve is
+            # said whole whatever was said before it: his yes is worth what he
+            # heard.
+            mouth.say(reply if turn.asks
+                      else unsaid(reply, " ".join(spoken), sentences.flush()))
         finally:
             said_something = mouth.finish()
         if said_something:

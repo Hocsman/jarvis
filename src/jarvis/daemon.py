@@ -977,7 +977,8 @@ def _withdraw_unheard_question(turn) -> None:
 
 
 def _note_satellite_question(turn) -> None:
-    """Remember which turn asked the question it leaves waiting, if any."""
+    """Remember which turn asked the question it leaves waiting, if any, and
+    tell that turn its reply asks, so the question is said whole."""
     global _satellite_question
 
     from .satellite import SATELLITE_ORIGIN
@@ -986,6 +987,7 @@ def _note_satellite_question(turn) -> None:
     if (waiting is not None
             and waiting.raised_at_turn == _global_dialogue_memory.current_turn(SATELLITE_ORIGIN)):
         _satellite_question = (waiting.request_id, turn)
+        turn.asks = True
 
 
 def _try_satellite_voice(voice) -> None:

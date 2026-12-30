@@ -108,10 +108,10 @@ that asks for an approval, or the text of a JSON object. The longest beginning
 of that reply which the sentences said end with then counts as heard. When
 there is none, all of it is said: words heard twice cost less than words lost.
 
-On the computer, a question that his spoken yes would settle is said whole
-whatever was said before it, since that yes is worth what he heard. Words are
-compared as the model wrote them, which is not always what her voice says: a
-link that spells the question is read as "a page under" its site.
+A question that his spoken yes would settle is said whole whatever was said
+before it, on the computer and on a satellite, since that yes is worth what he
+heard. Words are compared as the model wrote them, which is not always what her
+voice says: a link that spells the question is read as "a page under" its site.
 
 ## What must not change
 
@@ -182,8 +182,8 @@ then be heard twice.
   sentences are spaced.
 - What she said of a reply that was stopped, or that failed, takes nothing
   from what she says next.
-- At the computer, a question that his spoken yes would settle is said whole,
-  even after a text that spells it.
+- On the computer and on a satellite, a question that his spoken yes would
+  settle is said whole, even after a text that spells it.
 - A sentence the computer's voice would not take while the reply was being
   written is still said.
 - The control: a backend without streaming still produces a spoken reply.

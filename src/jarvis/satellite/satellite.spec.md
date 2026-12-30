@@ -52,7 +52,7 @@ No wake word is looked for in what a satellite hears: the device has its own, or
 - The reply is written to be heard (units, signs and dates in words), as for `voix`.
 - The action ledger names it.
 - A question that takes a spoken answer is answered from where it was asked: the robot's from the robot, the computer's at the computer. A destructive action keeps needing a click on the computer (`tools/policy.spec.md`), so a voice through a satellite never authorises one.
-- His next words are read as that answer only if the question was played to its last word, on the device he is speaking through. A question he cut short, one the device hung up on, one no sound came of, or one asked on another device is withdrawn before his words are read: `expiré` in the ledger and on its card. A device is known by the `Device-Id` it connects with, so he can still answer once it has gone back to sleep and he has woken it. One that sends none is known for that connection only.
+- A question that takes a spoken answer is said whole, whatever she said before it (`output/streaming.spec.md`, "Segmentation"). His next words are read as its answer only if it was played to its last word, on the device he is speaking through. A question he cut short, one the device hung up on, one no sound came of, or one asked on another device is withdrawn before his words are read: `expiré` in the ledger and on its card. A device is known by the `Device-Id` it connects with, so he can still answer once it has gone back to sleep and he has woken it. One that sends none is known for that connection only.
 
 ## When it fails
 
