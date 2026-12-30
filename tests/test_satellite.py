@@ -1617,6 +1617,202 @@ class TestHerAnswer:
         assert daemon.start_satellites(cfg, None, None) is None
 
 
+class Room:
+    """One room, with the computer's microphone in it and any number of
+    robots: whatever is said there, each of them hears."""
+
+    def __init__(self, listener, her_voice, server):
+        self.listener, self.her_voice, self.server = listener, her_voice, server
+        self.asked: list = []
+        self.release = threading.Event()
+        self.release.set()
+
+    def answer(self, _db, _cfg, _tts, text, _memory, **options):
+        """Stands in for the reply engine."""
+        self.asked.append((options["origin"], text))
+        self.release.wait(5)
+        return "Il est midi."
+
+    def questions(self):
+        """All she was asked, once she has answered it, and through what:
+        ``voix`` is the computer's microphone."""
+        _eventually(lambda: self.listener._replies_owed == 0)
+        return self.asked
+
+    def robot(self, name="a robot"):
+        return Device(self.server, mode="manual", name=name)
+
+    def robot_hears(self, robot):
+        robot.listen()
+        robot.speak(_tone(0.6, HEARING_RATE))
+        robot.say({"type": "listen", "state": "stop"})
+        robot.hear_reply()
+
+    def goes_to_sleep(self, robot):
+        connected = len(self.server._sessions)
+        robot.link.close()
+        _eventually(lambda: len(self.server._sessions) < connected)
+
+    def computer_hears(self, words, started=None, ended=None):
+        """He says it, and then nothing more."""
+        from test_hot_window_input import _whisper_hears
+
+        started = time.time() if started is None else started
+        ended = started + 1 if ended is None else ended
+        _whisper_hears(self.listener, words, started=started, level=0.02, closed=ended)
+        self.listener._check_query_timeout(ended + 10)
+
+
+class TestTheRobotHasTheFloor:
+    @pytest.fixture
+    def room(self, monkeypatch, tmp_path):
+        """The computer listening and the doors open, as the daemon has them."""
+        import dataclasses
+
+        import jarvis.daemon as daemon
+        import jarvis.reply.engine as engine
+        from jarvis.config import load_settings
+        from jarvis.output.tts import PiperTTS
+        from test_hot_window_input import _create_listener
+
+        listener, her_voice = _create_listener()
+        her_voice.voice_delay.return_value = her_voice.quiet_tail.return_value = 0.0
+        voice = PiperTTS(enabled=True)
+        monkeypatch.setattr(voice, "render", Her().render)
+        monkeypatch.setattr(daemon, "_global_stop_requested", False)
+        monkeypatch.setattr(daemon, "_global_dialogue_memory", None)
+        (tmp_path / "satellite.key").write_text(KEY, encoding="utf-8")
+        room = Room(listener, her_voice, daemon.start_satellites(dataclasses.replace(
+            load_settings(), satellite_enabled=True, satellite_host="127.0.0.1",
+            satellite_voice_port=0, satellite_config_port=0,
+            db_path=str(tmp_path / "jarvis.db")), listener, voice))
+        monkeypatch.setattr(engine, "run_reply_engine", room.answer)
+        listener._start_replies()
+        yield room
+        room.release.set()
+        room.server.stop()
+        listener.stop()
+
+    def test_what_he_says_to_it_is_answered_once(self, room):
+        """He names her while he talks to the robot. The computer took it for
+        a call, answered that it could not set the volume, and the robot took
+        that voice for his."""
+        robot = room.robot()
+
+        room.computer_hears("Jarvis, monte le son")
+        room.robot_hears(robot)
+
+        assert room.questions() == [(SATELLITE_ORIGIN, "Jarvis, monte le son")]
+
+    @pytest.mark.parametrize("robot_awake", [False, True])
+    def test_nor_is_it_taken_for_a_reply_to_the_computer(self, room, robot_awake):
+        """Just after the computer has spoken, it needs no name to answer."""
+        from test_hot_window_input import (
+            _install_intent_judge, _make_judgment, _simulate_tts_finish,
+            _wait_for_hot_window_active)
+
+        _install_intent_judge(room.listener, _make_judgment(query="oui"))
+        _simulate_tts_finish(room.listener)
+        assert _wait_for_hot_window_active(room.listener)
+        if robot_awake:
+            room.robot()
+
+        room.computer_hears("Oui")
+
+        assert room.questions() == ([] if robot_awake else [("voix", "oui")])
+
+    def test_the_computer_answers_as_soon_as_the_robot_sleeps(self, room):
+        robot = room.robot()
+        room.computer_hears("Jarvis, quelle heure est-il ?")
+        room.goes_to_sleep(robot)
+
+        room.computer_hears("Jarvis, quel temps fait-il ?")
+
+        assert room.questions() == [("voix", "quel temps fait-il ?")]
+
+    def test_one_robot_asleep_does_not_take_the_floor_from_another(self, room):
+        kitchen, _bedroom = room.robot("the kitchen"), room.robot("the bedroom")
+        room.goes_to_sleep(kitchen)
+
+        room.computer_hears("Jarvis, quelle heure est-il ?")
+
+        assert room.questions() == []
+
+    @pytest.mark.parametrize("begins, ends, to_the_computer", [
+        ("before it wakes", "before it wakes", True),
+        ("before it wakes", "while it listens", False),
+        ("while it listens", "after it sleeps", False),
+        ("after it sleeps", "after it sleeps", True),
+    ])
+    def test_he_was_talking_to_whoever_was_awake(self, room, begins, ends, to_the_computer):
+        """At that moment, and not when the computer gets to what it heard:
+        by then a robot has gone to sleep, and another woken and gone too."""
+        moments = {}
+
+        def now(name):
+            time.sleep(0.05)
+            moments[name] = time.time()
+            time.sleep(0.05)
+
+        now("before it wakes")
+        kitchen = room.robot("the kitchen")
+        now("while it listens")
+        room.goes_to_sleep(kitchen)
+        now("after it sleeps")
+        room.goes_to_sleep(room.robot("the bedroom"))
+
+        room.computer_hears("Jarvis, quelle heure est-il ?", moments[begins], moments[ends] + 0.01)
+
+        assert room.questions() == ([("voix", "quelle heure est-il ?")] if to_the_computer else [])
+
+    def test_the_robot_does_not_wait_for_the_computer_to_read_it(self, room):
+        """They share one Whisper, which reads one recording at a time."""
+        robot = room.robot()
+
+        room.computer_hears("Jarvis, quelle heure est-il ?")
+        room.robot_hears(robot)
+
+        room.listener.model.transcribe.assert_called_once()
+
+    def test_what_was_said_to_it_does_not_come_back_later(self, room):
+        """With each call, the judge reads the last two minutes of the room."""
+        from test_hot_window_input import _install_intent_judge, _make_judgment, _prompt_shown_to
+
+        judge = _install_intent_judge(room.listener, _make_judgment(query="quelle heure est-il ?"))
+        robot = room.robot()
+        room.computer_hears("Supprime la liste de courses")
+        room.goes_to_sleep(robot)
+
+        room.computer_hears("Jarvis, quelle heure est-il ?")
+
+        assert "heure" in _prompt_shown_to(judge) and "courses" not in _prompt_shown_to(judge)
+
+    @pytest.mark.parametrize("words, stopped", [("Stop", True), ("Jarvis, et demain ?", False)])
+    def test_a_reply_the_computer_is_saying_can_still_be_stopped(self, room, words, stopped):
+        """It was answering him when he woke the robot."""
+        room.her_voice.is_speaking.return_value = True
+        room.robot()
+
+        room.computer_hears(words)
+
+        assert room.her_voice.interrupt.called is stopped
+        assert room.questions() == []
+
+    @pytest.mark.parametrize("words, stopped", [
+        ("Stop", True), ("Jarvis, et demain ?", False), ("Comment on stoppe un minuteur ?", False)])
+    def test_so_can_one_it_is_preparing(self, room, words, stopped):
+        room.release.clear()
+        room.computer_hears("Jarvis, quelle heure est-il ?")
+        _eventually(lambda: room.asked)
+        room.robot()
+
+        room.computer_hears(words)
+        room.release.set()
+
+        assert room.questions() == [("voix", "quelle heure est-il ?")]
+        assert room.her_voice.speak.called is not stopped
+
+
 class TestThePiperVoiceHandedOver:
     def _engine(self, monkeypatch, chunks):
         from jarvis.output.tts import PiperTTS
