@@ -296,11 +296,11 @@ of its bubble. Clicking it:
 The daemon anchors the rewind on the message's text, the ordinal only
 telling identical messages apart (`DialogueMemory.rewind_before_user_message`).
 The transcript can hold fewer user turns than the memory (a voice exchange
-while the window is open, turns older than the seeding window) or more (a
-message the daemon never took), so a positional count alone would name the
-wrong turn. A turn the memory no longer holds (pruned by a diary pass once
-its conversation ended, rebuilt by a daemon restart) is refused, never
-approximated.
+while the window is open, turns older than the seeding window, a message whose
+reply was lost after a tool ran) or more (a message the daemon never took), so
+a positional count alone would name the wrong turn. A turn the memory no longer
+holds (pruned by a diary pass once its conversation ended, rebuilt by a daemon
+restart) is refused, never approximated.
 
 A rewind drops the turn itself so the regeneration does not duplicate it,
 clears the hot-window caches and tool carryover, and closes a question still
@@ -313,9 +313,12 @@ be read word for word (`reply.spec.md`, Recent Dialogue Context). Rewind is disa
 rewind is in flight and when the daemon is not running.
 
 Rows keep their ordinals in step with the memory: a message the daemon
-rejected as busy, or one the engine gave up on before storing, keeps its
-bubble and loses its button; a cancelled message keeps both, because the
-engine stores the turn and only the answer is declined. When a daemon comes
+rejected as busy, or one that came back with no reply, keeps its bubble and
+loses its button; a cancelled message keeps both, because the engine stores
+the turn and only the answer is declined. A message whose reply was lost
+after a tool ran loses its button too, though the memory holds it
+(`reply.spec.md`, A Reply Lost After a Tool Ran): the window is told only that
+there is no reply. When a daemon comes
 back after a stop, every earlier row loses its button (its ordinal named a
 turn of a memory that is gone) and the new turns count from one again.
 

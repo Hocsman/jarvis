@@ -31,7 +31,6 @@ from src.jarvis.tools.confirmation import (
     describe_action,
 )
 from src.jarvis.tools.policy import RISK_ACTION, RISK_DESTRUCTIVE, ToolPolicy
-from src.jarvis.tools.types import ToolExecutionResult
 
 
 # ── A tool name is third-party text ───────────────────────────────────
@@ -295,30 +294,3 @@ def test_a_re_ask_from_the_other_surface_can_be_answered_there():
     ))
 
     assert dm.take_pending_for_utterance("chat", seq + 1) is not None
-
-
-# ── An unanswered call is not offered as carryover ────────────────────
-
-
-def test_a_question_leaves_no_orphan_tool_call_behind():
-    """The assistant message carrying the tool_calls array is appended
-    before the gate runs. Left in place when nothing ran, it becomes
-    carryover: a call with no result, offered to the next turn as if it
-    had happened."""
-    from src.jarvis.reply.engine import _end_turn_with_question
-
-    messages = [
-        {"role": "user", "content": "fais-le"},
-        {"role": "assistant", "content": "", "tool_calls": [
-            {"function": {"name": "fake", "arguments": {}}},
-        ]},
-    ]
-    result = ToolExecutionResult(success=False, reply_text=None,
-                                 pending_id="cf_x")
-
-    _end_turn_with_question(
-        result, None, "fais-le", tts=None, cfg=MagicMock(voice_debug=False),
-        record_carryover=lambda: None, messages=messages,
-    )
-
-    assert not any(m.get("tool_calls") for m in messages)

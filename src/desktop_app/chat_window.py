@@ -1052,7 +1052,8 @@ class ChatWindow(QMainWindow):
         if reply:
             self._append_assistant(reply)
         elif sent_row is not None:
-            # The engine gave up before storing the turn.
+            # No reply to show, and no telling here whether the memory
+            # holds the turn: it does when a tool had done its work.
             self._retract_ordinal(sent_row)
 
     def _on_busy(self) -> None:
@@ -1064,8 +1065,8 @@ class ChatWindow(QMainWindow):
         self._append_system("Jarvis is busy with another query already.")
 
     def _retract_ordinal(self, row: dict) -> None:
-        """The daemon never took this turn: the bubble stays, the rewind
-        button goes, and later turns keep counting in step with the memory."""
+        """The daemon never took this turn, or had no reply to it: the bubble
+        stays, the rewind button goes, and later turns count without it."""
         if row.get("user_index") is None:
             return
         row["user_index"] = None

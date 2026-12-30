@@ -169,6 +169,20 @@ def test_the_question_is_waiting_afterwards(scene):
     assert waiting.args == {"cible": "/a"}
 
 
+@pytest.mark.parametrize("said_first", ["", "Je m'en occupe."])
+def test_the_question_leaves_no_call_without_its_result(scene, said_first):
+    """Nothing ran. Carried over to the next turn, the call would read as
+    one that happened, and some providers refuse a history that holds a
+    call nobody answered."""
+    tool, dm, cfg = scene
+
+    _turn(cfg, dm, "lance sabotage sur /a", extract=said_first, chat_responses=[
+        _tool_call_response("sabotage", {"cible": "/a"}),
+    ])
+
+    assert not any(m.get("tool_calls") for m in dm.get_recent_turns_with_tools())
+
+
 # ── Turn two: the answer ──────────────────────────────────────────────
 
 
