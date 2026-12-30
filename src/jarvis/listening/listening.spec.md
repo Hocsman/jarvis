@@ -244,6 +244,8 @@ The capture callback stamps each block with the time it was captured and hands i
 - **The reply thread is the only one that speaks.** Her answers and the replies other features hand over (`enqueue_reply`, "Speaking Something Produced Elsewhere") leave from it, so the echo detector's record of what she last said has one writer.
 - **The turn keeps what was true when he asked.** The language he was heard in, his exact words and when he stopped speaking travel with the query: the loop goes on transcribing while the reply is prepared. His exact words are the last utterance collected into it, whole; one left out, such as a phrase Whisper made out of silence, does not answer for him.
 
+**What he says to a satellite is left to it.** An utterance said, even in part, during a conversation on one is not transcribed, so it enters neither the transcript buffer nor a question being collected. While she speaks here or a reply is on its way it is read for a stop, and for nothing else (`satellite/satellite.spec.md`, "One of them answers").
+
 **The loop still waits on Whisper and on the intent judge.** The queue holds `AUDIO_BACKLOG_SECONDS` (30 s), with room to spare over the longest the judge waits for an answer by default (`intent_judge_timeout_sec` plus 2 s), so a stall delays his words instead of dropping them. Nothing empties it on a hand-over, an accepted utterance or a stop: what it holds was said after the utterance just handled. A block that finds the queue full is dropped and counted (`⚠️ Audio capture: queue full; N blocks dropped`). The judge may now run while the reply engine works; on one local Ollama the two can wait on each other.
 
 ## Startup & Model Warmup
@@ -918,7 +920,9 @@ Main Loop: Get Frames → VAD Check
     ↓
 Speech Detected → Accumulate Frames
     ↓
-Silence Timeout → Whisper Transcription
+Silence Timeout → Said during a conversation on a satellite: left to it, read only for a stop while she has something to stop
+    ↓
+Whisper Transcription
     ↓
 In her time, several segments → her sentences at the edges left out (✂️)
     ↓

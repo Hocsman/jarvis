@@ -609,6 +609,7 @@ A StackChan, or any ESP32 board running the open-source [xiaozhi firmware](https
 4. Write it into the device as its OTA address (`ota_url`), then restart the device.
 
 - The address holds a key. Without it a device gets nothing, and only the local network is let in. The link is not encrypted, so keep it to a network you trust and never forward the ports.
+- While you talk to a device, it alone answers. The computer ignores what it hears until the conversation ends, at most 30 seconds after the last word, then answers to the wake word again. You can still tell it to stop what it was saying.
 - It does not tell voices apart. Anyone who has the address, or who stands near the device, can talk to it as you do, and approve what a spoken "yes" approves. What cannot be undone still needs a click on the computer.
 - "Louder", "speak more quietly", "set the volume to 40" and "what is your volume?" act on the device you are speaking through, when its firmware lets its volume be set (StackChan's does). It goes from 20 to 100%, never lower, so that you can still hear it, and the device keeps the level when it restarts.
 - The device speaks with the Piper voice, whichever engine the computer uses. If that voice cannot be loaded, the device says so on its screen and the console says why; restart once it is fixed.
