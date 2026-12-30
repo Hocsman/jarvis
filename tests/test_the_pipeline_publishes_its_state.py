@@ -170,11 +170,12 @@ def _engine_cfg():
 @patch("src.jarvis.reply.engine.run_tool")
 @patch("src.jarvis.reply.engine.extract_text_from_response", return_value="")
 @patch("src.jarvis.reply.engine.chat_with_messages")
-def test_a_dismissal_sends_the_assistant_back_to_idle(
+def test_a_typed_dismissal_leaves_the_state_alone(
     mock_chat, _extract, mock_tool, _params, _plan
 ):
-    """The stop tool ends the conversation without a reply; nothing will be
-    spoken to move the state on, so the engine itself settles it."""
+    """He dismisses her in the chat window while she says something aloud:
+    she is still shown speaking. The end of a turn he asked by voice is the
+    listener's (`test_a_turn_without_a_reply.py`)."""
     from src.jarvis.memory.conversation import DialogueMemory
     from src.jarvis.reply.engine import run_reply_engine
     from src.jarvis.tools.builtin.stop import STOP_SIGNAL
@@ -184,11 +185,11 @@ def test_a_dismissal_sends_the_assistant_back_to_idle(
     mock_chat.return_value = {"message": {"content": "", "tool_calls": [{
         "id": "c1", "type": "function", "function": {"name": "stop", "arguments": {}},
     }]}}
-    get_jarvis_state().set_state(JarvisState.THINKING)
+    get_jarvis_state().set_state(JarvisState.SPEAKING)
 
     with patch("builtins.print"):
         reply = run_reply_engine(db=Mock(), cfg=_engine_cfg(), tts=None, text="stop",
-                                 dialogue_memory=DialogueMemory())
+                                 dialogue_memory=DialogueMemory(), origin="chat")
 
     assert reply is None
-    assert _published() == JarvisState.IDLE
+    assert _published() == JarvisState.SPEAKING

@@ -833,6 +833,8 @@ class VoiceListener(threading.Thread):
         # The request id of the spoken question the reply she said last
         # asked, None when it asked nothing (`_speak_reply`).
         self._reply_asked: Optional[str] = None
+        # Whether the last turn she answered got an apology.
+        self._apologised_last = False
         # The loop starts the tune and the reply thread stops it: a player
         # replaced between the two would play on with nothing to stop it.
         self._tune_lock = threading.Lock()
@@ -988,6 +990,13 @@ class VoiceListener(threading.Thread):
         if not self._a_reply_is_on_its_way():
             self._stop_thinking_tune()
 
+    def _drop_the_turns_tune(self) -> None:
+        """The turn in hand ends with nothing left to say: silence the tune
+        that played for it. A question he is asking, or one that waits its
+        turn, has taken it over: it plays on."""
+        if not self.state_manager.is_collecting() and self._replies_owed <= 1:
+            self._silence_the_tune()
+
     def _silence_speech(self) -> None:
         """Stop her talking on a spoken stop.
 
@@ -1015,8 +1024,9 @@ class VoiceListener(threading.Thread):
 
     def _back_to_idle(self, *, leaving: JarvisState) -> None:
         """A turn is over and nothing follows it: publish IDLE in place of
-        *leaving*, the state it left behind. A question he is asking, a
-        dictation or the next turn owns the state, which then stands."""
+        *leaving*, the state it left behind. While he asks a question or
+        dictates, or once the next turn is with the engine, nothing is
+        published: what he has started moves the state on."""
         state = get_jarvis_state()
         if (state.state == leaving and not self._dictation_active
                 and not self.state_manager.is_collecting()):
@@ -1090,33 +1100,39 @@ class VoiceListener(threading.Thread):
             self.echo_detector.track_tts_start(tts_text, floor, continues=continues,
                                                start_delay=self.tts.voice_delay())
 
-    def _note_her_speech_ended(self, *, quiet_tail: float) -> None:
-        """What she had to say was said to its end, whatever follows it:
-        when, for the echo detector, and how much of it the echo canceller
-        took out of the microphone. *quiet_tail* is how long her engine
-        played quiet after her last sound (`quiet_tail`)."""
+    def track_tts_finish(self, *, quiet_tail: float) -> None:
+        """Record that what she had to say was said to its end, whatever
+        follows it: when, with the echo detector, and how much of it the
+        echo canceller took out of the microphone. The other end of
+        `track_tts_start`. *quiet_tail* is how long her engine played quiet
+        after her last sound (`quiet_tail`)."""
         self.echo_detector.track_tts_finish(quiet_tail=quiet_tail)
         ECHO_CANCELLER.reply_finished()
+
+    def _end_without_a_window(self, *, quiet_tail: float) -> None:
+        """What she had to say was said to its end, and no hot window
+        follows it. *quiet_tail* as `track_tts_finish` has it."""
+        self.track_tts_finish(quiet_tail=quiet_tail)
+        self._back_to_idle(leaving=JarvisState.SPEAKING)
 
     def activate_hot_window(self, *, quiet_tail: float) -> None:
         """Activate hot window after TTS completion. *quiet_tail* is how
         long her engine played quiet after her last sound (`quiet_tail`),
         for the echo detector's record of her last sound."""
         debug_log("TTS completed, checking hot window activation", "voice")
-        self._note_her_speech_ended(quiet_tail=quiet_tail)
-
         if not self.cfg.hot_window_enabled:
             debug_log("hot window disabled in config, skipping", "voice")
+            self._end_without_a_window(quiet_tail=quiet_tail)
             return
 
         # While the microphone is waited for nothing can hear a follow-up: no
-        # window opens, so LISTENING is never shown while nothing listens,
-        # and her speech ends on IDLE, unless a dictation owns the state.
+        # window opens, so LISTENING is never shown while nothing listens.
         if self._microphone_wait is not None:
             debug_log("no hot window: the microphone is waited for", "voice")
-            if not self._dictation_active:
-                get_jarvis_state().set_state(JarvisState.IDLE)
+            self._end_without_a_window(quiet_tail=quiet_tail)
             return
+
+        self.track_tts_finish(quiet_tail=quiet_tail)
 
         # A waiting spoken question buys more listening time than a
         # follow-up does. Set per window rather than at construction,
@@ -2730,6 +2746,7 @@ class VoiceListener(threading.Thread):
         journal = get_latency_journal()
         journal.begin_turn(self._latency_models())
         waiting_before = self._waiting_spoken_question()
+        failed = False
 
         try:
             # Process the query (keep thinking tune playing during processing).
@@ -2737,7 +2754,6 @@ class VoiceListener(threading.Thread):
             # chat query cannot run the reply engine concurrently against the
             # same dialogue memory. Voice blocks while a text query finishes
             # rather than being dropped (see daemon.query_lock).
-            failed = False
             try:
                 with query_lock():
                     if self._turn_is_off(turn):
@@ -2758,6 +2774,7 @@ class VoiceListener(threading.Thread):
                 debug_log(f"reply engine exception: {e}", "voice")
                 reply, failed = ENGINE_FAILED_APOLOGY, True
 
+            # An apology asks him nothing.
             asked = None if failed else self._note_question_asked(turn, waiting_before)
 
             # Frozen now, written once the reply is queued: the write must not sit
@@ -2777,10 +2794,17 @@ class VoiceListener(threading.Thread):
                     else:
                         if will_speak and turn.answer_said_at is None:
                             turn.answer_said_at = time.time()
+                        # What the room says in a window can pass for his
+                        # question, and does while the intent judge is out of
+                        # reach with the provider: a window after every
+                        # apology would keep them coming.
+                        window = not (failed and self._apologised_last)
+                        self._apologised_last = failed
                         self._speak_reply(reply, asks=asked.request_id if asked else None,
-                                          language=turn.language, whole=failed)
+                                          language=turn.language, whole=failed, window=window)
                 if off:
-                    if self._a_reply_is_on_its_way() or self.state_manager.is_collecting():
+                    if (self._a_reply_is_on_its_way() or self.state_manager.is_collecting()
+                            or self._dictation_active):
                         debug_log("stopped turn done: what he started since keeps the tune "
                                   "and the state", "voice")
                     else:
@@ -2805,7 +2829,7 @@ class VoiceListener(threading.Thread):
 
     def _speak_reply(self, reply: Optional[str], on_spoken=None,
                      language: Optional[str] = None, asks: Optional[str] = None,
-                     whole: bool = False) -> None:
+                     whole: bool = False, window: bool = True) -> None:
         """Say what is left of one reply, and do the echo bookkeeping that
         goes with it. With no reply, end the turn on what she had said of it.
 
@@ -2824,9 +2848,11 @@ class VoiceListener(threading.Thread):
         heard the question at her last sound: the quiet her engine played
         after it is taken off the moment the reply finished.
 
-        ``whole`` when *reply* is not the end of what the model was writing,
-        as an apology for a turn that failed is not: what she had said of
-        the turn takes nothing from it.
+        ``whole`` says all of *reply*, whatever she had said of the turn: for
+        an apology, which is no part of what the model was writing. A reply
+        that asks is said whole without it.
+
+        ``window`` is whether the hot window opens once it is said.
         """
         if reply and self.tts and self.tts.enabled:
             # Stop thinking tune when TTS starts
@@ -2839,7 +2865,10 @@ class VoiceListener(threading.Thread):
                 debug_log(f"TTS completion callback triggered at {_time.time():.3f}", "voice")
                 quiet = max(0.0, self.tts.quiet_tail())
                 last_sound = _time.time() - quiet
-                self.activate_hot_window(quiet_tail=quiet)
+                if window:
+                    self.activate_hot_window(quiet_tail=quiet)
+                else:
+                    self._end_without_a_window(quiet_tail=quiet)
                 asked = self._asked
                 if asks is not None and asked is not None and asked.request_id == asks:
                     asked.heard(at=last_sound)
@@ -2862,7 +2891,8 @@ class VoiceListener(threading.Thread):
             # What is left to say: the end of the reply as a rule, all of it
             # when none was said as it was written, nothing when all was. A
             # question he is to approve is said whole whatever was said before
-            # it: his yes is worth what he heard.
+            # it, since his yes is worth what he heard, and so is an apology
+            # (*whole*).
             said, self._streamed_sentences = self._streamed_sentences, []
             held = self._sentence_streamer.flush()
             left = (reply if whole or asks is not None
@@ -2890,11 +2920,10 @@ class VoiceListener(threading.Thread):
             # it: the model said goodbye, say, then dismissed the
             # conversation. No window follows, but her speech still ends, and
             # only the end-of-reply marker tells when.
-            self._stop_thinking_tune()
+            self._drop_the_turns_tune()
 
             def _on_last_words_said():
-                self._note_her_speech_ended(quiet_tail=max(0.0, self.tts.quiet_tail()))
-                self._back_to_idle(leaving=JarvisState.SPEAKING)
+                self._end_without_a_window(quiet_tail=max(0.0, self.tts.quiet_tail()))
 
             debug_log(f"no reply after {len(self._streamed_sentences)} streamed sentences: "
                       "no window, idle once they are said", "voice")
@@ -2902,7 +2931,7 @@ class VoiceListener(threading.Thread):
         else:
             debug_log(f"no TTS output: reply={bool(reply)}, tts={bool(self.tts)}, enabled={getattr(self.tts, 'enabled', False) if self.tts else False}", "voice")
             # Stop thinking tune if no TTS response
-            self._stop_thinking_tune()
+            self._drop_the_turns_tune()
             self._back_to_idle(leaving=JarvisState.THINKING)
 
     # ── Replies produced elsewhere ────────────────────────────────────

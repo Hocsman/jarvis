@@ -9,9 +9,12 @@ For a failure she apologises, and the apology goes the way her replies go
 (`output/streaming.spec.md`, "Failure"): said whole, in the voice of the
 language he asked in, known as her own words when it comes back through the
 microphone, and followed by the window in which he can ask again without her
-name. Nothing follows a dismissal. Either way she ends up idle: an engine
-that stops speaking publishes nothing, so a state left on SPEAKING would show
-her talking until his next question.
+name. When that fails too, no window follows, or a television would keep her
+apologising for as long as the provider is down. Nothing follows a dismissal.
+
+However it ends, she ends up idle: an engine that stops speaking publishes
+nothing, so a state left on SPEAKING would show her talking until his next
+question.
 
 Her voice here is a real speech engine over a stand-in for its model and its
 speakers: its queue, its callbacks and the state it publishes are its own.
@@ -27,26 +30,24 @@ from unittest.mock import patch
 
 import pytest
 
-from jarvis.output import tts as tts_module
 from jarvis.state import JarvisState, get_jarvis_state
 
-from test_a_stop_word_stops_the_whole_reply import _piper_rig
+from test_a_stop_word_stops_the_whole_reply import _piper_rig, _speak_and_wait
 from test_elle_entend_pendant_qu_elle_reflechit import WAIT, _settled, _wait_for
 from test_hot_window_input import (
     _console_says_heard_as_her_echo,
     _create_listener,
+    _install_intent_judge,
+    _SilentTune,
     _wait_for_hot_window_active,
 )
 
-_WINDOW = 0.3
 _ANNOUNCED = "Je vérifie la météo de demain."
 
 
 @pytest.fixture
 def voice(monkeypatch, tmp_path):
-    publish = tts_module.PiperTTS._notify_speaking_state
-    rig = _piper_rig(monkeypatch, tmp_path)
-    monkeypatch.setattr(tts_module.PiperTTS, "_notify_speaking_state", publish)
+    rig = _piper_rig(monkeypatch, tmp_path, publishes=True)
     rig.start_worker()
     yield rig
     rig.close()
@@ -74,13 +75,22 @@ def published(monkeypatch):
 
 @pytest.fixture
 def listener(voice, console, published):
-    """He speaks French to it, and its reply thread runs."""
-    listener, _ = _create_listener(hot_window_seconds=_WINDOW, echo_tolerance=0.05)
+    """He speaks French to it, and its reply thread runs. A window it opens
+    outlasts the test, unless the test closes it."""
+    listener, _ = _create_listener(hot_window_seconds=WAIT, echo_tolerance=0.05)
     listener.tts = voice.engine
     listener._last_detected_language = "fr"
     listener._start_replies()
     yield listener
     listener.stop()
+
+
+@pytest.fixture
+def tune(listener):
+    """The thinking tune, playing since he asked, as it does by default."""
+    listener._tune_player = tune = _SilentTune()
+    tune.start_tune()
+    return tune
 
 
 def _engine(*sentences, reply=None, fails=False):
@@ -102,10 +112,18 @@ def _he_asks(listener, engine, query="quel temps fera-t-il demain"):
         assert _settled(listener)
 
 
+def _the_room_asks(listener, words, engine):
+    """*words* are said in the room while her window is open, and pass for
+    his question."""
+    now = time.time()
+    listener._process_transcript(words, utterance_energy=0.02,
+                                 utterance_start_time=now, utterance_end_time=now + 0.1)
+    assert listener.state_manager.is_collecting(), "she took them for nothing of his"
+    _he_asks(listener, engine, listener.state_manager.clear_collection())
+
+
 def _she_has_said_all_she_had_to(voice):
-    said = threading.Event()
-    voice.engine.speak("", completion_callback=said.set)
-    assert said.wait(WAIT)
+    assert _speak_and_wait(voice.engine, "")
 
 
 def _her_apology(listener, voice):
@@ -120,6 +138,21 @@ def _in_turn(states):
     return [state for state, _ in groupby(states)]
 
 
+def _he_calls_her(listener):
+    listener.state_manager.start_collection("")
+
+
+def _he_dictates(listener):
+    listener._dictation_active = True
+    get_jarvis_state().set_state(JarvisState.DICTATING)
+
+
+_A_REPLY_OR_A_FAILURE = pytest.mark.parametrize("engine", [
+    pytest.param(_engine(reply="Il fera douze degrés."), id="a-reply"),
+    pytest.param(_engine(fails=True), id="a-failure"),
+])
+
+
 # ── The engine fails ───────────────────────────────────────────────────
 
 
@@ -132,18 +165,45 @@ def _in_turn(states):
 def test_he_can_answer_her_apology_as_he_can_a_reply(listener, published, engine):
     """The window opens once she has said it, and closes on idle."""
     _he_asks(listener, engine)
-
-    assert _wait_for(lambda: published[-1] == JarvisState.IDLE), (
+    assert _wait_for(lambda: published[-1] == JarvisState.LISTENING), (
         f"she is still shown {published[-1].value}")
+
+    listener.state_manager.expire_hot_window()
+
     assert _in_turn(published) == [
         JarvisState.THINKING, JarvisState.SPEAKING, JarvisState.LISTENING, JarvisState.IDLE]
+
+
+@pytest.mark.unit
+def test_the_room_does_not_keep_her_apologising(listener, voice, published):
+    """What is said in her window can pass for his question, and does while
+    the intent judge is out of reach with the provider."""
+    _install_intent_judge(listener, None)
+    _he_asks(listener, _engine(fails=True))
+    assert _wait_for_hot_window_active(listener, timeout=WAIT)
+
+    _the_room_asks(listener, "et voici la page des sports", _engine(fails=True))
+    _she_has_said_all_she_had_to(voice)
+
+    assert len(voice.heard) == 2, "each failure is told"
+    assert published[-1] == JarvisState.IDLE
+    assert not _wait_for_hot_window_active(listener)
+
+
+@pytest.mark.unit
+def test_the_window_comes_back_once_the_engine_gets_through_a_turn(listener, voice):
+    for fails, opens in ((True, True), (True, False), (True, False), (False, True), (True, True)):
+        _he_asks(listener, _engine(reply="Il fera douze degrés.", fails=fails))
+        _she_has_said_all_she_had_to(voice)
+
+        assert _wait_for_hot_window_active(listener, timeout=WAIT if opens else 0.5) == opens
+        listener.state_manager.expire_hot_window()
 
 
 @pytest.mark.unit
 def test_her_apology_coming_back_is_not_taken_for_him(listener, voice, console):
     """The microphone hears it in the window it opens: words she is not
     known to have said would be his next question."""
-    listener.cfg.hot_window_seconds = WAIT
     apology = _her_apology(listener, voice)
     assert _wait_for_hot_window_active(listener, timeout=WAIT)
 
@@ -178,7 +238,7 @@ def test_what_she_had_said_takes_nothing_from_her_apology(listener, voice):
 
 
 @pytest.mark.unit
-def test_her_apology_is_said_in_the_language_he_asked_in(listener, voice):
+def test_her_apology_is_said_in_the_voice_of_the_language_he_asked_in(listener, voice):
     """Something else heard while the engine worked does not move it."""
     def engine(*_args, **_kwargs):
         listener._last_detected_language = "en"
@@ -204,10 +264,60 @@ def test_nothing_is_said_of_a_failure_once_he_stopped_her(listener, voice, publi
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("engine", [
-    pytest.param(_engine(reply="Il fera douze degrés."), id="a-reply"),
-    pytest.param(_engine(fails=True), id="a-failure"),
-])
+def test_a_stop_as_his_question_reaches_the_engine_ends_idle(
+        listener, voice, published, monkeypatch):
+    """The stop publishes idle first, and THINKING lands behind it."""
+    manager = get_jarvis_state()
+    publish = manager.set_state
+
+    def set_state(state):
+        if state == JarvisState.THINKING:
+            listener._process_transcript("stop", utterance_energy=0.01)
+        publish(state)
+
+    monkeypatch.setattr(manager, "set_state", set_state)
+
+    _he_asks(listener, _engine(reply="Il fera douze degrés."))
+    _she_has_said_all_she_had_to(voice)
+
+    assert voice.synthesised == []
+    assert _in_turn(published) == [
+        JarvisState.IDLE, JarvisState.THINKING, JarvisState.IDLE]
+
+
+@pytest.mark.unit
+def test_a_failure_after_a_stop_leaves_his_dictation_shown(listener, published):
+    """He stops her, then dictates while the engine is still at it."""
+    def engine(*_args, **_kwargs):
+        listener._process_transcript("stop", utterance_energy=0.01)
+        _he_dictates(listener)
+        raise ConnectionError("the provider cannot be reached")
+
+    _he_asks(listener, engine)
+
+    assert published[-1] == JarvisState.DICTATING
+
+
+# ── Nothing follows what she says, or nothing is said ──────────────────
+
+
+@pytest.mark.unit
+@_A_REPLY_OR_A_FAILURE
+def test_with_the_hot_window_off_a_turn_ends_idle(listener, voice, published, engine):
+    """No window opens to move the state on once she has spoken, and when she
+    stopped is known all the same."""
+    listener.cfg.hot_window_enabled = False
+
+    _he_asks(listener, engine)
+    _she_has_said_all_she_had_to(voice)
+
+    assert _in_turn(published) == [
+        JarvisState.THINKING, JarvisState.SPEAKING, JarvisState.IDLE]
+    assert listener.echo_detector.last_sound_time
+
+
+@pytest.mark.unit
+@_A_REPLY_OR_A_FAILURE
 def test_with_no_voice_a_turn_ends_idle(listener, voice, published, engine):
     """The console says it, and nothing will be spoken to move the state on."""
     voice.engine.enabled = False
@@ -218,50 +328,122 @@ def test_with_no_voice_a_turn_ends_idle(listener, voice, published, engine):
 
 
 # ── The engine ends the turn on nothing ────────────────────────────────
+#
+# He dismisses her, and the model calls the `stop` tool. The reply engine is
+# itself here, over a stand-in for the model.
 
 
-_GOODBYE = ["D'accord, je te laisse.", "Passe une bonne soirée."]
+# The model ends on the last sentence, and nothing says that it is over: the
+# streamer holds it, and a text written before a tool call is no reply.
+_GOODBYE, _HELD = ["D'accord, je te laisse.", "Passe une bonne soirée."], "À demain !"
 
 
 @pytest.fixture
-def dismissing(listener, voice, mock_config, db, dialogue_memory):
-    """He dismisses her, and the model says goodbye before it calls the
-    `stop` tool: the reply engine itself, over a stand-in for the model. Her
-    voice is still on her first word when the engine has ended the turn."""
-    def goodbye(*_args, on_token=None, **_kwargs):
-        on_token(" ".join(_GOODBYE) + " ")
-        return {"message": {"role": "assistant", "content": " ".join(_GOODBYE), "tool_calls": [
-            {"id": "c1", "type": "function", "function": {"name": "stop", "arguments": {}}}]}}
-
+def dismiss(listener, voice, mock_config, db, dialogue_memory):
+    """He dismisses her: one turn, until the reply thread is done with it.
+    The model writes *sentences*, then *meanwhile* comes before it calls the
+    tool. Her voice stays on her first word until `voice.gate` is set."""
     mock_config.tune_enabled = False
-    mock_config.hot_window_enabled, mock_config.hot_window_seconds = True, _WINDOW
+    mock_config.hot_window_enabled, mock_config.hot_window_seconds = True, WAIT
     listener.cfg, listener.db, listener.dialogue_memory = mock_config, db, dialogue_memory
     voice.gate = threading.Event()
-    with ExitStack() as stack:
-        for stand_in in (
-            patch("jarvis.reply.engine.plan_query", return_value=[]),
-            patch("jarvis.reply.engine.extract_search_params_for_memory", return_value={}),
-            patch("jarvis.reply.engine.select_tools", return_value=["stop"]),
-            patch("jarvis.reply.engine.chat_with_messages", side_effect=goodbye),
-        ):
-            stack.enter_context(stand_in)
-        listener._hand_over("c'est bon, merci, bonne soirée")
-        assert voice.entered.wait(WAIT), "she never began to say goodbye"
-        assert _settled(listener)
-    yield listener
+
+    def turn(*sentences, meanwhile=lambda: None):
+        def model(*_args, on_token=None, **_kwargs):
+            text = " ".join(sentences)
+            if text:
+                on_token(text)
+                assert voice.entered.wait(WAIT), "she never began to say it"
+            meanwhile()
+            return {"message": {"role": "assistant", "content": text, "tool_calls": [
+                {"id": "c1", "type": "function", "function": {"name": "stop", "arguments": {}}}]}}
+
+        with ExitStack() as stack:
+            for stand_in in (
+                patch("jarvis.reply.engine.plan_query", return_value=[]),
+                patch("jarvis.reply.engine.extract_search_params_for_memory", return_value={}),
+                patch("jarvis.reply.engine.select_tools", return_value=["stop"]),
+                patch("jarvis.reply.engine.chat_with_messages", side_effect=model),
+            ):
+                stack.enter_context(stand_in)
+            listener._hand_over("c'est bon, merci, bonne soirée")
+            assert _settled(listener)
+
+    yield turn
     voice.gate.set()
 
 
 @pytest.mark.unit
-def test_she_ends_idle_once_her_goodbye_is_said(dismissing, voice, published):
-    """No window opens on it: he dismissed her."""
+def test_a_dismissal_she_says_nothing_of_ends_idle(dismiss, tune, published):
+    dismiss()
+
+    assert not tune.playing
+    assert _in_turn(published) == [JarvisState.THINKING, JarvisState.IDLE]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("he_starts, tune_plays_on", [
+    pytest.param(_he_calls_her, True, id="a-question"),
+    pytest.param(_he_dictates, False, id="a-dictation"),
+])
+@pytest.mark.parametrize("sentences", [
+    pytest.param((), id="nothing-said"),
+    pytest.param((*_GOODBYE, _HELD), id="a-goodbye"),
+])
+def test_a_dismissal_leaves_alone_what_he_has_started(
+        listener, dismiss, tune, sentences, he_starts, tune_plays_on):
+    """While the engine worked on it: she is not shown idle in the middle of
+    his question, and the tune is his question's by then."""
+    started = []
+
+    def he_goes_on():
+        he_starts(listener)
+        started.append(get_jarvis_state().state)
+
+    dismiss(*sentences, meanwhile=he_goes_on)
+
+    assert [get_jarvis_state().state] == started
+    assert tune.playing == tune_plays_on
+
+
+@pytest.mark.unit
+def test_a_question_waiting_its_turn_keeps_the_tune(listener, dismiss, tune):
+    """It plays until she has done with that one too."""
+    playing = []
+
+    def he_asks_again():
+        if not playing:
+            listener._hand_over("quelle heure est-il")
+        playing.append(tune.playing)
+
+    dismiss(meanwhile=he_asks_again)
+
+    assert playing == [True, True]
+    assert not tune.playing
+
+
+@pytest.fixture
+def dismissing(listener, voice, tune, dismiss):
+    """She is on the first word of her goodbye when the engine has ended the
+    turn."""
+    dismiss(*_GOODBYE, _HELD)
+    return listener
+
+
+@pytest.mark.unit
+def test_she_ends_idle_once_her_goodbye_is_said(dismissing, voice, tune, published):
+    """Not before, and no window opens on it: he dismissed her."""
+    assert not tune.playing
+    assert get_jarvis_state().state == JarvisState.SPEAKING
+
     voice.gate.set()
     assert _wait_for(lambda: voice.heard == _GOODBYE), voice.heard
 
     assert _wait_for(lambda: published[-1] == JarvisState.IDLE), (
         f"she is still shown {published[-1].value}")
     assert not _wait_for_hot_window_active(dismissing)
-    assert JarvisState.LISTENING not in published
+    assert _in_turn(published) == [
+        JarvisState.THINKING, JarvisState.SPEAKING, JarvisState.IDLE]
 
 
 @pytest.mark.unit
@@ -274,28 +456,40 @@ def test_the_end_of_her_goodbye_is_known(dismissing, voice):
     assert _wait_for(lambda: dismissing.echo_detector.last_sound_time)
 
 
-def _he_calls_her(listener):
-    listener.state_manager.start_collection("")
+@pytest.mark.unit
+@pytest.mark.parametrize("he_starts", [
+    pytest.param(_he_calls_her, id="a-question"),
+    pytest.param(_he_dictates, id="a-dictation"),
+])
+def test_the_end_of_her_goodbye_leaves_alone_what_he_has_started(
+        listener, voice, dismiss, he_starts):
+    """Over the last sentence of it."""
+    dismiss(_GOODBYE[0], _HELD)
+    he_starts(listener)
+    started = get_jarvis_state().state
 
+    voice.gate.set()
+    _she_has_said_all_she_had_to(voice)
 
-def _he_dictates(listener):
-    listener._dictation_active = True
-    get_jarvis_state().set_state(JarvisState.DICTATING)
+    assert voice.heard == _GOODBYE[:1]
+    assert get_jarvis_state().state == started
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("he_starts", [_he_calls_her, _he_dictates],
-                         ids=["a-question", "a-dictation"])
-def test_she_is_not_shown_idle_while_he_has_started_something_else(
-        dismissing, voice, published, he_starts):
-    """Over her goodbye, which ends meanwhile."""
+@pytest.mark.parametrize("he_starts", [
+    pytest.param(_he_calls_her, id="a-question"),
+    pytest.param(_he_dictates, id="a-dictation"),
+])
+def test_she_is_not_shown_idle_while_he_is_still_at_it(dismissing, voice, published, he_starts):
+    """Her next sentence shows her speaking again, over what he has started.
+    Idle at the end of it would let a restart for new code cut him off."""
     he_starts(dismissing)
 
     voice.gate.set()
-    assert _wait_for(lambda: voice.heard == _GOODBYE), voice.heard
     _she_has_said_all_she_had_to(voice)
 
-    assert published[-1] != JarvisState.IDLE
+    assert voice.heard == _GOODBYE
+    assert JarvisState.IDLE not in published
 
 
 @pytest.mark.unit
@@ -303,7 +497,7 @@ def test_she_is_shown_thinking_of_what_he_asks_next(dismissing, voice, monkeypat
     """Her voice stops a moment before it reports the end of her goodbye, and
     his next question, which only waits for it to stop, can be with the engine
     by then."""
-    with_the_engine, shown = threading.Event(), []
+    with_the_engine, seen = threading.Event(), {}
     quiet_tail = voice.engine.quiet_tail
 
     def reports_late():
@@ -311,9 +505,10 @@ def test_she_is_shown_thinking_of_what_he_asks_next(dismissing, voice, monkeypat
         return quiet_tail()
 
     def engine(*_args, **_kwargs):
+        seen["her goodbye had ended"] = bool(dismissing.echo_detector.last_sound_time)
         with_the_engine.set()
         _she_has_said_all_she_had_to(voice)
-        shown.append(get_jarvis_state().state)
+        seen["state"] = get_jarvis_state().state
 
     monkeypatch.setattr(voice.engine, "quiet_tail", reports_late)
     voice.gate.set()
@@ -321,4 +516,4 @@ def test_she_is_shown_thinking_of_what_he_asks_next(dismissing, voice, monkeypat
 
     _he_asks(dismissing, engine)
 
-    assert shown == [JarvisState.THINKING]
+    assert seen == {"her goodbye had ended": False, "state": JarvisState.THINKING}

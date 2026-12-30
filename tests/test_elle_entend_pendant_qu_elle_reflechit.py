@@ -33,7 +33,7 @@ from test_hot_window_input import (
 WAIT = 5.0
 
 
-def _done_with(reply):
+def _reply_or_raise(reply):
     """How an engine ends a turn: on *reply*, or failing with it when it is
     an exception."""
     if isinstance(reply, Exception):
@@ -67,7 +67,7 @@ class _Engine:
             on_token and on_token(sentence + " ")
         self._running -= 1
         self.done.set()
-        return _done_with(self.reply)
+        return _reply_or_raise(self.reply)
 
 
 class _HeldTurns:
@@ -85,7 +85,7 @@ class _HeldTurns:
         self.queries.append(query)
         self.started[turn].set()
         self.releases[turn].wait(WAIT)
-        return _done_with(self.reply)
+        return _reply_or_raise(self.reply)
 
     def release_all(self):
         for release in self.releases:

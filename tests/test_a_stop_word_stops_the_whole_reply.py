@@ -139,7 +139,9 @@ def _silent_state(monkeypatch, cls):
     monkeypatch.setattr(cls, "_notify_speaking_state", lambda self, speaking: None)
 
 
-def _piper_rig(monkeypatch, tmp_path) -> Rig:
+def _piper_rig(monkeypatch, tmp_path, *, publishes=False) -> Rig:
+    """*publishes*: whether the engine publishes SPEAKING, as it does in
+    service."""
     rig = Rig()
     chunk = SimpleNamespace(audio_int16_array=np.zeros(160, dtype=np.int16))
 
@@ -156,7 +158,8 @@ def _piper_rig(monkeypatch, tmp_path) -> Rig:
     monkeypatch.setitem(sys.modules, "piper.config", SimpleNamespace(
         SynthesisConfig=lambda **kwargs: kwargs))
     monkeypatch.setitem(sys.modules, "sounddevice", rig.sounddevice())
-    _silent_state(monkeypatch, tts_module.PiperTTS)
+    if not publishes:
+        _silent_state(monkeypatch, tts_module.PiperTTS)
 
     engine = tts_module.PiperTTS(enabled=True, model_path=str(tmp_path / "voix.onnx"))
     engine._voice = _Voice()

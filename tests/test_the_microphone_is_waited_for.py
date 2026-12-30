@@ -980,6 +980,20 @@ def test_no_hot_window_opens_while_the_microphone_is_waited_for(monkeypatch, cap
         assert get_jarvis_state().state == JarvisState.IDLE
 
 
+def test_a_question_begun_before_the_loss_is_still_shown_when_her_speech_ends(monkeypatch, capsys):
+    machine = Machine([_input(OTHER_MIC)])
+    console = _Console(capsys)
+
+    with _listening(monkeypatch, machine, "Orbital Desk") as voice:
+        assert console.shows("Microphone not connected")
+        get_jarvis_state().set_state(JarvisState.SPEAKING)
+        voice.state_manager.start_collection("quel temps")
+
+        voice.activate_hot_window(quiet_tail=0.0)
+
+        assert get_jarvis_state().state == JarvisState.LISTENING
+
+
 def test_the_list_is_read_afresh_less_often_after_a_minute_unless_dictation_misses(monkeypatch, capsys):
     monkeypatch.setattr(listener_module, "MICROPHONE_RESCAN_FAST_FOR_SECONDS", 0.4)
     monkeypatch.setattr(listener_module, "MICROPHONE_RESCAN_SLOW_SECONDS", 1.0)
