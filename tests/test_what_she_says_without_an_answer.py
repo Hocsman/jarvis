@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from contextlib import ExitStack
 from pathlib import Path
+import re
 import sys
 from unittest.mock import patch
 
@@ -34,10 +35,12 @@ from helpers import is_fallback_reply  # noqa: E402
 _HALF_A_DATA_DUMP = '{"location": "Paris", "daily": [{"temperature_2m_max": 12.4, "wea'
 
 # What he plausibly says next, as Whisper writes it. Not a lexicon the code
-# matches on: it is the corpus the wording is measured against. Two kinds of
-# words are left out. "Je reformule" takes up her own verb, as any sentence
-# asking him to rephrase invites him to, and says nothing by itself. "Merci",
-# "tant pis" or "annule" end the exchange, and so does dropping them.
+# matches on: it is the corpus the wording is measured against. It holds
+# nothing that takes up her own words ("je reformule", "tu peux me répondre ?",
+# "c'est quoi l'assistant de configuration ?"): in the window after any reply
+# of hers that is taken for her voice coming back, and no wording avoids it.
+# Nor does it hold what ends the exchange ("merci", "tant pis", "annule"):
+# dropping that ends it too.
 _HE_GOES_ON = [
     "Quel temps fera-t-il demain ?", "Quelle heure est-il ?", "Tu peux me dire l'heure ?",
     "Est-ce que tu peux me donner la météo ?", "Mets une alarme à sept heures.",
@@ -54,6 +57,13 @@ def _score(heard: str, spoken: str) -> float:
     return fuzz.partial_ratio(heard.lower(), spoken.lower())
 
 
+def _as_whisper_may_write_it(words: str) -> list:
+    """The same words, however Whisper ends them: a last mark that is also
+    in her sentence is a letter more in common with it."""
+    bare = words.rstrip(" ?.!")
+    return [words, bare, bare + "."]
+
+
 @pytest.fixture
 def ask(mock_config, db, dialogue_memory):
     """One question to the real reply engine, whose model writes *content*,
@@ -66,7 +76,6 @@ def ask(mock_config, db, dialogue_memory):
                 patch("jarvis.reply.engine.plan_query", return_value=[]),
                 patch("jarvis.reply.engine.extract_search_params_for_memory", return_value={}),
                 patch("jarvis.reply.engine.select_tools", return_value=[]),
-                patch("jarvis.reply.engine.digest_loop_for_max_turns", return_value=None),
                 patch("jarvis.reply.engine.chat_with_messages", return_value=response),
             ):
                 stack.enter_context(stand_in)
@@ -94,12 +103,26 @@ def test_he_is_told_and_the_evals_know(ask, content, model, said):
 
 
 @pytest.mark.unit
+def test_she_says_it_in_french_and_says_tu():
+    """The language is a decision, not whatever an edit leaves behind. The
+    words that show it are looked for in her sentences, never in his."""
+    for sentence in engine.FALLBACK_REPLIES:
+        words = set(re.findall(r"\w+", sentence.lower()))
+        assert "je" in words and words & {"tu", "te"}, sentence
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("words", _HE_GOES_ON)
 def test_what_he_says_next_is_not_taken_for_her_own_voice(words):
+    """No margin is asked for, where the confirmation question asks for ten
+    points: the closest of these comes within one of the limit. Dropped, it
+    costs him to say it again with her name; an answer dropped costs him the
+    action she asked about."""
     for sentence in engine.FALLBACK_REPLIES:
-        assert _score(words, sentence) < EchoDetector.PURE_ECHO_THRESHOLD, (
-            f"« {words} » scores {_score(words, sentence):.0f} against « {sentence} » "
-            f"and would be dropped as her echo before anything read it")
+        for heard in _as_whisper_may_write_it(words):
+            assert _score(heard, sentence) < EchoDetector.PURE_ECHO_THRESHOLD, (
+                f"« {heard} » scores {_score(heard, sentence):.0f} against « {sentence} » "
+                f"and would be dropped as her echo before anything read it")
 
 
 @pytest.mark.unit

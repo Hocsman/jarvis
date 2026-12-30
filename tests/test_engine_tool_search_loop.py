@@ -376,8 +376,8 @@ def test_max_turns_digest_failure_falls_back_to_generic_error(
     mock_config, db, dialogue_memory
 ):
     """If the digest returns None (e.g. timeout) and there is no last
-    candidate reply (pure tool-call loop), the engine must emit the
-    generic error rather than returning None."""
+    candidate reply (pure tool-call loop), the engine must say that it has
+    no answer rather than returning None."""
     from jarvis.reply import engine as engine_mod
     from jarvis.tools.types import ToolExecutionResult
 
@@ -418,8 +418,7 @@ def test_max_turns_digest_failure_falls_back_to_generic_error(
             dialogue_memory=dialogue_memory,
         )
 
-    # Must return some reply (generic error), not None.
-    assert reply is not None and reply.strip()
+    assert reply == engine_mod.NO_ANSWER_REPLY
 
 
 def test_toolsearchtool_empty_result_does_not_register_sentence_as_tool(

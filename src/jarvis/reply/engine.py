@@ -111,8 +111,8 @@ if TYPE_CHECKING:
 # `test_what_she_says_without_an_answer.py` fails the build if an edit here
 # makes what he is likely to say next score as her own voice.
 
-# The model returned nothing. The listener says it too, for a turn the engine
-# fails outright.
+# The model returned nothing, or used up its turns without answering. The
+# listener says it too, for a turn the engine fails outright.
 NO_ANSWER_REPLY = "Désolée, je n'ai pas pu te répondre. Redemande-moi dans un instant."
 
 # The model returned something nobody could read. A small model does it more
@@ -3632,9 +3632,6 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
 
     # Step 10: Output and memory update
     safe_reply = reply.strip()
-    if not safe_reply:
-        safe_reply = NO_ANSWER_REPLY
-        reply = safe_reply
     if safe_reply:
         # Print reply with appropriate header
         try:

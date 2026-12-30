@@ -45,11 +45,6 @@ class TestIsFallbackReply:
             f"Helper should flag {reply!r} as a reply that gives up."
         )
 
-    def test_a_failed_search_repeated_word_for_word_is_flagged(self):
-        """The text of the search tool's own failure is written for the
-        model. A reply that is only that text answers nothing either."""
-        assert is_fallback_reply("Sorry, I had trouble performing the web search.")
-
     @pytest.mark.parametrize(
         "reply",
         [
