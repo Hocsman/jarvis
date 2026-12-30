@@ -81,6 +81,20 @@ def test_the_fuzzy_ratio_reaches_the_comparison(tmp_path, monkeypatch):
     assert not is_stop_command("sopp", ["stop"], fuzzy_ratio=0.8)
 
 
+@pytest.mark.parametrize("ratio, stopped", [(0.7, True), (0.8, False)])
+def test_her_voice_is_as_hard_to_stop_as_he_set(ratio, stopped):
+    from test_hot_window_input import _create_listener
+
+    listener, her_voice = _create_listener()
+    listener.cfg.stop_command_fuzzy_ratio = ratio
+    her_voice.is_speaking.return_value = True
+
+    listener._process_transcript("sopp", 0.02)
+
+    assert her_voice.interrupt.called is stopped
+    listener.state_manager.stop()
+
+
 def test_his_own_stop_words_are_the_ones_used(tmp_path, monkeypatch):
     from src.jarvis.listening.wake_detection import is_stop_command
 

@@ -1037,6 +1037,7 @@ def start_satellites(cfg, listener, tts):
             key=read_or_create_key(key_path(cfg)), new_session=new_session,
         )
         server.start()
+        listener.satellite_had_the_floor = server.had_the_floor
         threading.Thread(target=_try_satellite_voice, args=(voice,),
                          name="satellite-voice-load", daemon=True).start()
     except Exception as e:

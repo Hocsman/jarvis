@@ -16,7 +16,7 @@ from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from enum import Enum
-from typing import Optional, TYPE_CHECKING, Any
+from typing import Callable, Optional, TYPE_CHECKING, Any
 from datetime import datetime
 
 from rapidfuzz import fuzz
@@ -772,6 +772,11 @@ class VoiceListener(threading.Thread):
         get_latency_journal().configure(db, cfg)
         self.tts = tts
         self.dialogue_memory = dialogue_memory
+        # Whether a satellite was in a conversation during any part of what
+        # was heard here between two moments. The daemon replaces it when it
+        # opens the satellites' doors (`satellite.spec.md`, "One of them
+        # answers").
+        self.satellite_had_the_floor: Callable[[float, float], bool] = lambda started, ended: False
         self._should_stop = False
         self._dictation_active = False  # Pause flag set by dictation engine
         self._first_utterance = True  # Suppress turn separator before the very first transcription
@@ -1252,27 +1257,10 @@ class VoiceListener(threading.Thread):
                     self._publish_listening_state()
                     debug_log("early beep: wake word detected", "voice")
 
-        # Stop commands — while she speaks, while a reply is on its way, and
-        # while his question is still being collected. Fast and text-based.
-        # Outside her speech the stop has to be (nearly) all he said: a stop
-        # word inside a longer sentence is a question, "Jarvis, how do I stop
-        # the timer?", and waits its turn.
-        speaking = bool(self.tts and self.tts.enabled and self.tts.is_speaking())
-        if speaking or (self._something_to_stop()
-                        and len(text_lower.split()) <= STOP_WORDS_WHILE_THINKING):
-            stop_commands = getattr(self.cfg, "stop_commands", ["stop", "quiet", "shush", "silence", "enough", "shut up"])
-            # The threshold travels with the words. It was configurable,
-            # exported and settable, and never reached this call, so
-            # `is_stop_command`'s own signature default decided how hard
-            # it was to interrupt her — whatever he had chosen.
-            if is_stop_command(
-                text_lower, stop_commands,
-                fuzzy_ratio=float(getattr(self.cfg, "stop_command_fuzzy_ratio", 0.8)),
-            ):
-                debug_log(f"stop command detected ({'speaking' if speaking else 'thinking'}): "
-                          f"{text_lower} (energy: {utterance_energy:.4f})", "voice")
-                self._stop_the_replies()
-                return
+        speaking = self._her_voice_plays()
+        if self._told_to_stop(text_lower, speaking, utterance_energy):
+            self._stop_the_replies()
+            return
 
         # Echo rejection — only while TTS is actively playing. After TTS
         # finishes, the intent judge handles everything (echo detection, hot
@@ -2666,6 +2654,30 @@ class VoiceListener(threading.Thread):
         has silenced counts while the engine finishes it: a stop he repeats
         then is still a stop, never a question."""
         return self._replies_owed > 0 or self.state_manager.is_collecting()
+
+    def _her_voice_plays(self) -> bool:
+        return bool(self.tts and self.tts.enabled and self.tts.is_speaking())
+
+    def _told_to_stop(self, text_lower: str, speaking: bool, energy: float) -> bool:
+        """Whether *text_lower* stops her: while she speaks, while a reply is
+        on its way, and while his question is still being collected. Fast
+        and text-based. Outside her speech the stop has to be (nearly) all
+        he said: a stop word inside a longer sentence is a question,
+        "Jarvis, how do I stop the timer?", and waits its turn."""
+        if not (speaking or (self._something_to_stop()
+                             and len(text_lower.split()) <= STOP_WORDS_WHILE_THINKING)):
+            return False
+        stop_commands = getattr(self.cfg, "stop_commands", ["stop", "quiet", "shush", "silence", "enough", "shut up"])
+        # His threshold goes with his words: without it, `is_stop_command`'s
+        # own default decides how hard it is to interrupt her.
+        if not is_stop_command(
+            text_lower, stop_commands,
+            fuzzy_ratio=float(getattr(self.cfg, "stop_command_fuzzy_ratio", 0.8)),
+        ):
+            return False
+        debug_log(f"stop command detected ({'speaking' if speaking else 'thinking'}): "
+                  f"{text_lower} (energy: {energy:.4f})", "voice")
+        return True
 
     def _a_reply_is_on_its_way(self) -> bool:
         """Whether a reply of hers will be said: a turn is being prepared or
@@ -4818,6 +4830,18 @@ class VoiceListener(threading.Thread):
             self.state_manager.check_hot_window_expiry(self.cfg.voice_debug)
             return
 
+        # Said during a conversation on a satellite, it is answered there.
+        # Here it can only stop her, and it is not even read when she has
+        # nothing to stop: the satellite waits for the same Whisper
+        # (`satellite.spec.md`, "One of them answers").
+        for_a_satellite = self.satellite_had_the_floor(utterance_start_time, utterance_end_time)
+        if for_a_satellite:
+            can_stop_her = self._her_voice_plays() or self._something_to_stop()
+            debug_log("said to a satellite: left to it, "
+                      f"{'read only for a stop' if can_stop_her else 'unread'}", "voice")
+            if not can_stop_her:
+                return
+
         # The language Whisper reports for this utterance (the one named in
         # `whisper_language`, or the one it detected), kept below only if
         # the utterance is heard as something.
@@ -4834,6 +4858,11 @@ class VoiceListener(threading.Thread):
             if sys.platform == 'win32':
                 print(f"  ❌ Whisper error: {e}", flush=True)
             text = ""
+
+        if for_a_satellite:
+            if self._told_to_stop(text.strip().lower(), self._her_voice_plays(), utterance_energy):
+                self._stop_the_replies()
+            return
 
         # Before the empty-transcript return, so the corpus keeps the
         # utterances that produced nothing: those are where a transducer

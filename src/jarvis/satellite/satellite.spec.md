@@ -47,6 +47,15 @@ After `IDLE_CLOSE_SEC` (30 s) without a word the connection is closed, and the d
 
 No wake word is looked for in what a satellite hears: the device has its own, or a button, so everything it sends is for her.
 
+## One of them answers
+
+In one room the computer's microphone and the device both hear him. Were she to answer at both, he would get two replies at once, and the device would take the computer's voice for his next words. So what he says during a conversation on a device is the device's to answer, and the computer leaves it alone.
+
+- **A conversation lasts as long as the device is connected**: from its wake word or a tap until it hangs up or is hung up on, after `IDLE_CLOSE_SEC` without a word at the latest. The rest of the time the device sends nothing, and the computer answers to her name.
+- **What counts is when he spoke**, by the times the sound was captured, and not when the computer gets to it. Said in part during a conversation, an utterance is the device's; over before the device came, or begun once it had gone, it is the computer's (`SatelliteServer.had_the_floor`). One device in a conversation is enough, whatever the others do.
+- **The computer does not read it.** Whisper is not run on it, so the device does not wait behind it for its own turn, and its words reach neither the console nor the transcript the intent judge is shown at the next call. Nor are they taken for a follow-up, for the rest of a question the computer was collecting, or for the answer to one she asked there, which goes on waiting.
+- **A stop still counts at the computer**, while she speaks there or a reply of hers is on its way: he may have woken the device in the middle of it. Only then is the utterance read, and nothing but a stop is taken from it.
+
 ## What `robot` means as an origin
 
 - The reply is written to be heard (units, signs and dates in words), as for `voix`.
@@ -88,5 +97,7 @@ A connected satellite counts as something in hand, so a restart for new code wai
 
 - The voice is Piper whatever `tts_engine` says, and whether or not `tts_enabled` is on: the other engines play their sound and do not hand it over.
 - Reminders, routines and the reply to an action approved by a click are spoken by the computer.
-- The computer's microphone does not know the satellite is speaking. In the same room it hears both, so its wake word said to the robot is answered twice.
+- The computer does not know which room a device is in. While he talks to one at the other end of the house, someone who calls her at the computer gets no answer there until the conversation ends. The chat window still answers.
+- A device does not know what is the computer's voice. What she says there during a conversation in the same room, such as a reminder or a reply begun before he woke the device, can be taken for his words.
+- Two devices awake in the same room both answer.
 - Of the tools the device has of its own, only its volume is used: not its head, its lights or its camera.

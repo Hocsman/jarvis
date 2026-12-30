@@ -16,6 +16,7 @@ import hmac
 import io
 import ipaddress
 import json
+import math
 import os
 import re
 import secrets
@@ -23,10 +24,11 @@ import socket
 import sys
 import threading
 import time
+from collections import deque
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Callable, Dict, Mapping, Optional, Tuple
+from typing import Any, Callable, Deque, Dict, Mapping, Optional, Tuple
 
 from ..debug import debug_log
 from .session import Session
@@ -220,7 +222,10 @@ class SatelliteServer:
         self._new_session = new_session
         self._voice: Any = None
         self._config: Optional[ThreadingHTTPServer] = None
-        self._sessions: "set[Session]" = set()
+        # The devices connected, each with when it came, and when the last
+        # ones to leave came and left (``time.time()``).
+        self._sessions: "Dict[Session, float]" = {}
+        self._gone: "Deque[Tuple[float, float]]" = deque(maxlen=16)
         self._sessions_lock = threading.Lock()
 
     @property
@@ -276,6 +281,13 @@ class SatelliteServer:
         with self._sessions_lock:
             return bool(self._sessions)
 
+    def had_the_floor(self, started: float, ended: float) -> bool:
+        """Whether a device was in a conversation during any part of what was
+        heard from ``started`` to ``ended`` (``time.time()``)."""
+        with self._sessions_lock:
+            conversations = [*self._gone, *((came, math.inf) for came in self._sessions.values())]
+        return any(came < ended and started < left for came, left in conversations)
+
     # ── The voice door ────────────────────────────────────────────────
 
     def _open_voice_door(self) -> Any:
@@ -315,8 +327,8 @@ class SatelliteServer:
 
         session = self._new_session(connection, connection.request.headers)
         with self._sessions_lock:
-            self._sessions.add(session)
-        print("📡 Satellite connected", flush=True)
+            self._sessions[session] = time.time()
+        print("📡 Satellite connected: what is said now is for it", flush=True)
         try:
             while True:
                 try:
@@ -333,7 +345,7 @@ class SatelliteServer:
         finally:
             session.close()
             with self._sessions_lock:
-                self._sessions.discard(session)
+                self._gone.append((self._sessions.pop(session), time.time()))
             print("📡 Satellite disconnected", flush=True)
 
     # ── The configuration door ────────────────────────────────────────
