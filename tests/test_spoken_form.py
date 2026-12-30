@@ -4,9 +4,10 @@ signs and dates written as the words a person says) and, on a large model,
 the said-aloud rule (whoever is with the user hears her, so what she is
 asked to say to someone she says in the reply).
 
-They reach a turn from the voice and nothing else. A reply typed in the chat
-window is read, not heard, and keeps "11 °C"; a routine's reply is written to
-its journal. The evals that measure what the rules do to the replies live in
+They reach a turn whose reply is heard, on the computer or through a
+satellite, and nothing else. A reply typed in the chat window is read, not
+heard, and keeps "11 °C"; a routine's reply is written to its journal. The
+evals that measure what the rules do to the replies live in
 ``evals/test_spoken_units_as_words.py`` and ``evals/test_she_says_it.py``.
 """
 
@@ -18,8 +19,13 @@ import pytest
 
 from src.jarvis.memory.conversation import DialogueMemory
 from src.jarvis.reply.prompts import ModelSize, SAID_ALOUD, SPOKEN_FORM, get_system_prompts
+from src.jarvis.satellite import SATELLITE_ORIGIN
 
 VOICE_RULES = (SPOKEN_FORM, SAID_ALOUD)
+
+# The turns whose reply is heard: from the computer's microphone, and from a
+# satellite's.
+heard = pytest.mark.parametrize("origin", ["voix", SATELLITE_ORIGIN])
 
 # Which voice rules each model size is given on a spoken turn.
 _GIVEN = [
@@ -112,8 +118,9 @@ def _system_message(db, cfg, **kw) -> str:
 @pytest.mark.parametrize("rule", VOICE_RULES)
 class TestWhichTurnsAreGivenTheRule:
 
-    def test_a_turn_from_the_voice_is(self, db, tmp_path, rule):
-        system = _system_message(db, _cfg(tmp_path), origin="voix", language="fr")
+    @heard
+    def test_a_turn_from_the_voice_is(self, db, tmp_path, rule, origin):
+        system = _system_message(db, _cfg(tmp_path), origin=origin, language="fr")
 
         assert rule in system
 
@@ -184,8 +191,9 @@ class TestTheReplyWrittenWhenTheLoopRunsOut:
     """When the loop runs out of turns, the max-turn digest writes the reply,
     and on a turn from the voice that reply is spoken too."""
 
-    def test_on_a_turn_from_the_voice_it_is_given_the_rule(self, db, tmp_path):
-        system = _digest_system_prompt(db, _cfg(tmp_path), origin="voix", language="fr")
+    @heard
+    def test_on_a_turn_from_the_voice_it_is_given_the_rule(self, db, tmp_path, origin):
+        system = _digest_system_prompt(db, _cfg(tmp_path), origin=origin, language="fr")
 
         assert SPOKEN_FORM in system
 

@@ -519,6 +519,11 @@ webrtcvad 2.0.10
     Home: https://github.com/wiseman/py-webrtcvad
     Required by: requirements.txt
 
+websockets 17.4
+    Licence: BSD-3-Clause
+    Home: https://github.com/python-websockets/websockets
+    Required by: requirements.txt
+
 Werkzeug 3.1.8
     Licence: BSD-3-Clause
     Home: https://github.com/pallets/werkzeug/

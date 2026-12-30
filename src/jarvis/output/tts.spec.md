@@ -112,9 +112,9 @@ processed text is what the worker speaks and what
 Symbols are not rewritten here. The words for "°" or "km/h" belong to the
 language of the reply, and the language this layer is given is the one the
 user was heard in, an assumption about the reply (see "Which language
-wins"). The reply the engine writes for a turn from the voice already has
-its units, signs and dates in words, because the prompt asks for them
-(`src/jarvis/reply/prompts/prompts.spec.md`, Spoken Form). Text spoken
+wins"). The reply the engine writes for a turn from the voice or a satellite
+already has its units, signs and dates in words, because the prompt asks for
+them (`src/jarvis/reply/prompts/prompts.spec.md`, Spoken Form). Text spoken
 without that prompt, a reminder or a Claude Code report, keeps whatever
 symbols it carries.
 
@@ -124,8 +124,8 @@ completion callback is the end-of-reply marker: it speaks nothing, and
 when the engine reaches it, after everything queued before it has been
 said, it fires its callback (for Kyutai, the player reaches it, so the
 marker waits for the audio of the items before it to finish playing). A
-streamed reply whose last sentence ended on punctuation leaves no tail
-for the callback to ride on, so it travels as a marker of its own
+streamed reply with no words left to say has no text for the callback to
+ride on, so it travels as a marker of its own
 (`streaming.spec.md`, "One reply is still one turn").
 
 **Callbacks belong to their item.** They are queued with the text and
@@ -463,6 +463,15 @@ Initialisation of the default voice is attempted once per engine, and
 each mapped voice once per path. Whatever the outcome is kept for the
 life of the engine, so a failed fetch is not retried on the next
 sentence.
+
+### Handing the sound over
+
+`PiperTTS.render(text, language)` yields the speech as `(int16 samples, rate)`
+chunks and plays nothing, for a speaker that is not this computer's
+(`satellite.spec.md`). The text is prepared and the voice chosen as for
+`speak`. It leaves the queue, the speaking state and the interruptions alone,
+so it runs while the engine says something else, and it raises when no voice
+loads. No other engine has it.
 
 ## Kokoro and Chatterbox
 

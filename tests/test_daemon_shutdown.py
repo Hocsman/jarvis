@@ -131,7 +131,7 @@ def _the_process_outlives_the_daemon(monkeypatch):
 
     monkeypatch.setattr(delegation, "DELEGATIONS", delegation.Delegations())
     for name in ("_global_reminders", "_global_routines", "_global_routine_runner",
-                 "_warm_profile_core_listener"):
+                 "_global_satellites", "_warm_profile_core_listener"):
         monkeypatch.setattr(daemon, name, None)
     yield
     reset_shutdown_latch()
@@ -179,19 +179,21 @@ def test_a_step_that_fails_does_not_keep_the_next_ones_from_running(
         a_conversation, db, tmp_path, monkeypatch, capsys):
     from jarvis import daemon
 
-    reminders, routines = _Part(), _Part(fails=True)
+    reminders, routines, satellites = _Part(), _Part(fails=True), _Part(fails=True)
     monkeypatch.setattr(daemon, "_global_reminders", reminders)
     monkeypatch.setattr(daemon, "_global_routines", routines)
+    monkeypatch.setattr(daemon, "_global_satellites", satellites)
     dictation, voice, tts, face = _Part(fails=True), _Part(fails=True), _Part(), _Part()
 
     daemon._shut_down(db, MockConfig(), dictation=dictation, voice_thread=voice, tts=tts, face=face)
 
     assert dictation.stopped and reminders.stopped and routines.stopped and voice.stopped
+    assert satellites.stopped
     assert _diary(str(tmp_path / "jarvis.db")) == ["We talked about watering the tomatoes."]
     assert tts.stopped and face.stopped
     _assert_closed(db)
     out = capsys.readouterr().out
-    assert out.count("it would not stop") == 3, out
+    assert out.count("it would not stop") == 4, out
     assert out.rstrip().endswith("👋 Daemon stopped"), out
 
 
@@ -246,7 +248,8 @@ def test_each_step_is_logged_before_it_runs_in_the_order_of_the_spec(
     from jarvis import daemon
 
     debug, log = debug_on
-    for name in ("_global_reminders", "_global_routines", "_global_routine_runner"):
+    for name in ("_global_reminders", "_global_routines", "_global_routine_runner",
+                 "_global_satellites"):
         monkeypatch.setattr(daemon, name, _Part())
     monkeypatch.setattr(daemon, "_warm_profile_core_listener", lambda *args: None)
 
@@ -256,7 +259,7 @@ def test_each_step_is_logged_before_it_runs_in_the_order_of_the_spec(
              if "shutdown: " in line]
     assert steps == [
         "dictation", "reminder scheduler", "routine dispatcher", "routine in flight",
-        "Claude Code job", "voice listener", "chat worker", "diary", "speech", "face",
+        "Claude Code job", "satellites", "voice listener", "chat worker", "diary", "speech", "face",
         "MCP sessions", "database", "profile cache listener",
     ]
 

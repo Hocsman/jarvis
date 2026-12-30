@@ -16,7 +16,7 @@ from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from enum import Enum
-from typing import Optional, TYPE_CHECKING, Any
+from typing import Callable, Optional, TYPE_CHECKING, Any
 from datetime import datetime
 
 from rapidfuzz import fuzz
@@ -47,6 +47,7 @@ from .intent_judge import (
 )
 from ..debug import debug_log
 from ..latency import get_latency_journal
+from ..output.streaming import SentenceStreamer, unsaid
 from ..state import JarvisState, get_jarvis_state
 from ..utils.location import is_location_available
 
@@ -772,6 +773,11 @@ class VoiceListener(threading.Thread):
         get_latency_journal().configure(db, cfg)
         self.tts = tts
         self.dialogue_memory = dialogue_memory
+        # Whether a satellite was in a conversation during any part of what
+        # was heard here between two moments. The daemon replaces it when it
+        # opens the satellites' doors (`satellite.spec.md`, "One of them
+        # answers").
+        self.satellite_had_the_floor: Callable[[float, float], bool] = lambda started, ended: False
         self._should_stop = False
         self._dictation_active = False  # Pause flag set by dictation engine
         self._first_utterance = True  # Suppress turn separator before the very first transcription
@@ -869,10 +875,12 @@ class VoiceListener(threading.Thread):
         # it is on. Announced here rather than at stream-open so a failure
         # to query the audio device cannot swallow the notice.
         self._input_device_name = ""
-        # How much of the current reply streaming already spoke. Read by
-        # `_speak_reply` to know whether it has a tail to say or a whole
-        # reply, and reset when the turn ends.
-        self._streamed_chars = 0
+        # The sentences of the turn in hand she said while the model was
+        # writing, forgotten when the turn ends, and what cuts them, which
+        # holds the text not closed yet. `_speak_reply` finds what is left to
+        # say from the two.
+        self._streamed_sentences: list[str] = []
+        self._sentence_streamer = SentenceStreamer()
         self._capture = UtteranceCapture.from_env()
         self._capture.announce()
 
@@ -1020,10 +1028,8 @@ class VoiceListener(threading.Thread):
         if not (self.tts and self.tts.enabled):
             return None
 
-        from ..output.streaming import SentenceStreamer
-
-        decoupeur = SentenceStreamer()
-        self._streamed_chars = 0
+        decoupeur = self._sentence_streamer = SentenceStreamer()
+        self._streamed_sentences = []
 
         def _sur_jeton(delta: str) -> None:
             try:
@@ -1033,13 +1039,14 @@ class VoiceListener(threading.Thread):
                             return
                         if turn.answer_said_at is None:
                             turn.answer_said_at = time.time()
-                        self.track_tts_start(phrase, continues=self._streamed_chars > 0)
+                        self.track_tts_start(phrase, continues=bool(self._streamed_sentences))
                         self.tts.speak(phrase, language=turn.language)
-                    self._streamed_chars += len(phrase) + 1
+                    self._streamed_sentences.append(phrase)
             except Exception as e:
-                # Never let delivery break generation: the buffered path
-                # at the end still says the whole reply.
-                debug_log(f"streaming TTS chunk failed, falling back: {e}", "voice")
+                # Never let delivery break generation: what she could not
+                # say is still part of what `_speak_reply` finds left.
+                debug_log(f"sentence not taken by the voice, left for the end of the reply: {e}",
+                          "voice")
 
         return _sur_jeton
 
@@ -1252,27 +1259,10 @@ class VoiceListener(threading.Thread):
                     self._publish_listening_state()
                     debug_log("early beep: wake word detected", "voice")
 
-        # Stop commands — while she speaks, while a reply is on its way, and
-        # while his question is still being collected. Fast and text-based.
-        # Outside her speech the stop has to be (nearly) all he said: a stop
-        # word inside a longer sentence is a question, "Jarvis, how do I stop
-        # the timer?", and waits its turn.
-        speaking = bool(self.tts and self.tts.enabled and self.tts.is_speaking())
-        if speaking or (self._something_to_stop()
-                        and len(text_lower.split()) <= STOP_WORDS_WHILE_THINKING):
-            stop_commands = getattr(self.cfg, "stop_commands", ["stop", "quiet", "shush", "silence", "enough", "shut up"])
-            # The threshold travels with the words. It was configurable,
-            # exported and settable, and never reached this call, so
-            # `is_stop_command`'s own signature default decided how hard
-            # it was to interrupt her — whatever he had chosen.
-            if is_stop_command(
-                text_lower, stop_commands,
-                fuzzy_ratio=float(getattr(self.cfg, "stop_command_fuzzy_ratio", 0.8)),
-            ):
-                debug_log(f"stop command detected ({'speaking' if speaking else 'thinking'}): "
-                          f"{text_lower} (energy: {utterance_energy:.4f})", "voice")
-                self._stop_the_replies()
-                return
+        speaking = self._her_voice_plays()
+        if self._told_to_stop(text_lower, speaking, utterance_energy):
+            self._stop_the_replies()
+            return
 
         # Echo rejection — only while TTS is actively playing. After TTS
         # finishes, the intent judge handles everything (echo detection, hot
@@ -2667,6 +2657,30 @@ class VoiceListener(threading.Thread):
         then is still a stop, never a question."""
         return self._replies_owed > 0 or self.state_manager.is_collecting()
 
+    def _her_voice_plays(self) -> bool:
+        return bool(self.tts and self.tts.enabled and self.tts.is_speaking())
+
+    def _told_to_stop(self, text_lower: str, speaking: bool, energy: float) -> bool:
+        """Whether *text_lower* stops her: while she speaks, while a reply is
+        on its way, and while his question is still being collected. Fast
+        and text-based. Outside her speech the stop has to be (nearly) all
+        he said: a stop word inside a longer sentence is a question,
+        "Jarvis, how do I stop the timer?", and waits its turn."""
+        if not (speaking or (self._something_to_stop()
+                             and len(text_lower.split()) <= STOP_WORDS_WHILE_THINKING)):
+            return False
+        stop_commands = getattr(self.cfg, "stop_commands", ["stop", "quiet", "shush", "silence", "enough", "shut up"])
+        # His threshold goes with his words: without it, `is_stop_command`'s
+        # own default decides how hard it is to interrupt her.
+        if not is_stop_command(
+            text_lower, stop_commands,
+            fuzzy_ratio=float(getattr(self.cfg, "stop_command_fuzzy_ratio", 0.8)),
+        ):
+            return False
+        debug_log(f"stop command detected ({'speaking' if speaking else 'thinking'}): "
+                  f"{text_lower} (energy: {energy:.4f})", "voice")
+        return True
+
     def _a_reply_is_on_its_way(self) -> bool:
         """Whether a reply of hers will be said: a turn is being prepared or
         said, or waits to be, and no stop came after it. A stopped turn the
@@ -2768,7 +2782,7 @@ class VoiceListener(threading.Thread):
             finally:
                 journal.flush()
         finally:
-            self._streamed_chars = 0
+            self._streamed_sentences = []
 
     def _note_question_asked(self, turn: _Turn, waiting_before) -> Optional[_AskedQuestion]:
         """The spoken question this turn's reply ends on, if it raised one."""
@@ -2781,11 +2795,12 @@ class VoiceListener(threading.Thread):
 
     def _speak_reply(self, reply: Optional[str], on_spoken=None,
                      language: Optional[str] = None, asks: Optional[str] = None) -> None:
-        """Say one reply, and do the echo bookkeeping that goes with it.
+        """Say what is left of one reply, and do the echo bookkeeping that
+        goes with it.
 
-        The only place anything is spoken. A sentence said without being
-        recorded here is one the echo detector will not recognise coming
-        back, so she answers herself.
+        `_speak_as_it_comes` may have said its first sentences. There as
+        here, what she says is recorded with the echo detector: a sentence
+        it does not recognise coming back is one she answers herself.
 
         ``on_spoken`` fires when the speech finished — not when it
         started, and not at all when it was interrupted, because
@@ -2823,39 +2838,37 @@ class VoiceListener(threading.Thread):
                     except Exception as e:
                         debug_log(f"delivery callback raised, ignoring: {e}", "voice")
 
-            # Duration callback to update echo detector with exact timing (Piper only)
+            # Duration callback to update echo detector with exact timing
             def _on_duration_known(duration: float):
                 debug_log(f"TTS exact duration: {duration:.2f}s", "voice")
                 if self.echo_detector:
                     self.echo_detector._tts_exact_duration = duration
 
-            # What streaming already said, if anything. The chunks are
-            # spoken as they close; what is left here is the tail — and
-            # when the last sentence ended on punctuation there is none,
-            # so the completion callback rides the end-of-reply marker
-            # instead. It has to fire exactly once, after everything:
-            # firing per chunk would open the hot window mid-reply and
-            # invite her own next sentence in as a follow-up.
-            deja_dit = self._streamed_chars
-            self._streamed_chars = 0
-
-            if deja_dit:
-                reste = reply[deja_dit:].strip()
-                debug_log(f"TTS tail after streaming ({len(reste)} chars)", "voice")
-                if reste:
-                    self.track_tts_start(reste, continues=True)
-                self.tts.speak(reste, completion_callback=_on_tts_complete,
-                               duration_callback=_on_duration_known,
-                               language=language)
-                return
-
-            # Track TTS start for echo detection with actual text
-            self.track_tts_start(reply)
-            debug_log(f"starting TTS for reply ({len(reply)} chars)", "voice")
-
-            self.tts.speak(reply, completion_callback=_on_tts_complete,
-                          duration_callback=_on_duration_known,
-                          language=language)
+            # What is left to say: the end of the reply as a rule, all of it
+            # when none was said as it was written, nothing when all was. A
+            # question he is to approve is said whole whatever was said before
+            # it: his yes is worth what he heard.
+            said, self._streamed_sentences = self._streamed_sentences, []
+            held = self._sentence_streamer.flush()
+            left = reply if asks is not None else unsaid(reply, " ".join(said), held)
+            debug_log(f"saying what is left of the reply ({len(left)} of {len(reply)} chars, "
+                      f"after {len(said)} streamed sentences)", "voice")
+            if left:
+                self.track_tts_start(left, continues=bool(said))
+            if said and left and not any(map(str.isalnum, left)):
+                # The mark that closes « Avec plaisir ! », say. Her voice may
+                # make no sound of it, and a text without sound does not fire
+                # the callback it carries.
+                self.tts.speak(left, language=language)
+                left = ""
+            # Called with nothing left too: an empty text that carries the
+            # completion callback is the end-of-reply marker (`tts.spec.md`).
+            # The callback has to fire exactly once, after everything: firing
+            # per chunk would open the hot window mid-reply and invite her own
+            # next sentence in as a follow-up.
+            self.tts.speak(left, completion_callback=_on_tts_complete,
+                           duration_callback=_on_duration_known,
+                           language=language)
         else:
             debug_log(f"no TTS output: reply={bool(reply)}, tts={bool(self.tts)}, enabled={getattr(self.tts, 'enabled', False) if self.tts else False}", "voice")
             # Stop thinking tune if no TTS response
@@ -4818,6 +4831,18 @@ class VoiceListener(threading.Thread):
             self.state_manager.check_hot_window_expiry(self.cfg.voice_debug)
             return
 
+        # Said during a conversation on a satellite, it is answered there.
+        # Here it can only stop her, and it is not even read when she has
+        # nothing to stop: the satellite waits for the same Whisper
+        # (`satellite.spec.md`, "One of them answers").
+        for_a_satellite = self.satellite_had_the_floor(utterance_start_time, utterance_end_time)
+        if for_a_satellite:
+            can_stop_her = self._her_voice_plays() or self._something_to_stop()
+            debug_log("said to a satellite: left to it, "
+                      f"{'read only for a stop' if can_stop_her else 'unread'}", "voice")
+            if not can_stop_her:
+                return
+
         # The language Whisper reports for this utterance (the one named in
         # `whisper_language`, or the one it detected), kept below only if
         # the utterance is heard as something.
@@ -4834,6 +4859,11 @@ class VoiceListener(threading.Thread):
             if sys.platform == 'win32':
                 print(f"  ❌ Whisper error: {e}", flush=True)
             text = ""
+
+        if for_a_satellite:
+            if self._told_to_stop(text.strip().lower(), self._her_voice_plays(), utterance_energy):
+                self._stop_the_replies()
+            return
 
         # Before the empty-transcript return, so the corpus keeps the
         # utterances that produced nothing: those are where a transducer

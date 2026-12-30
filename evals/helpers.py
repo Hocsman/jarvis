@@ -591,6 +591,7 @@ KEPT_FROM_THE_USER = frozenset({
     # The app.
     "tune_enabled", "hot_window_enabled", "hot_window_seconds", "low_power_mode",
     "update_check_enabled", "restart_on_new_code", "ui",
+    "satellite_enabled", "satellite_host", "satellite_voice_port", "satellite_config_port",
     # What she does on her own, and with whom she checks.
     "reminders_enabled", "reminder_model", "reminder_timeout_sec", "reminder_default_hour",
     "reminder_tick_sec", "reminder_late_grace_sec", "reminder_max_attempts",

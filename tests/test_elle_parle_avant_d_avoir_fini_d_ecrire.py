@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.jarvis.output.streaming import SentenceStreamer
+from src.jarvis.output.streaming import SentenceStreamer, unsaid
 
 
 def _tout(morceaux, taille=7):
@@ -111,6 +111,56 @@ def test_it_does_not_key_on_one_script():
     phrases = _tout("今日はいい天気です。散歩に行きましょう。")
 
     assert len(phrases) == 2
+
+
+# ── Ce qui reste à dire une fois la réponse connue ─────────────────────
+
+
+@pytest.mark.parametrize("announced, reply, left", [
+    ("", "Il est midi pile.", "Il est midi pile."),
+    ("", "Il est midi pile. Bon appétit.", "Bon appétit."),
+    ("", "Il est midi pile.\n", ""),
+    ("", "一です。二です。三です。", ""),
+    # Announced before a tool call, and no part of the reply.
+    ("Je regarde l'heure. ", "Il est midi pile. Bon appétit.", "Bon appétit."),
+    ("Je regarde l'heure. ", "Il est midi.", "Il est midi."),
+    ("Un instant", "Il est midi.", "Il est midi."),
+    # An announcement that ends in the words of the answer.
+    ("Je regarde si c'est Lyon ou Paris.\n\n", "Paris.", "Paris."),
+    ("Je compare :\n1. Lyon\n2. Paris.\n\n", "Paris, sans hésiter.", "Paris, sans hésiter."),
+    ("Je convertis : 12.\n", "12.5 degrés.", "12.5 degrés."),
+    # Nothing came after the announcement, so the answer runs into it.
+    ("Je regarde l'heure.", "Il est midi pile. Bon appétit.", "Bon appétit."),
+    ("Je regarde l'heure 🔍", "Il est midi pile. Bon appétit.", "Bon appétit."),
+    ("Je regarde.", '"Salut" veut dire bonjour. Voilà.', "Voilà."),
+])
+def test_what_is_left_to_say_is_what_the_streamer_holds(announced, reply, left):
+    """Everything the model wrote was said or is held, and the reply is the
+    end of it: nothing has to be guessed."""
+    s = SentenceStreamer()
+    said = " ".join(s.feed(announced + reply))
+
+    assert unsaid(reply, said, s.flush()) == left
+
+
+@pytest.mark.parametrize("reply, said, held, left", [
+    ("", "Je regarde.", "", ""),
+    # The code asks first, in place of what the model wrote.
+    ("J'envoie le message. Tu valides ?", "D'accord, je m'en occupe.", "Un instant",
+     "J'envoie le message. Tu valides ?"),
+    # The text of a JSON object.
+    ("Il est midi. Bon appétit.", '{"response": "Il est midi.', 'Bon appétit."}', "Bon appétit."),
+    # The stream broke off, and the reply came whole.
+    ("Il est midi. Bon appétit.", "Il est midi.", "Bon ap", "Bon appétit."),
+    ("Il est midi. Bon appétit.", "Je regarde. Il est midi.", "", "Bon appétit."),
+    # The spaces between two sentences are the writer's, not hers.
+    ("Un.\n\nDeux.\n\nTrois.", "Un. Deux.", "", "Trois."),
+    ("一です。二です。三です。", "一です。 二です。", "", "三です。"),
+    # The longest beginning counts: she may write the same words twice.
+    ("Oui. Oui. Voilà.", "Oui. Oui.", "", "Voilà."),
+])
+def test_a_reply_the_model_did_not_write_as_it_is_is_told_by_its_words(reply, said, held, left):
+    assert unsaid(reply, said, held) == left
 
 
 def test_an_empty_stream_says_nothing():

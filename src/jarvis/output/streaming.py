@@ -73,3 +73,31 @@ class SentenceStreamer:
         reste = self._buffer.strip()
         self._buffer = ""
         return reste
+
+
+def unsaid(reply: str, said: str, held: str) -> str:
+    """What is left to say of ``reply``, once it is known.
+
+    ``said`` is the sentences spoken while the model was writing, ``held`` what
+    the streamer had not closed by then. Together they are all it wrote, which
+    can be more than the reply: a model may announce what it is about to look
+    up. When they end on the reply, what is left of it is what was held.
+
+    Otherwise the reply is not the text that was streamed: the code asks first,
+    say, or takes the text out of a JSON object. What counts then is how
+    ``said`` ends: the longest beginning of the reply found there has been
+    heard. When there is none, the whole reply is left, since words heard twice
+    cost less than words never heard.
+
+    Spaces are not compared: the sentences come without the ones that separated
+    them.
+    """
+    heard, kept = "".join(said.split()), "".join(held.split())
+    written = [at for at, letter in enumerate(reply) if not letter.isspace()]
+    letters = "".join(reply[at] for at in written)
+    if (heard + kept).endswith(letters):
+        gone = max(0, len(letters) - len(kept))
+    else:
+        gone = next((length for length in range(min(len(heard), len(letters)), 0, -1)
+                     if heard.endswith(letters[:length])), 0)
+    return reply[written[gone - 1] + 1:].strip() if gone else reply.strip()

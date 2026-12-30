@@ -22,6 +22,7 @@ import pytest
 
 from src.jarvis.memory.conversation import DialogueMemory
 from src.jarvis.reply.engine import run_reply_engine
+from src.jarvis.satellite import SATELLITE_ORIGIN
 from src.jarvis.tools.base import Tool
 from src.jarvis.tools.confirmation import DENIED, GRANTED, SPOKEN_TEMPLATE, UNCLEAR
 from src.jarvis.tools.policy import ToolPolicy
@@ -548,6 +549,38 @@ def test_asked_again_after_an_unreadable_answer_is_a_new_episode(scene, tmp_path
     assert _ledger(db, again.request_id) == ["demandé"]
     assert cards == [(asked.request_id, "illisible")]
     assert tool.fired == []
+
+
+@pytest.mark.parametrize("asked_at, answered_at, outcomes", [
+    pytest.param("voix", "voix", ["demandé", "ok"], id="at the computer"),
+    pytest.param(SATELLITE_ORIGIN, SATELLITE_ORIGIN, ["demandé", "ok"], id="through a satellite"),
+    pytest.param(SATELLITE_ORIGIN, "voix", ["demandé"], id="asked by the robot, answered at the computer"),
+    pytest.param("voix", SATELLITE_ORIGIN, ["demandé"], id="asked by the computer, answered to the robot"),
+])
+def test_a_yes_counts_where_the_question_was_asked(scene, tmp_path, asked_at, answered_at, outcomes):
+    """And the ledger says where that was, so he can tell what he asked the
+    robot for from what he asked the computer for."""
+    from src.jarvis.memory.db import Database
+
+    tool, dm, cfg = scene
+    db = Database(str(tmp_path / "ledger.db"))
+    # Turns are counted at each place. One here first, so that the count
+    # alone would let the answer through.
+    _turn(cfg, dm, "bonjour", db=db, origin=answered_at, chat_responses=[
+        {"message": {"content": "Bonjour."}},
+    ])
+    _turn(cfg, dm, "lance sabotage sur /a", db=db, origin=asked_at, chat_responses=[
+        _tool_call_response("sabotage", {"cible": "/a"}),
+    ])
+
+    with patch("src.jarvis.reply.engine.read_approval", return_value=GRANTED):
+        _turn(cfg, dm, "vas-y", db=db, origin=answered_at, extract="Voilà, c'est fait.",
+              chat_responses=[{"message": {"content": "Voilà, c'est fait."}}])
+
+    rows = [row for row in reversed(db.recent_actions(50)) if row["tool"] == "sabotage"]
+    assert [row["outcome"] for row in rows] == outcomes
+    assert {row["origin"] for row in rows} == {asked_at}
+    assert tool.fired == ([{"cible": "/a"}] if "ok" in outcomes else [])
 
 
 def test_a_click_takes_its_card_down_once(scene, tmp_path, cards):

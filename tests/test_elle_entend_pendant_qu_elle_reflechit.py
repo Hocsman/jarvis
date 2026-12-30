@@ -207,6 +207,39 @@ def test_a_stop_while_she_speaks_cuts_the_rest_of_the_reply(_print):
 
 
 @patch("builtins.print")
+def test_a_reply_stopped_midway_is_over(_print):
+    """Its end is not said and its callback never goes out, so no window
+    opens on it. What she had said of it counts for nothing afterwards: a
+    reply that begins with the same words is said whole."""
+    announced, begun = "Je vérifie la météo de demain.", "Il fera douze degrés à Paris."
+    reply = f"{begun} Prends un manteau."
+    engine = _Engine(before=[announced, begun], after=["Prends un manteau."], reply=reply)
+    listener, tts, patcher = _listener_with(engine)
+    try:
+        listener._hand_over("quel temps fera-t-il demain")
+        assert _wait_for(lambda: _spoken(tts) == [announced, begun])
+
+        tts.is_speaking.return_value = True
+        listener._process_transcript("stop", utterance_energy=0.01)
+        tts.is_speaking.return_value = False
+        engine.release.set()
+        assert engine.done.wait(WAIT)
+        assert _settled(listener)
+
+        assert _spoken(tts) == [announced, begun]
+        assert all(c.kwargs.get("completion_callback") is None
+                   for c in tts.speak.call_args_list)
+
+        tts.speak.reset_mock()
+        listener.enqueue_reply(reply)
+        assert _wait_for(lambda: tts.speak.called)
+        assert _spoken(tts) == [reply]
+    finally:
+        engine.release.set()
+        _stop(listener, patcher)
+
+
+@patch("builtins.print")
 def test_a_stop_drops_the_questions_waiting_their_turn(_print):
     engine = _Engine()
     listener, _tts, patcher = _listener_with(engine)
@@ -716,7 +749,9 @@ def test_past_the_waiting_limit_the_oldest_question_is_dropped(_print):
 
 @patch("builtins.print")
 def test_a_failed_turn_leaves_no_streamed_remainder_behind(_print):
-    """A narration said after a reply that failed mid-stream is said whole."""
+    """A narration said after a reply that failed mid-stream is said whole,
+    even one that begins with the words she had already said."""
+    narration = "Une première phrase assez longue. Puis le rappel de midi."
     listener, tts, patcher = _listener_with(_Engine())
     patcher.stop()
 
@@ -732,8 +767,9 @@ def test_a_failed_turn_leaves_no_streamed_remainder_behind(_print):
         assert _settled(listener)
         tts.speak.reset_mock()
 
-        listener.enqueue_reply("Le rappel de midi.")
-        assert _wait_for(lambda: _spoken(tts) == ["Le rappel de midi."])
+        listener.enqueue_reply(narration)
+        assert _wait_for(lambda: tts.speak.called)
+        assert _spoken(tts) == [narration]
     finally:
         _stop(listener, patcher)
 
