@@ -1,3 +1,4 @@
+import atexit
 import gc
 import ipaddress
 import os
@@ -25,11 +26,11 @@ from native_guard import _no_native_inference  # noqa: F401
 import config_guard
 from config_guard import _no_real_user_config, _real_user_config  # noqa: F401
 
-# The autouse guard that refuses a program given the log or the temp directory
-# of a Jarvis running beside the suite. It lives in its own module for the
-# same reason.
+# The guard that refuses a program given the log or the temp directory of a
+# Jarvis running beside the suite, and the hook that fails the test it was
+# started in. It lives in its own module for the same reason.
 import assistant_guard
-from assistant_guard import _no_program_reaches_the_running_assistant  # noqa: F401
+from assistant_guard import pytest_runtest_teardown  # noqa: F401
 
 # Robustly locate repository root (directory containing src/jarvis)
 _this_file = Path(__file__).resolve()
@@ -553,9 +554,7 @@ def pytest_configure(config):
     _give_the_run_a_config_home()
 
 
-# The temp directory the run started with, and the one
-# ``_keep_the_run_off_the_running_assistant`` made in it, removed when the run
-# ends.
+# The temp directory the run started with, and the run's own, made in it.
 _system_temp_dir: Optional[str] = None
 _run_temp_dir: Optional[str] = None
 
@@ -566,9 +565,11 @@ def _keep_the_run_off_the_running_assistant() -> None:
 
     Its log is the file ``JARVIS_DEBUG_FILE`` names, which ``jarvis.debug``
     reads once, at import, and ``JARVIS_VOICE_DEBUG`` turns on the lines that
-    go there. The run has neither variable. ``load_settings()`` would bring
-    them back from a ``.env`` found above the app's code, where a developer
-    may keep them, so the run finds none.
+    go there. The run has both blank, which the app reads as unset. Were they
+    absent, ``load_settings()`` would fill them in, here or in a program a
+    test starts, from a ``.env`` found above the app's code, where a
+    developer may keep them; and a Windows program does not inherit an empty
+    one.
 
     Its state is a file in the temp directory, which its orb and its face
     show. The run gets a temp directory of its own, for this process and for
@@ -578,27 +579,21 @@ def _keep_the_run_off_the_running_assistant() -> None:
     started in.
     """
     global _system_temp_dir, _run_temp_dir
-    import dotenv.main
-
     assistant_guard.arm()
     for name in assistant_guard.DEBUG_VARIABLES:
-        os.environ.pop(name, None)
-    dotenv.main.find_dotenv = lambda *args, **kwargs: ""
-    if _run_temp_dir is None:
-        _system_temp_dir = tempfile.gettempdir()
-        _run_temp_dir = tempfile.mkdtemp(prefix="jarvis-tests-")
+        os.environ[name] = " "
+    _system_temp_dir = tempfile.gettempdir()
+    _run_temp_dir = tempfile.mkdtemp(prefix="jarvis-tests-")
+    # When the process ends rather than the session: what a thread left
+    # running does in between stays there.
+    atexit.register(shutil.rmtree, _run_temp_dir, ignore_errors=True)
     for name in assistant_guard.TEMP_DIR_VARIABLES:
         os.environ[name] = _run_temp_dir
     tempfile.tempdir = _run_temp_dir
 
 
-# The directory ``_give_the_run_a_config_home`` made in the run's temp
-# directory, removed with it.
-_run_config_home: Optional[str] = None
-
-
 def _give_the_run_a_config_home() -> None:
-    """Point the config path at a directory of the run's own, before collection.
+    """Point the config path into the run's own temp directory, before collection.
 
     The per-test sandbox (``_isolate_user_config_path``) holds only inside a
     test's own fixtures. Collection, class- and module-scoped fixtures, a
@@ -611,21 +606,11 @@ def _give_the_run_a_config_home() -> None:
     environment the run started in, so it protects the user's file and not
     this one.
     """
-    global _run_config_home
     config_guard.arm()
-    if _run_config_home is None:
-        _run_config_home = tempfile.mkdtemp(prefix="jarvis-config-")
     from jarvis.config import default_config_path
 
-    os.environ["XDG_CONFIG_HOME"] = _run_config_home
+    os.environ["XDG_CONFIG_HOME"] = os.path.join(_run_temp_dir, "config")
     os.environ["JARVIS_CONFIG_PATH"] = str(default_config_path())
-
-
-def pytest_unconfigure(config):
-    # The variables and ``tempfile`` go on naming it: what still runs in this
-    # process finds nowhere to write, rather than the system temp directory.
-    if _run_temp_dir is not None:
-        shutil.rmtree(_run_temp_dir, ignore_errors=True)
 
 
 @pytest.fixture

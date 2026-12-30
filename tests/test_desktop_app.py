@@ -15,6 +15,21 @@ from types import SimpleNamespace
 from unittest.mock import patch, MagicMock
 
 
+@pytest.fixture(autouse=True)
+def _a_home_of_its_own(tmp_path, monkeypatch):
+    """The app keeps its crash files and its lock under the user's home, where
+    a Jarvis running beside the suite has its own."""
+    for name in ("HOME", "USERPROFILE", "LOCALAPPDATA"):
+        monkeypatch.setenv(name, str(tmp_path))
+
+
+def test_the_crash_files_and_the_lock_are_in_a_home_of_the_tests_own(tmp_path):
+    from desktop_app.app import get_crash_paths, get_lock_file_path
+
+    for path in (*get_crash_paths(), get_lock_file_path()):
+        assert tmp_path in path.parents, path
+
+
 class TestEntryPointImports:
     """Guardrails for the PyInstaller entry point (src/desktop_app/app.py).
 
@@ -441,15 +456,6 @@ class TestQuickStopAction:
         )
 
 
-@pytest.fixture
-def a_home_of_its_own(tmp_path, monkeypatch):
-    """The app keeps its crash files under the user's home, where a Jarvis
-    running beside the suite has its own."""
-    for name in ("HOME", "USERPROFILE", "LOCALAPPDATA"):
-        monkeypatch.setenv(name, str(tmp_path))
-
-
-@pytest.mark.usefixtures("a_home_of_its_own")
 class TestGetCrashPaths:
     """Tests for get_crash_paths() function."""
 
@@ -497,26 +503,19 @@ class TestGetCrashPaths:
             assert "Library" in str(crash_log) or "Logs" in str(crash_log)
 
 
-@pytest.mark.usefixtures("a_home_of_its_own")
 class TestCrashMarkerFunctions:
     """Tests for mark_session_started() and mark_session_clean_exit()."""
 
     def test_mark_session_started_creates_marker(self):
         """mark_session_started() should create the crash marker file."""
-        from desktop_app.app import get_crash_paths, mark_session_started, mark_session_clean_exit
+        from desktop_app.app import get_crash_paths, mark_session_started
 
         _, crash_marker, _ = get_crash_paths()
-
-        # Clean up first
-        crash_marker.unlink(missing_ok=True)
         assert not crash_marker.exists()
 
         # Start session
         mark_session_started()
         assert crash_marker.exists()
-
-        # Clean up
-        mark_session_clean_exit()
 
     def test_mark_session_clean_exit_removes_marker(self):
         """mark_session_clean_exit() should remove the crash marker file."""
@@ -534,25 +533,18 @@ class TestCrashMarkerFunctions:
 
     def test_mark_session_clean_exit_handles_missing_marker(self):
         """mark_session_clean_exit() should not error if marker doesn't exist."""
-        from desktop_app.app import get_crash_paths, mark_session_clean_exit
-
-        _, crash_marker, _ = get_crash_paths()
-        crash_marker.unlink(missing_ok=True)
+        from desktop_app.app import mark_session_clean_exit
 
         # Should not raise
         mark_session_clean_exit()
 
 
-@pytest.mark.usefixtures("a_home_of_its_own")
 class TestCheckPreviousCrash:
     """Tests for check_previous_crash() function."""
 
     def test_returns_none_when_no_marker(self):
         """check_previous_crash() should return None if no crash marker exists."""
-        from desktop_app.app import get_crash_paths, check_previous_crash, mark_session_clean_exit
-
-        # Ensure clean state
-        mark_session_clean_exit()
+        from desktop_app.app import check_previous_crash
 
         result = check_previous_crash()
         assert result is None
@@ -561,11 +553,10 @@ class TestCheckPreviousCrash:
         """check_previous_crash() should return None if marker exists but no crash content."""
         from desktop_app.app import get_crash_paths, check_previous_crash, mark_session_started
 
-        crash_log, crash_marker, _ = get_crash_paths()
+        _, crash_marker, _ = get_crash_paths()
 
-        # Create marker but empty/missing crash log
+        # Create marker but no crash log
         mark_session_started()
-        crash_log.unlink(missing_ok=True)
 
         result = check_previous_crash()
         # Marker should be removed even if no crash content
@@ -594,10 +585,6 @@ class TestCheckPreviousCrash:
         # Previous crash should be saved
         assert previous_crash.exists()
 
-        # Clean up
-        crash_log.unlink(missing_ok=True)
-        previous_crash.unlink(missing_ok=True)
-
     def test_ignores_normal_log_content(self):
         """check_previous_crash() should ignore logs without error indicators."""
         from desktop_app.app import get_crash_paths, check_previous_crash
@@ -615,9 +602,6 @@ class TestCheckPreviousCrash:
 
         # Marker should still be removed
         assert not crash_marker.exists()
-
-        # Clean up
-        crash_log.unlink(missing_ok=True)
 
 
 class TestCheckModelSupport:

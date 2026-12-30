@@ -1,26 +1,29 @@
 """The suite keeps off the assistant running beside it.
 
-A developer runs the suite on the machine their own Jarvis runs on, and some
-of its files are within a test's reach. Its log is the file
-``JARVIS_DEBUG_FILE`` names, and a suite started with that variable, and with
+A developer runs the suite on the machine their own Jarvis runs on, and two of
+its files are within reach of every test. Its log is the file
+``JARVIS_DEBUG_FILE`` names, and a suite given that variable, and
 ``JARVIS_VOICE_DEBUG``, appends its own lines there. Its state is a file in
 the system temp directory, which its orb and its face show: a test, or a
-program a test starts, that publishes a state changes what they show. Its
-crash files are in the user's own log directory: a test of the crash
-detection writes them and clears them away.
+program a test starts, that publishes a state there changes what they show.
 
-``conftest.py`` takes both variables out of the run's environment and gives
-the run a temp directory of its own, before collection, so that everything the
-suite runs gets neither: a test's body, wider fixtures and the programs either
-starts. The guard in ``assistant_guard.py`` refuses a program whose
-environment leads it to the assistant all the same, and fails the test that
-started it. The tests of the crash detection have a home of their own. These
-tests hold all three to that, and never put the developer's own files at
+``conftest.py`` blanks both variables and gives the run a temp directory of its
+own, before collection, so that nothing the suite runs is given the
+assistant's: not a test's body, not a wider fixture, not a program either
+starts. The guard in ``assistant_guard.py`` refuses a program whose environment
+leads it to the assistant all the same, and fails the test that started it.
+These tests hold both to that, and never put the developer's own files at
 stake: each uses stand-ins in a directory of its own.
+
+The assistant's crash files and its lock are within reach of the desktop app's
+own tests alone. ``test_desktop_app.py`` gives each of them a home of its own,
+and holds itself to that.
 """
 
 from __future__ import annotations
 
+import asyncio
+import ctypes.util
 import os
 import subprocess
 import sys
@@ -45,8 +48,10 @@ def run_a_session(*tests, **environment):
     )
 
 
-def test_the_guard_is_armed_for_every_test_in_this_suite(request):
-    assert "_no_program_reaches_the_running_assistant" in request.fixturenames
+def test_the_guard_is_armed_for_every_test_in_this_suite(pytestconfig):
+    hooks = pytestconfig.hook.pytest_runtest_teardown.get_hookimpls()
+
+    assert assistant_guard.pytest_runtest_teardown in [hook.function for hook in hooks]
 
 
 class TestASuiteStartedBesideIt:
@@ -96,26 +101,6 @@ class TestASuiteStartedBesideIt:
         assert len(left) == 1 and left[0].startswith("pytest-of-"), left
 
 
-def test_the_desktop_apps_tests_leave_its_crash_files_and_its_lock_as_they_were(
-    tmp_path, monkeypatch
-):
-    from desktop_app.app import get_crash_paths, get_lock_file_path
-
-    home = dict.fromkeys(("HOME", "USERPROFILE", "LOCALAPPDATA"), str(tmp_path))
-    with monkeypatch.context() as patch:
-        for name, value in home.items():
-            patch.setenv(name, value)
-        files = [*get_crash_paths(), get_lock_file_path()]
-    for file in files:
-        file.write_text("the assistant's own", encoding="utf-8")
-
-    session = run_a_session(TESTS_DIR / "test_desktop_app.py", **home)
-
-    assert session.returncode == 0, session.stdout[-6000:] + session.stderr[-2000:]
-    left = {file.name: file.read_text(encoding="utf-8") for file in files if file.exists()}
-    assert left == {file.name: "the assistant's own" for file in files}
-
-
 class TestTheGuard:
     """The guard against stand-ins for the assistant's log and temp
     directory. The program started here leaves a file behind, so one that is
@@ -139,7 +124,10 @@ class TestTheGuard:
         )
         return temp_dir
 
-    def assert_refused(self, directory, env, reached):
+    def assert_refused(self, directory, reached, **given):
+        """The program inherits the run's environment, or is given a copy of
+        it with ``given`` in it."""
+        env = {**os.environ, **given} if given else None
         with pytest.raises(assistant_guard.ReachesTheRunningAssistant, match=reached):
             subprocess.run(self.PROGRAM, cwd=directory, env=env, timeout=60)
 
@@ -147,46 +135,81 @@ class TestTheGuard:
         assert not (directory / "started").exists()
 
     def test_a_program_given_the_log_is_refused(self, log, tmp_path):
-        env = {**os.environ, "JARVIS_DEBUG_FILE": str(log)}
-
-        self.assert_refused(tmp_path, env, "its log")
+        self.assert_refused(tmp_path, "its log", JARVIS_DEBUG_FILE=str(log))
 
     def test_the_same_log_spelt_another_way_is_refused(self, log, tmp_path):
         detour = log.parent / ".." / log.parent.name / log.name
 
-        self.assert_refused(tmp_path, {**os.environ, "JARVIS_DEBUG_FILE": str(detour)}, "its log")
+        self.assert_refused(tmp_path, "its log", JARVIS_DEBUG_FILE=str(detour))
 
     @pytest.mark.parametrize("variable", assistant_guard.TEMP_DIR_VARIABLES)
     def test_a_program_given_the_temp_directory_is_refused(self, temp_dir, tmp_path, variable):
-        self.assert_refused(
-            tmp_path, {**os.environ, variable: str(temp_dir)}, "its temp directory"
-        )
+        self.assert_refused(tmp_path, "its temp directory", **{variable: str(temp_dir)})
 
     def test_a_program_that_inherits_the_temp_directory_is_refused(
         self, temp_dir, tmp_path, monkeypatch
     ):
         monkeypatch.setenv("TEMP", str(temp_dir))
 
-        self.assert_refused(tmp_path, None, "its temp directory")
+        self.assert_refused(tmp_path, "its temp directory")
 
-    def test_a_program_left_to_find_a_temp_directory_by_itself_is_refused(self, tmp_path):
-        env = {
-            name: value for name, value in os.environ.items()
-            if name not in assistant_guard.TEMP_DIR_VARIABLES
-        }
+    def test_a_program_left_to_find_a_temp_directory_by_itself_is_refused(
+        self, tmp_path, monkeypatch
+    ):
+        for name in assistant_guard.TEMP_DIR_VARIABLES:
+            monkeypatch.delenv(name)
 
-        self.assert_refused(tmp_path, env, "its temp directory")
+        self.assert_refused(tmp_path, "its temp directory")
+
+    def test_a_program_given_a_temp_directory_that_does_not_exist_is_refused(self, tmp_path):
+        """Python then finds the system's by itself."""
+        missing = str(tmp_path / "missing")
+
+        self.assert_refused(
+            tmp_path, "its temp directory",
+            **dict.fromkeys(assistant_guard.TEMP_DIR_VARIABLES, missing),
+        )
+
+    def test_it_is_refused_whatever_its_name(self):
+        """A launcher or a script runs Python under a name of its own."""
+        for executable in (None, "C:\\Windows\\py.exe", "/opt/bin/jarvis"):
+            assert assistant_guard.reached_by(executable, {"PATH": "/opt/bin"}), executable
 
     def test_the_program_ctypes_finds_a_library_with_is_let_through(self):
         """On Linux ``find_library``, and so ``import sounddevice``, runs
-        ``ldconfig`` with an environment written out from nothing. It runs none
-        of the app's code, so it has no state to publish. This is the event it
-        raises, on every system."""
-        command = ["/sbin/ldconfig", "-p"]
+        ``ldconfig`` with an environment written out from nothing."""
+        ctypes.util.find_library("c")
 
-        sys.audit("subprocess.Popen", command[0], command, None, {"LC_ALL": "C", "LANG": "C"})
+        assert assistant_guard.reached_by("/sbin/ldconfig", {"LC_ALL": "C", "LANG": "C"}) == []
 
-        assert assistant_guard.take_refusals() == []
+    def test_a_program_started_through_asyncio_is_refused(self, temp_dir, tmp_path, monkeypatch):
+        """As the app starts an MCP server."""
+        monkeypatch.setenv("TEMP", str(temp_dir))
+
+        async def start():
+            await asyncio.create_subprocess_exec(*self.PROGRAM, cwd=tmp_path)
+
+        with pytest.raises(assistant_guard.ReachesTheRunningAssistant):
+            asyncio.run(start())
+
+        assert len(assistant_guard.take_refusals()) == 1
+
+    def test_an_environment_of_bytes_is_read_as_well(self, log, temp_dir):
+        """POSIX takes one."""
+        given = {"JARVIS_DEBUG_FILE": log, "TMPDIR": temp_dir}
+        in_bytes = {os.fsencode(name): os.fsencode(value) for name, value in given.items()}
+
+        assert len(assistant_guard.reached_by(b"/usr/bin/python3", in_bytes)) == 2
+
+    def test_what_it_protects_is_taken_once(self, log, tmp_path, monkeypatch):
+        """A second session in the same process starts in the environment the
+        first one made its own."""
+        monkeypatch.setenv("JARVIS_DEBUG_FILE", str(tmp_path / "own.log"))
+
+        assistant_guard.arm()
+
+        subprocess.run(self.PROGRAM, cwd=tmp_path, check=True, timeout=60)
+        assert (tmp_path / "started").exists()
 
     def test_a_program_given_a_log_and_a_temp_directory_of_its_own_starts(
         self, log, temp_dir, tmp_path
@@ -207,7 +230,7 @@ class TestTheGuard:
 # far as the guard knows, so a program that inherits it is refused.
 INNER_CONFTEST = """
 import assistant_guard
-from assistant_guard import _no_program_reaches_the_running_assistant  # noqa: F401
+from assistant_guard import pytest_runtest_teardown  # noqa: F401
 
 
 def pytest_configure():
@@ -222,24 +245,75 @@ import sys
 import pytest
 
 
-def start(**environment):
+def start(**given):
+    subprocess.run([sys.executable, "-c", ""], env={**os.environ, **given}, timeout=60)
+
+
+def start_and_swallow():
     try:
-        subprocess.run([sys.executable, "-c", ""], env={**os.environ, **environment}, timeout=60)
+        start()
     except Exception:
         pass
 
 
 @pytest.fixture(scope="module")
-def started_by_a_wider_fixture():
+def swallows_a_refusal():
+    start_and_swallow()
+
+
+@pytest.fixture(scope="module")
+def lets_a_refusal_out():
     start()
+
+
+@pytest.fixture(scope="class")
+def swallows_a_refusal_at_the_end():
+    yield
+    start_and_swallow()
 
 
 def test_a_program_whose_refusal_the_caller_swallows():
-    start()
+    start_and_swallow()
 
 
-def test_a_program_a_wider_fixture_starts(started_by_a_wider_fixture):
+def test_a_program_a_wider_fixture_starts(swallows_a_refusal):
     pass
+
+
+def test_a_program_whose_refusal_a_wider_fixture_lets_out(lets_a_refusal_out):
+    pass
+
+
+def test_after_a_wider_fixture_that_could_not_be_set_up():
+    pass
+
+
+class TestAFixtureThatEndsWithTheClass:
+    def test_a_program_a_wider_fixture_starts_at_its_end(self, swallows_a_refusal_at_the_end):
+        pass
+
+
+def test_after_a_wider_fixture_that_started_one_at_its_end():
+    pass
+
+
+@pytest.fixture
+def fails_at_the_end():
+    yield
+    raise RuntimeError("a fault of its own")
+
+
+def test_a_program_in_a_test_whose_end_fails_by_itself(fails_at_the_end):
+    start_and_swallow()
+
+
+def test_after_one_whose_end_failed_by_itself():
+    pass
+
+
+def test_a_program_given_something_private():
+    # First by name: pytest shows the first few variables of an environment.
+    start(AAA_KEY="-".join(["the", "developers", "own"]))
 
 
 def test_a_program_given_a_temp_directory_of_its_own(tmp_path):
@@ -256,17 +330,28 @@ class TestTheGuardEndToEnd:
             tmp_path_factory.mktemp("inner_session"), conftest=INNER_CONFTEST, tests=INNER_TESTS
         )
 
-    def test_a_refusal_the_caller_swallows_still_fails_the_test(self, inner):
-        outcome = inner["test_a_program_whose_refusal_the_caller_swallows"]
+    @pytest.mark.parametrize("name", [
+        "test_a_program_whose_refusal_the_caller_swallows",
+        "test_a_program_a_wider_fixture_starts",
+        "test_a_program_whose_refusal_a_wider_fixture_lets_out",
+        "test_a_program_a_wider_fixture_starts_at_its_end",
+        "test_a_program_in_a_test_whose_end_fails_by_itself",
+    ])
+    def test_a_refusal_fails_the_test_it_was_met_in(self, inner, name):
+        assert "would reach its temp directory" in inner[name], inner[name]
 
-        assert "would reach the running assistant" in outcome, outcome
+    @pytest.mark.parametrize("name", [
+        "test_after_a_wider_fixture_that_could_not_be_set_up",
+        "test_after_a_wider_fixture_that_started_one_at_its_end",
+        "test_after_one_whose_end_failed_by_itself",
+        "test_a_program_given_a_temp_directory_of_its_own",
+    ])
+    def test_and_no_other(self, inner, name):
+        assert inner[name] == "", inner[name]
 
-    def test_a_refusal_a_wider_fixture_swallows_fails_the_test_it_was_set_up_for(self, inner):
-        outcome = inner["test_a_program_a_wider_fixture_starts"]
+    def test_nothing_of_the_programs_environment_is_shown(self, inner):
+        """It is a copy of the developer's own, more often than not."""
+        shown = inner["test_a_program_given_something_private"]
 
-        assert "would reach the running assistant" in outcome, outcome
-
-    def test_a_program_given_a_temp_directory_of_its_own_passes(self, inner):
-        outcome = inner["test_a_program_given_a_temp_directory_of_its_own"]
-
-        assert outcome == "", outcome
+        assert "would reach its temp directory" in shown, shown
+        assert "the-developers-own" not in shown, shown

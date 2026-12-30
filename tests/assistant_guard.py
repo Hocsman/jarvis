@@ -8,25 +8,25 @@ This guard is what notices a program that was given one of them all the same.
 
 What it protects is what the environment the run started in names: the log, if
 it named one, and the temp directory. ``arm()`` takes them, once;
-``conftest.py`` calls it before it changes a variable.
+``conftest.py`` calls it before it changes any of those variables.
 
 From then on a program is refused, before it starts, when its environment
 
 * names the assistant's log in ``JARVIS_DEBUG_FILE`` (a test may name a file
   of its own there);
 * names the assistant's temp directory in ``TMPDIR``, ``TEMP`` or ``TMP``;
-* sets none of those three, when the program runs Python, which then finds the
-  system's temp directory by itself. An environment written out from nothing
-  does that. A program that runs no Python runs none of the app's code and is
-  let through: on Linux ``ctypes`` gives ``ldconfig`` such an environment, to
-  find a library.
+* names no directory that exists in any of those three, as one written out from
+  nothing does: Python then finds the system's temp directory by itself. Only
+  ``ldconfig`` is let through, which runs none of the app's code: ``ctypes``
+  gives it such an environment on Linux, to find a library.
 
 The refusal raises ``ReachesTheRunningAssistant`` and is recorded. The code
 under test may swallow it, so the test fails at teardown on the record, naming
 each program.
 
 The guard sees the programs started through ``subprocess``, ``asyncio``'s
-among them. One started any other way (``os.system``, ``multiprocessing``, Qt)
+among them. It does not see one started any other way (``os.system``,
+``multiprocessing``, Qt), which is clear of the assistant as long as it
 inherits the run's own environment.
 
 ``tests/test_the_suite_keeps_off_the_running_assistant.py`` holds the guard to
@@ -72,8 +72,8 @@ def arm() -> None:
     _armed = True
     _logs = log_named_by(os.environ)
     _temp_dirs = temp_dirs_named_by(os.environ) | {key(tempfile.gettempdir())}
-    # An audit hook sees a program whoever starts it and however the module
-    # that does holds ``subprocess``. It cannot be removed.
+    # An audit hook sees every such program, whichever module starts it and
+    # however that module imported ``subprocess``. It cannot be removed.
     sys.addaudithook(_refuse_a_program_that_reaches_it)
 
 
@@ -83,18 +83,12 @@ def log_named_by(environment: Mapping[str, str]) -> FrozenSet[str]:
 
 
 def temp_dirs_named_by(environment: Mapping[str, str]) -> FrozenSet[str]:
+    # One that does not exist is as good as none: Python passes over it.
     named = (environment.get(name) for name in TEMP_DIR_VARIABLES)
-    return frozenset(key(path) for path in named if path)
+    return frozenset(key(path) for path in named if path and os.path.isdir(path))
 
 
-def runs_python(executable, command) -> bool:
-    """Whether the command names Python, which the app's code runs in."""
-    # On Windows it is one string by the time the hook sees it.
-    words = [command] if isinstance(command, str) else command
-    return any("python" in os.fsdecode(word).lower() for word in (executable or "", *words))
-
-
-def reached_by(executable, command, environment: Mapping) -> List[str]:
+def reached_by(executable, environment: Mapping) -> List[str]:
     """What of the assistant's a program started this way reaches."""
     # POSIX takes names and values as bytes too.
     given = {os.fsdecode(name): os.fsdecode(value) for name, value in environment.items()}
@@ -105,8 +99,8 @@ def reached_by(executable, command, environment: Mapping) -> List[str]:
     temp_dirs = temp_dirs_named_by(given)
     if temp_dirs & _temp_dirs:
         reached.append(f"its temp directory (one of {variables} names it)")
-    elif not temp_dirs and runs_python(executable, command):
-        reached.append(f"its temp directory (none of {variables} is set)")
+    elif not temp_dirs and os.path.basename(os.fsdecode(executable or "")) != "ldconfig":
+        reached.append(f"its temp directory (none of {variables} names another)")
     return reached
 
 
@@ -114,20 +108,25 @@ def _refuse_a_program_that_reaches_it(event, args):
     if event != "subprocess.Popen":
         return
     executable, command, _, environment = args
-    reached = reached_by(
-        executable, command, os.environ if environment is None else environment
-    )
+    reached = reached_by(executable, os.environ if environment is None else environment)
     if reached:
-        refusal = f"{command!r:.200} would reach {' and '.join(reached)}"
-        _refusals.append(refusal)
-        raise ReachesTheRunningAssistant(
-            f"the test suite keeps off the running assistant: {refusal}. "
-            "Make the program's environment from os.environ."
-        )
+        _refuse(f"{command!r:.200} would reach {' and '.join(reached)}")
+
+
+def _refuse(refusal: str):
+    # Not from the hook itself: pytest shows the arguments of the function that
+    # raised, and the hook's hold the program's environment, more often than
+    # not a copy of the developer's own.
+    _refusals.append(refusal)
+    raise ReachesTheRunningAssistant(
+        f"the test suite keeps off the running assistant: {refusal}. "
+        "Make the program's environment from os.environ."
+    )
 
 
 def take_refusals() -> List[str]:
-    """The programs refused so far, which no longer count against a test."""
+    """What was refused since the last call, which no longer counts against a
+    test."""
     taken = list(_refusals)
     _refusals.clear()
     return taken
@@ -135,18 +134,24 @@ def take_refusals() -> List[str]:
 
 def report(nodeid: str, refusals: List[str]) -> str:
     return (
-        f"{nodeid} was starting {len(refusals)} program(s) that would reach the "
-        "running assistant; make a program's environment from os.environ, which "
-        "conftest.py keeps clear of it:\n"
+        f"{len(refusals)} program(s) that would reach the running assistant were "
+        f"refused by the end of {nodeid}; make a program's environment from "
+        "os.environ, which conftest.py keeps clear of it:\n"
         + "\n".join(f"  - {refusal}" for refusal in refusals)
     )
 
 
-@pytest.fixture(autouse=True)
-def _no_program_reaches_the_running_assistant(request):
-    # Not cleared first: what a wider fixture was refused while it was set up
-    # counts against the test it was set up for.
-    yield
-    refused = take_refusals()
-    if refused:
-        pytest.fail(report(request.node.nodeid, refused), pytrace=False)
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_teardown(item):
+    """Fail a test on what was refused while it ran.
+
+    A hook rather than a fixture, since pytest calls it even when a wider
+    fixture could not be set up, and it resumes once those that end with the
+    test have: a refusal in either counts against that test and no other.
+    """
+    try:
+        return (yield)
+    finally:
+        refused = take_refusals()
+        if refused:
+            pytest.fail(report(item.nodeid, refused), pytrace=False)
