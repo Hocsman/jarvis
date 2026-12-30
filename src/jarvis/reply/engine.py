@@ -1362,7 +1362,8 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
                     granted: Optional[Any] = None,
                     granted_action: Optional[Any] = None,
                     scope: Optional[Any] = None,
-                    heard: Optional[str] = None) -> Optional[str]:
+                    heard: Optional[str] = None,
+                    satellite: Optional[Any] = None) -> Optional[str]:
     """
     Main entry point for reply generation.
 
@@ -1415,6 +1416,10 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
             to every tool call, where the gate re-checks it: the
             catalogue is what she can reach for, the gate is what she can
             reach.
+        satellite: what the device he is speaking through does when told to
+            (`satellite/controls.py`), or None when there is no such device.
+            It brings the tools that act on it into this turn's catalogue,
+            and every tool call is handed it.
 
     Returns:
         Generated reply text or None
@@ -1594,7 +1599,7 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
     # A positive single-step ``["Reply to the user."]`` plan is NOT the
     # same as ``[]``: it's the planner deciding no memory or tools are
     # needed. Both cases are preserved for the engine to distinguish.
-    _offered_builtins = offered_builtin_tools(cfg)
+    _offered_builtins = offered_builtin_tools(cfg, satellite)
     _all_builtin_names = list(_offered_builtins.keys())
     _all_mcp_names = list(mcp_tools.keys())
     _full_catalog_names = _all_builtin_names + _all_mcp_names
@@ -2618,7 +2623,7 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
             db=db, cfg=cfg, tool_name=_granted.tool, tool_args=_granted.args,
             system_prompt="", original_prompt="", redacted_text=redacted,
             language=language, origin=origin,
-            confirmation=_confirmation, scope=scope,
+            confirmation=_confirmation, scope=scope, satellite=satellite,
         )
         if _granted_result.pending_id:
             # The gate asked instead of running. The turn ends on the
@@ -3006,6 +3011,7 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
                                 origin=origin,
                                 confirmation=_confirmation,
                                 scope=scope,
+                                satellite=satellite,
                             )
                             if _plan_result.pending_id:
                                 return _end_turn_with_question(
@@ -3305,6 +3311,7 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
                 origin=origin,
                 confirmation=_confirmation,
                 scope=scope,
+                satellite=satellite,
             )
 
             # The gate asked instead of running. Checked before everything

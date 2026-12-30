@@ -54,6 +54,20 @@ No wake word is looked for in what a satellite hears: the device has its own, or
 - A question that takes a spoken answer is answered from where it was asked: the robot's from the robot, the computer's at the computer. A destructive action keeps needing a click on the computer (`tools/policy.spec.md`), so a voice through a satellite never authorises one.
 - A question that takes a spoken answer is said whole, whatever she said before it (`output/streaming.spec.md`, "Segmentation"). His next words are read as its answer only if it was played to its last word, on the device he is speaking through. A question he cut short, one the device hung up on, one no sound came of, or one asked on another device is withdrawn before his words are read: `expiré` in the ledger and on its card. A device is known by the `Device-Id` it connects with, so he can still answer once it has gone back to sleep and he has woken it. One that sends none is known for that connection only.
 
+## How loud she speaks
+
+"Louder", "speak more quietly", "set the volume to 40" and "how loud are you?" act on the device he is speaking through. The tool is `setVolume` (`tools/builtin/set_volume.py`) and the volume is the device's own: it is read there, changed there and read again, and what she says of it is what the device says of itself.
+
+- **Asked on the connection the device opened.** The firmware has tools of its own, which it runs when asked over MCP: a `tools/call` request in an `mcp` message, answered in another that carries the same number. A device says in its hello that it has them (`features.mcp`), and one that does not is sent nothing. An answer is waited for 3 seconds at most (`satellite/controls.py`), and no longer than the device stays connected. One that comes later, or that nobody asked for, is ignored.
+- **One argument, `volume`**: `louder`, `quieter`, `read`, a number from 0 to 100, or a change such as `+20`. The first line of the tool's description shows it written out, because that is what a small model's planner reads (`docs/llm_contexts.md`, #12), and a step written `volume='louder'` becomes the call as it stands. Through the planner and the resolver of `gemma4:e2b`, 18 of 20 sentences ended in the right call, each said once; with the action, the level and the amount in three arguments, 9 of 19. The whole reply is measured by `evals/test_volume_reaches_the_robot.py`: `claude-haiku-5-5` gets its 22 cases right, `gemma4:e2b` 15.
+- **A call that cannot be read changes nothing**, one without `volume` included, and is told how to write it. Told how loud she is instead, a small model announces the change he asked for, which never came.
+- **From 20 to 100%.** A level he names is where it goes, and "louder" or "quieter" moves it by 10. She never turns a device down below 20%, where he could neither hear her say so nor be heard answering him. One he turned down further by hand stays where it is when he asks for quieter.
+- **Told only what changes.** The firmware writes each level it is given to its flash memory, so a device already where he wants it is told nothing.
+- **Never said to be done when it is not.** A device that refuses, says nothing or stays as it was has not obeyed, and she tells him so.
+- **No question first**, although it changes a device: `tools/policy.spec.md` says why.
+- **Only on a turn that comes from such a device** (`Tool.needs_satellite`). There the model is shown the tool whatever the router answers (`tools/selection.spec.md`). At the computer, in the chat window and in a routine it does not exist.
+- **Only the volume is kept.** The device gives it among everything else it knows of itself, the name of the Wi-Fi network included. The rest is neither logged nor shown to the model.
+
 ## When it fails
 
 A device that hangs up ends its turn: a question still waiting for the query lock is not run, a reply being written is not spoken. An unreadable message, frame or packet is ignored.
@@ -75,4 +89,4 @@ A connected satellite counts as something in hand, so a restart for new code wai
 - The voice is Piper whatever `tts_engine` says, and whether or not `tts_enabled` is on: the other engines play their sound and do not hand it over.
 - Reminders, routines and the reply to an action approved by a click are spoken by the computer.
 - The computer's microphone does not know the satellite is speaking. In the same room it hears both, so its wake word said to the robot is answered twice.
-- The device's own tools (head, lights, camera), which it offers over MCP, are not used.
+- Of the tools the device has of its own, only its volume is used: not its head, its lights or its camera.

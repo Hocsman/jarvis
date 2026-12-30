@@ -22,6 +22,7 @@ from ..debug import debug_log
 from ..output.streaming import SentenceStreamer, unsaid
 from . import protocol
 from .audio import OpusDecoder, OpusEncoder, Utterance
+from .controls import Controls
 
 # Packets sent ahead of the clock. The device plays from a short queue: too
 # few and a late packet is heard as a gap, too many and "stop" takes that long.
@@ -47,9 +48,11 @@ class Heard:
 class Turn:
     """One question he asked, and her answer until he has heard it."""
 
-    def __init__(self, device: str) -> None:
+    def __init__(self, device: str, controls: Optional[Controls] = None) -> None:
         # Where he asked, by the name the device gives itself.
         self.device = device
+        # What that device does when told to, None when it offers nothing.
+        self.controls = controls
         # Set once nobody is waiting for the answer any more.
         self.off = threading.Event()
         # Whether he heard her answer to its end, every sentence of it.
@@ -212,6 +215,7 @@ class Session:
         self._clock = clock
         self._decoder = OpusDecoder()
         self._hello: Optional[protocol.Hello] = None
+        self._controls = Controls(self.id, self.send)
         self._lock = threading.Lock()
         self._turn: Optional[Turn] = None
         self._listening = False
@@ -240,7 +244,9 @@ class Session:
             # A device woken while she thinks goes on wearing the face it was
             # given, and now it is listening.
             self.send(protocol.face(self.id, "neutral"))
-        # Anything else (the device's own tools, ``mcp``) is not used.
+        elif kind == "mcp":
+            self._controls.on_answer(message)
+        # Anything else is not used.
 
     def on_audio(self, data: bytes) -> None:
         with self._lock:
@@ -277,6 +283,7 @@ class Session:
     def close(self) -> None:
         """The device is gone: nothing more is said to it."""
         self._stop_turn()
+        self._controls.close()
 
     # ── Sending ───────────────────────────────────────────────────────
 
@@ -329,7 +336,7 @@ class Session:
                 turn.off.set()
 
     def _begin_turn(self, said: np.ndarray) -> None:
-        turn = Turn(self._device)
+        turn = Turn(self._device, self._controls if self._hello.has_tools else None)
         with self._lock:
             if self._turn is not None:
                 return

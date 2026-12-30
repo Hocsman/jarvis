@@ -940,6 +940,7 @@ def answer_satellite(text: str, language: Optional[str], on_token, turn) -> Opti
         reply = run_reply_engine(
             _global_db, _global_cfg, None, text, _global_dialogue_memory,
             language=language, on_token=on_token, origin=SATELLITE_ORIGIN,
+            satellite=turn.controls,
         )
         _note_satellite_question(turn)
         return reply
