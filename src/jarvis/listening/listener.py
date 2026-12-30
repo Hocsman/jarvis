@@ -99,9 +99,6 @@ STOP_WORDS_WHILE_THINKING = 3
 # a video cannot stack up replies that would run minutes later.
 MAX_WAITING_TURNS = 2
 
-# What she says of a turn the reply engine failed.
-ENGINE_FAILED_APOLOGY = "Sorry, I encountered an error processing your request."
-
 # While the selected microphone is missing, PortAudio's device list is read
 # afresh every MICROPHONE_RESCAN_SECONDS for the first
 # MICROPHONE_RESCAN_FAST_FOR_SECONDS of the wait, then every
@@ -2740,7 +2737,7 @@ class VoiceListener(threading.Thread):
         debug_log("state set to THINKING (dispatch_query)", "voice")
 
         # Import reply engine
-        from ..reply.engine import run_reply_engine
+        from ..reply.engine import NO_ANSWER_REPLY, run_reply_engine
         from ..daemon import query_lock
 
         journal = get_latency_journal()
@@ -2772,7 +2769,7 @@ class VoiceListener(threading.Thread):
                 # Log the error visibly - this should never happen silently
                 print(f"\n  ❌ Reply engine error: {e}", flush=True)
                 debug_log(f"reply engine exception: {e}", "voice")
-                reply, failed = ENGINE_FAILED_APOLOGY, True
+                reply, failed = NO_ANSWER_REPLY, True
 
             # An apology asks him nothing.
             asked = None if failed else self._note_question_asked(turn, waiting_before)

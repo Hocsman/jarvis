@@ -72,8 +72,9 @@ EVAL_LLM_API_KEY_ENV = os.environ.get("EVAL_LLM_API_KEY_ENV", "")
 # Fallback-reply detection
 # =============================================================================
 #
-# When the malformed-output guard fires in the reply engine (engine.py), the
-# user gets one of these canned strings. From the user's perspective that is
+# When the model gives the reply engine nothing it can use, the malformed-output
+# guard's catch included, the user gets one of the engine's own sentences
+# (`FALLBACK_REPLIES` in engine.py). From the user's perspective that is
 # a FAILURE — they asked a question and got a shrug — but historically several
 # evals treated it as neutral because "no malformed text reached the user" is
 # technically true. Treating these strings as test failures turns a silent
@@ -85,20 +86,20 @@ EVAL_LLM_API_KEY_ENV = os.environ.get("EVAL_LLM_API_KEY_ENV", "")
 # because a handful of evals (e.g. `TestMalformedResponseAfterTools` itself)
 # are specifically asserting the fallback fires and must NOT use this helper.
 
-FALLBACK_REPLY_PHRASES = (
-    "i had trouble understanding that request",
-    "i had trouble processing that",
-    "sorry, i had trouble",
-)
+# How the search tool words a failure it did not foresee. It is written for the
+# model: a reply that repeats it is a shrug too.
+_FAILED_SEARCH = "sorry, i had trouble"
 
 
 def is_fallback_reply(response: Optional[str]) -> bool:
-    """Return True when ``response`` is the engine's canned malformed-guard
-    fallback reply — i.e. the user got a shrug instead of an answer."""
+    """Return True when ``response`` is one of the engine's canned fallback
+    replies — i.e. the user got a shrug instead of an answer."""
     if not response:
         return False
+    from jarvis.reply.engine import FALLBACK_REPLIES
+
     lowered = response.lower()
-    return any(phrase in lowered for phrase in FALLBACK_REPLY_PHRASES)
+    return any(shrug.lower() in lowered for shrug in (*FALLBACK_REPLIES, _FAILED_SEARCH))
 
 
 def assert_not_fallback_reply(response: Optional[str], context: str = "") -> None:

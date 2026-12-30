@@ -102,7 +102,7 @@ Design principles enforced by the engine:
      - Truncated JSON (starts with `{` but does not end with `}`)
      - Bare `tool_calls:` literals — small models (e.g. gemma4:e2b) occasionally emit the literal string `tool_calls: []` as their `content` field after receiving tool results, instead of synthesising an answer. The check is case-insensitive and catches all `tool_calls:` prefixed variants.
      - Known API-spec / data-dump patterns (weather JSON, OpenAPI blobs, etc.)
-   - When detected, the engine falls back to the standard "I had trouble understanding that request" error reply (model-size-aware). The malformed content is never shown to the user.
+   - When detected, the engine gives up on that answer and says so (Without an Answer, below). The malformed content is never shown to the user.
 
    Task-list planner (all model sizes, strongest impact on small models):
    - The planner runs after the tool router and before memory enrichment (see step 3 above). By the time the agentic loop starts, the plan already exists, the memory block has either been run or skipped based on the plan's `searchMemory` directive, and the tool allow-list is the router's picks plus any tool names the plan referenced. See `planner.spec.md` for the prompt contract and fail-open semantics.
@@ -130,7 +130,7 @@ Design principles enforced by the engine:
    - `toolSearchTool` is a builtin; see `src/jarvis/tools/builtin/tool_search.spec.md`.
 
    **Termination**: When the chat model produces natural-language content (non-tool-call response), the engine delivers it immediately. The planner's task list is the termination contract: all planned tool steps are direct-executed before the chat model is called for synthesis, so the synthesis turn is always the final turn. For plan-empty queries (short or trivial), the chat model's first content response is delivered directly.
-   - Max-turn digest: when the loop exhausts `agentic_max_turns` without ever producing a content turn (e.g. a pure tool-call loop), the engine calls `digest_loop_for_max_turns` in `enrichment.py`. This runs a single cheap LLM pass over the loop's accumulated activity (tool calls, tool result excerpts, any prose) and produces a short reply that begins with a caveat sentence noting the request was not fully completed. The caveat and the summary are generated in the same language as the user's request, not hardcoded English. On a turn from the voice the reply is spoken, so the spoken-form rule follows the digest's own instructions (`src/jarvis/reply/prompts/prompts.spec.md`, Spoken Form). The pass runs on `intent_judge_model`, else `llm_chat_model`, and never asks its model to think: `llm_thinking_enabled` is the chat model's setting, and a model with no thinking mode refuses a request that asks for one (Ollama answers HTTP 400). On digest failure the engine falls back to the last candidate reply (if any) or a generic error message.
+   - Max-turn digest: when the loop exhausts `agentic_max_turns` without ever producing a content turn (e.g. a pure tool-call loop), the engine calls `digest_loop_for_max_turns` in `enrichment.py`. This runs a single cheap LLM pass over the loop's accumulated activity (tool calls, tool result excerpts, any prose) and produces a short reply that begins with a caveat sentence noting the request was not fully completed. The caveat and the summary are generated in the same language as the user's request, not hardcoded English. On a turn from the voice the reply is spoken, so the spoken-form rule follows the digest's own instructions (`src/jarvis/reply/prompts/prompts.spec.md`, Spoken Form). The pass runs on `intent_judge_model`, else `llm_chat_model`, and never asks its model to think: `llm_thinking_enabled` is the chat model's setting, and a model with no thinking mode refuses a request that asks for one (Ollama answers HTTP 400). On digest failure the engine falls back to the last candidate reply (if any) or to `NO_ANSWER_REPLY` (Without an Answer, below).
 
 7. Tool and Planning Protocol
    - The LLM responds using standard OpenAI-compatible message format:
@@ -486,6 +486,23 @@ A question the tool put to the user gets no note. Measured the same day by `Test
 | `gemma4:e2b` | 20 | 2 → 5 (p = 0.41) | 20 → 17 (p = 0.23) |
 
 No run settles it alone. On Claude Haiku 5.5 every miss is one case, the routine whose tool names the question must give unchanged: with the note she put them into French ("la recherche web et la météo") 8 times in 25 over the three runs made that day, and never without it (Fisher p = 0.004 on that case, 92 of 100 against 100 of 100 on all four, p = 0.007; the judge's sentence differed by one word in the last run). `gemma4:e2b` seldom relays such a question either way, and three of its replies without the note, all to one case, answered as though the note had been taken.
+
+### Without an Answer
+
+A turn can end with nothing of the model's to say. What she says then is written by code (`FALLBACK_REPLIES` in `engine.py`):
+
+| When | What she says |
+|---|---|
+| The model returned nothing: a timeout, an error from the provider, an empty answer | `NO_ANSWER_REPLY` |
+| The engine failed a turn asked by voice on the computer: the listener says it (`src/jarvis/output/streaming.spec.md`, "Failure") | `NO_ANSWER_REPLY` |
+| The model returned something nobody could read (the malformed-response guard, above) | `UNREADABLE_ANSWER_REPLY` |
+| The same, from a model that is small by its name | `SMALL_MODEL_UNREADABLE_ANSWER_REPLY`, which adds that he can choose a more capable one |
+
+The sentences are French, like every sentence this fork's code speaks on its own, whatever language he asked in. The voice still follows the language he was heard in (`src/jarvis/output/tts.spec.md`, "Which language wins"), so a question asked in another language can get a French sentence in a voice that is not French.
+
+Their wording is a contract with the echo detector, as that of the question she asks before acting is (`src/jarvis/tools/policy.spec.md`): he can speak again without her name, and a transcript that scores as the last thing she said is dropped before anything reads it. A corpus of what he is likely to say next fails the build if an edit makes one of them score as hers (`tests/test_what_she_says_without_an_answer.py`). It leaves out "je reformule", which a sentence asking him to rephrase invites and which says nothing by itself.
+
+Those the engine returns are replies like any other to what comes after it: said, shown in the chat window and kept in the dialogue memory. They are not answers, and no eval may count one as such: `is_fallback_reply` in `evals/helpers.py` reads the list from the engine.
 
 ### Logging and Privacy
 - Use `debug_log` for key steps: `memory`, `planning`, and `voice` categories.

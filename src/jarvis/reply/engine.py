@@ -100,6 +100,38 @@ if TYPE_CHECKING:
 # ── Helpers ─────────────────────────────────────────────────────────────────
 
 
+# ── Without an answer ────────────────────────────────────────────────────
+#
+# What she says of a turn that has no answer. Written by code, so in French,
+# as every sentence this fork's code speaks, whatever language he asked in.
+#
+# He can speak again without her name, so the wording is a contract with the
+# echo detector, as that of the question she asks before acting is
+# (`SPOKEN_TEMPLATE` in `tools/confirmation.py`).
+# `test_what_she_says_without_an_answer.py` fails the build if an edit here
+# makes what he is likely to say next score as her own voice.
+
+# The model returned nothing. The listener says it too, for a turn the engine
+# fails outright.
+NO_ANSWER_REPLY = "Désolée, je n'ai pas pu te répondre. Redemande-moi dans un instant."
+
+# The model returned something nobody could read. A small model does it more
+# than others, and he can choose another in what the menu calls "Setup Wizard":
+# a French voice makes those two words unintelligible, so she says them in
+# French.
+UNREADABLE_ANSWER_REPLY = "Je n'ai pas bien compris. Tu peux reformuler ?"
+SMALL_MODEL_UNREADABLE_ANSWER_REPLY = (
+    "Je n'ai pas bien compris. Ça arrive avec les petits modèles d'IA. "
+    "Tu peux en choisir un plus puissant dans l'assistant de configuration."
+)
+
+# All of them. A reply that gives up is not an answer, and this is how an eval
+# tells (`is_fallback_reply` in `evals/helpers.py`).
+FALLBACK_REPLIES = (
+    NO_ANSWER_REPLY, UNREADABLE_ANSWER_REPLY, SMALL_MODEL_UNREADABLE_ANSWER_REPLY,
+)
+
+
 # ── Confirmation ─────────────────────────────────────────────────────────
 #
 # A turn that hits a `demande` tool ends by asking, and the answer arrives
@@ -3533,13 +3565,8 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
             debug_log(f"  ⚠️ Malformed content — delivering error reply: '{content[:80]}...'", "planning")
             model_name = cfg.llm_chat_model.lower()
             is_small = any(s in model_name for s in [":1b", ":3b", ":7b", "-1b", "-3b", "-7b"])
-            candidate_reply = (
-                "I had trouble understanding that request. "
-                "This can happen with smaller AI models. "
-                "You can switch to a more capable model through the Setup Wizard in the menu bar."
-                if is_small else
-                "I had trouble understanding that request. Could you try rephrasing it?"
-            )
+            candidate_reply = (SMALL_MODEL_UNREADABLE_ANSWER_REPLY if is_small
+                               else UNREADABLE_ANSWER_REPLY)
             malformed_fallback = True
         else:
             candidate_reply = content
@@ -3582,7 +3609,7 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
             )
             reply = last_candidate_reply
     if not reply or not reply.strip():
-        reply = "Sorry, I had trouble processing that. Could you try again?"
+        reply = NO_ANSWER_REPLY
         debug_log("no reply generated, returning error message", "planning")
 
         # Print error message
@@ -3606,7 +3633,7 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
     # Step 10: Output and memory update
     safe_reply = reply.strip()
     if not safe_reply:
-        safe_reply = "Sorry, I had trouble processing that. Could you try again?"
+        safe_reply = NO_ANSWER_REPLY
         reply = safe_reply
     if safe_reply:
         # Print reply with appropriate header

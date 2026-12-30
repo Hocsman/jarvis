@@ -148,10 +148,10 @@ class TestWeatherAutoDerivesLocation:
         print(f"  Tools called: {capture.tool_names() or 'none'}")
         print(f"  Response: {(response or '')[:300]}")
 
-        # Shield against the engine silently shipping the "I had trouble
-        # understanding that request" canned fallback — that's the malformed
-        # guard firing, which masks the real model failure from eval
-        # assertions that only check tool calls.
+        # Shield against the engine silently shipping its canned fallback for
+        # an answer nobody could read — that's the malformed guard firing,
+        # which masks the real model failure from eval assertions that only
+        # check tool calls.
         assert_not_fallback_reply(response, context=variant)
 
         lowered = (response or "").lower()

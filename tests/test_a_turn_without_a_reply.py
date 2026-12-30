@@ -30,6 +30,7 @@ from unittest.mock import patch
 
 import pytest
 
+from jarvis.reply import engine as reply_engine
 from jarvis.state import JarvisState, get_jarvis_state
 
 from test_a_stop_word_stops_the_whole_reply import _piper_rig, _speak_and_wait
@@ -127,7 +128,7 @@ def _she_has_said_all_she_had_to(voice):
 
 
 def _her_apology(listener, voice):
-    """What she says of a failure. Its wording is not what is tested here."""
+    """What she says of a failure."""
     _he_asks(listener, _engine(fails=True))
     _she_has_said_all_she_had_to(voice)
     assert len(voice.heard) == 1, "a failure is told in one go"
@@ -198,6 +199,13 @@ def test_the_window_comes_back_once_the_engine_gets_through_a_turn(listener, voi
 
         assert _wait_for_hot_window_active(listener, timeout=WAIT if opens else 0.5) == opens
         listener.state_manager.expire_hot_window()
+
+
+@pytest.mark.unit
+def test_a_failure_is_told_as_every_turn_without_an_answer(listener, voice):
+    """An engine that fails, or that gets nothing from its model, is one
+    thing to him: she has no answer."""
+    assert _her_apology(listener, voice) == reply_engine.NO_ANSWER_REPLY
 
 
 @pytest.mark.unit
