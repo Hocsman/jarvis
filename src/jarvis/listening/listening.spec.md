@@ -51,8 +51,8 @@ is waited for and probed again.
 The wait looks for a stop or shutdown every tenth of a second and ends on it.
 While she waits, the reply thread runs, so a reminder or a Claude Code report
 is still spoken, but no hot window opens after it, since nothing would hear a
-follow-up: her speech ends on `IDLE` (`state.spec.md`). The `Listening!`
-banner waits for the first capture.
+follow-up: her speech ends on what goes on, `IDLE` as a rule
+(`state.spec.md`). The `Listening!` banner waits for the first capture.
 Multichannel samples are averaged to mono before framing and speech detection.
 
 Frames always span the configured 10, 20 or
@@ -300,9 +300,9 @@ System is waiting for wake word activation.
 2. Wait for utterance to complete (user finishes speaking)
 3. Send transcript buffer + wake timestamp to intent judge
 4. If `directed=true` and `query` exists, collect it, and hand it to the reply thread once he has stopped for `voice_collect_seconds`; a verdict sure of being directed that extracts nothing from words holding more than her name collects what he said (below); a verdict that finds nothing but her name leaves the decision to the wake-word check (below)
-5. If rejected with high confidence, stop the beep and publish IDLE; a rejection the judge is unsure of leaves the decision to the wake-word check
+5. If rejected with high confidence, stop the beep and publish what goes on, IDLE as a rule (`state.spec.md`); a rejection the judge is unsure of leaves the decision to the wake-word check
 
-**Her name with nothing after it opens a question with nothing in it yet.** When the wake-word check finds nothing after the wake word, she waits for his question. Nothing means no letter or digit in any script once the wake word and its aliases are taken out: "Jarvis ?", "¿Jarvis?", "Jarvis…" and "Jarvis ! Jarvis !" are her name alone. The console says `👂 Waiting for your question...` rather than announcing a query, shown at once even through a pipe; the thinking tune plays, never over her voice; LISTENING is published; and what he says before the wait is over is his question, and needs no wake word. When it is over with nothing collected (punctuation Whisper makes out of the quiet is nothing heard, see "Text Whisper Makes Out of Silence"), nothing is handed over and the wait ends where he can see it: `💤 Nothing after the wake word, returning to wake word mode` is printed, and the published state goes back to what she is doing. While she speaks she is SPEAKING; while a reply of hers is on its way she is THINKING, and the tune, which is that reply's, plays on; otherwise the tune stops and she is IDLE. A reply stopped since it was handed over is not on its way (see "The Microphone Is Always Read"). While he dictates, nothing is published: the dictation's state stands. The hot window comes to the same wait when a wake word that can only be his leaves the decision to the wake-word check (see "Hot Window Mode").
+**Her name with nothing after it opens a question with nothing in it yet.** When the wake-word check finds nothing after the wake word, she waits for his question. Nothing means no letter or digit in any script once the wake word and its aliases are taken out: "Jarvis ?", "¿Jarvis?", "Jarvis…" and "Jarvis ! Jarvis !" are her name alone. The console says `👂 Waiting for your question...` rather than announcing a query, shown at once even through a pipe; the thinking tune plays, never over her voice; LISTENING is published; and what he says before the wait is over is his question, and needs no wake word. When it is over with nothing collected (punctuation Whisper makes out of the quiet is nothing heard, see "Text Whisper Makes Out of Silence"), nothing is handed over and the wait ends where he can see it: `💤 Nothing after the wake word, returning to wake word mode` is printed, and the published state goes back to what she is doing. While she speaks she is SPEAKING; while a reply of hers is on its way she is THINKING, and the tune, which is that reply's, plays on; otherwise the tune stops and she is IDLE. A reply stopped since it was handed over is not on its way (see "The Microphone Is Always Read"). While he dictates, the dictation's state stands (`state.spec.md`, "What ends takes down its own state"). The hot window comes to the same wait when a wake word that can only be his leaves the decision to the wake-word check (see "Hot Window Mode").
 
 **He has longer to begin his question than to finish it.** With nothing in it yet, a question ends after a silence of `voice_question_wait_seconds`, or of `voice_collect_seconds` when that one is longer. The silence is counted as in any question (below), here from the end of her name: Whisper's reading of it and the judge's verdict come out of the wait. The tune and LISTENING say that she waits as soon as Whisper has read her name (see "Early Feedback"), the console line once the judge has answered. Her name said again is still nothing, and the wait starts again from there. His question begins with his first letter or digit, and from then on it is like any other: `voice_collect_seconds` ends it, so the longer wait delays no answer; its own silence waits once for an open utterance (below); it answers a question of hers he had by then; and asked with her name over a reply she began during the wait, it cuts that reply (see "The Microphone Is Always Read"). While the wait lasts, what is said in the room is taken for his question unless the judge calls it noise, as what is added to any question is: a word mistaken for her name in a conversation leaves her open to it for that long. Where his silence waits for no open utterance (below: the echo canceller off, or a microphone it cannot clean), he has to have finished his question when the wait is over, and not only begun it. Field trace, 2026-12-31: with `voice_collect_seconds` at 1.2, the wait after her name alone was over 1.3 s after it, her name's reading included, and he had not begun.
 
@@ -328,7 +328,7 @@ After TTS finishes, allow wake-word-free follow-up. With this mode on, what he s
 
 **Activation:** `echo_tolerance` seconds after TTS ends (allows echo to settle). No window opens after a reply whose last words her voice could not say (it would not load, or made no audio): he heard nothing to follow up on, and the end of the reply is all the same known (`output/streaming.spec.md`, "One reply is still one turn"). None opens either while the microphone is waited for, or while he dictates.
 
-**Dictation closes it:** what he says while he holds the dictation key is for another application (`dictation.spec.md`), so a window open then ends at once and one about to open does not. After the dictation she waits for her name.
+**Dictation closes it:** what he says while he holds the dictation key is for another application (`dictation.spec.md`), so a window open then ends at once and one about to open does not. An utterance open as he presses the key ends there, and is read as any other: what he says once he has dictated is not the rest of it. After the dictation she waits for her name.
 
 **Published state:** a window shows LISTENING as it opens and takes it down as it ends, unless something else goes on, such as his next question being answered: that keeps its own state (`state.spec.md`, "What ends takes down its own state").
 
@@ -346,7 +346,7 @@ After TTS finishes, allow wake-word-free follow-up. With this mode on, what he s
 
 **`could_be_hot_window` (intent judge context):** Derived from timestamp comparison — returns True if the hot window is active, activation is pending, the utterance started within the window span even after expiry, or the utterance overlaps with the span (started before, ended during).
 
-**Expiry:** Timer-based, guaranteed to fire even if no audio. The `hot_window_seconds` clock starts the instant the window opens, before the state is published and the console is told, so the window is the same length however slow that announcement is (a state file on a busy disk, a console that blocks). An announcement the clock has already outrun is skipped.
+**Expiry:** Timer-based, guaranteed to fire even if no audio. The `hot_window_seconds` clock starts the instant the window opens, before the state is published and the console is told, so the window is the same length however slow that announcement is (a state file on a busy disk, a console that blocks). Once the clock has outrun the announcement, the console is not told, and the state published is what goes on (`state.spec.md`).
 
 ### 3. During TTS
 
@@ -981,7 +981,8 @@ When his silence has lasted voice_collect_seconds (with nothing collected yet, v
     → Any other utterance still open: dropped
     → A letter or digit collected: hand it to the reply thread
     → Nothing collected (her name alone): 💤 Nothing after the wake word, nothing handed over;
-      published state back to SPEAKING, THINKING (the reply's tune plays on) or IDLE (tune stopped);
+      the tune stops, unless it is that of a reply on its way
+    → Either way, published state back to SPEAKING, THINKING or IDLE;
       while he dictates, the dictation's state stands
 ```
 

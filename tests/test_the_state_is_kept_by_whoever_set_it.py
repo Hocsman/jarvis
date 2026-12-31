@@ -49,6 +49,8 @@ from test_elle_entend_pendant_qu_elle_reflechit import (
     _settled,
     _wait_for,
 )
+from test_his_silence_waits_for_an_open_utterance import _listener as _hearing_every_frame
+from test_his_silence_waits_for_an_open_utterance import _Mouth
 from test_hot_window_input import (
     _console_lines,
     _install_intent_judge,
@@ -256,6 +258,23 @@ def test_a_question_set_aside_takes_down_what_showed_it_coming(
     assert _shown() == IDLE
 
 
+def test_a_turn_is_over_once_what_it_ends_on_is_shown(listener, monkeypatch):  # noqa: F811
+    """Whoever waits for her to be done with it reads the state it ends on."""
+    manager, owed = get_jarvis_state(), []
+    publish = manager.set_state
+
+    def set_state(state):
+        if state == IDLE:
+            owed.append(listener._replies_owed)
+        publish(state)
+
+    monkeypatch.setattr(manager, "set_state", set_state)
+
+    _he_asks(listener, _engine(reply=None))
+
+    assert owed == [1]
+
+
 def test_a_stop_as_she_begins_to_speak_ends_idle_once_the_turn_is_over(
         listener, voice, published, monkeypatch):  # noqa: F811
     """The stop shows idle first, and SPEAKING lands behind it. The model is
@@ -297,10 +316,27 @@ def test_a_stop_silences_the_tune_at_once(listener, tune):  # noqa: F811
     assert playing == [False]
 
 
-# ── She is put to sleep ────────────────────────────────────────────────
+# ── She wakes up, and is put to sleep ──────────────────────────────────
 #
-# The desktop app shows her asleep once she is stopped. What she was at can
-# end after that.
+# She is shown asleep until her microphone hears, and the desktop app shows
+# her so again once she is stopped. What she was at can end after that.
+
+
+def test_a_microphone_that_comes_late_leaves_her_speaking(
+        listener, voice, her_voice_waits):  # noqa: F811
+    """She says a reminder while she waits for one."""
+    listener.enqueue_reply(_REMINDER)
+    assert voice.entered.wait(WAIT)
+
+    listener._announce_listening()
+
+    assert _shown() == SPEAKING
+
+
+def test_she_is_idle_once_her_microphone_hears(listener):  # noqa: F811
+    listener._announce_listening()
+
+    assert _shown() == IDLE
 
 
 def test_a_window_that_closes_once_she_is_put_to_sleep_leaves_her_asleep(listener):  # noqa: F811
@@ -377,6 +413,71 @@ def test_what_she_says_gives_way_to_the_next_answer_she_prepares(
         finally:
             engine.release_all()
             assert _settled(listener)
+
+
+# ── His question ends ──────────────────────────────────────────────────
+
+
+def _he_has_asked(listener, words):  # noqa: F811
+    """A question he asked a while ago: his silence has run out on it."""
+    listener.state_manager.start_collection(words, heard_at=time.time() - WAIT)
+    listener._check_query_timeout()
+    assert not listener.state_manager.is_collecting(), "he is asking it still"
+
+
+def test_a_question_asked_again_leaves_her_thinking_of_the_first(listener):  # noqa: F811
+    """It is answered once: nothing of it is handed over."""
+    query, shown = "quel temps fera-t-il demain", []
+
+    def engine(*_args, **_kwargs):
+        _he_has_asked(listener, query)
+        shown.append(_shown())
+
+    _he_asks(listener, engine, query)
+
+    assert shown == [THINKING]
+
+
+def test_a_question_she_has_just_taken_up_shows_her_thinking(listener, monkeypatch):  # noqa: F811
+    """The thread that answers him has it, and has not begun."""
+    hand_over, take_turn, begins = listener._hand_over, listener._take_turn, threading.Event()
+
+    def taken_up(query):
+        hand_over(query)
+        assert _wait_for(listener._turns.empty)
+
+    monkeypatch.setattr(listener, "_hand_over", taken_up)
+    monkeypatch.setattr(listener, "_take_turn",
+                        lambda turn: begins.wait(WAIT) and take_turn(turn))
+    with patch("jarvis.reply.engine.run_reply_engine", side_effect=_engine(reply=None)):
+        _he_has_asked(listener, "quelle heure est-il")
+        shown = _shown()
+        begins.set()
+        assert _settled(listener)
+
+    assert shown == THINKING
+
+
+def test_a_question_she_sets_aside_leaves_her_idle(listener, monkeypatch):  # noqa: F811
+    """He said it before hers, so she does not answer it."""
+    monkeypatch.setattr(listener, "_may_answer_now", lambda turn: False)
+
+    _he_has_asked(listener, "quelle heure est-il")
+
+    assert _settled(listener)
+    assert _shown() == IDLE
+
+
+def test_a_question_that_waits_for_her_to_be_silent_leaves_her_speaking(
+        listener, voice, her_voice_waits):  # noqa: F811
+    listener.enqueue_reply(_REMINDER)
+    assert voice.entered.wait(WAIT)
+
+    with patch("jarvis.reply.engine.run_reply_engine", side_effect=_engine(reply=None)):
+        _he_has_asked(listener, "quelle heure est-il")
+        assert _shown() == SPEAKING
+        her_voice_waits.set()
+        assert _settled(listener)
 
 
 def _he_waits_for_his_words(listener):  # noqa: F811
@@ -500,12 +601,61 @@ def test_a_window_leaves_what_she_says_alone(
     assert _wait_for(lambda: published[-1] == LISTENING), f"she is shown {published[-1].value}"
 
 
+def test_a_window_over_before_it_is_shown_ends_idle(
+        listener, voice, console, published, monkeypatch):  # noqa: F811
+    """Its time can run out first, on a machine that is held up."""
+    windows = listener.state_manager
+    monkeypatch.setattr(windows, "_schedule_hot_window_expiry", windows.expire_hot_window)
+
+    _he_asks(listener, _engine(reply=_REPLY))
+    _she_has_said_all_she_had_to(voice)
+    assert _printed(console, "💤"), "the window did not open"
+
+    assert _wait_for(lambda: published[-1] == IDLE), f"she is shown {published[-1].value}"
+    assert _in_turn(published) == [THINKING, SPEAKING, IDLE]
+    assert not any("👂" in line for line in _console_lines(console)), "it was announced"
+
+
+def test_a_window_that_gives_way_to_his_question_shows_it(
+        listener, voice, published):  # noqa: F811
+    """He is asking his next one when she ends."""
+    listener.state_manager.start_collection("quelle heure est-il")
+
+    listener.enqueue_reply(_REMINDER)
+    assert _wait_for(lambda: voice.heard == [_REMINDER])
+
+    assert _wait_for(lambda: published[-1] == LISTENING), f"she is shown {published[-1].value}"
+    assert _in_turn(published) == [LISTENING, SPEAKING, LISTENING]
+    assert listener.state_manager.is_collecting()
+
+
+def test_a_window_he_does_not_wait_for_gives_way_to_his_question(
+        listener, voice, published):  # noqa: F811
+    """She ends as he asks, and his next words complete the question before
+    her window opens: it does not."""
+    _install_intent_judge(listener, _make_judgment(query="et à paris"))
+    listener.state_manager.echo_tolerance = WAIT
+    listener.state_manager.start_collection("quelle heure est-il")
+    listener.enqueue_reply(_REMINDER)
+    assert _wait_for(lambda: voice.heard == [_REMINDER])
+    _she_has_said_all_she_had_to(voice)
+    assert _shown() == SPEAKING
+
+    said_at = time.time() + 1
+    listener._process_transcript("jarvis et à paris", utterance_energy=0.02,
+                                 utterance_start_time=said_at, utterance_end_time=said_at + 1)
+
+    assert listener.state_manager.get_pending_query() == "quelle heure est-il et à paris"
+    assert _in_turn(published) == [LISTENING, SPEAKING, LISTENING]
+
+
 @_HE_STARTS
 @_HOWEVER_IT_CLOSES
 def test_a_window_that_closes_leaves_alone_what_he_has_just_started(
         listener, console, published, monkeypatch, he_starts, lasts, it_closes):  # noqa: F811
     """It is over, and idle is not out yet."""
     windows, started = listener.state_manager, []
+    in_one_step = get_jarvis_state().in_one_step
     windows.hot_window_seconds = lasts
     windows.schedule_hot_window_activation()
     assert _printed(console, "👂"), "the window did not open"
@@ -515,9 +665,9 @@ def test_a_window_that_closes_leaves_alone_what_he_has_just_started(
             started.append(True)
             he_starts(listener)
             started.append(_shown())
-        return get_jarvis_state()
+        return in_one_step()
 
-    monkeypatch.setattr("jarvis.listening.state_manager.get_jarvis_state", as_it_publishes)
+    monkeypatch.setattr(get_jarvis_state(), "in_one_step", as_it_publishes)
     it_closes(windows)
     assert _printed(console, "💤"), "the window did not close"
 
@@ -528,6 +678,7 @@ def test_a_window_that_closes_leaves_alone_the_next_one(
         listener, console, monkeypatch):  # noqa: F811
     """It is over, and idle is not out yet."""
     windows, opened = listener.state_manager, []
+    in_one_step = get_jarvis_state().in_one_step
     windows.hot_window_seconds = WAIT
     windows.schedule_hot_window_activation()
     assert _printed(console, "👂"), "the window did not open"
@@ -537,9 +688,9 @@ def test_a_window_that_closes_leaves_alone_the_next_one(
             opened.append(True)
             windows.schedule_hot_window_activation()
             assert _wait_for_hot_window_active(listener, timeout=WAIT)
-        return get_jarvis_state()
+        return in_one_step()
 
-    monkeypatch.setattr("jarvis.listening.state_manager.get_jarvis_state", as_it_publishes)
+    monkeypatch.setattr(get_jarvis_state(), "in_one_step", as_it_publishes)
     windows.expire_hot_window()
 
     assert windows.is_hot_window_active()
@@ -688,6 +839,32 @@ def test_what_he_says_once_he_has_dictated_is_no_follow_up(listener):  # noqa: F
                                  utterance_start_time=said_at, utterance_end_time=said_at + 1)
 
     assert not listener.state_manager.is_collecting()
+
+
+def test_what_he_was_saying_as_he_held_the_key_ends_there(console, monkeypatch):  # noqa: F811
+    """He began it in her window, so it follows up on what she said. What he
+    says once he has dictated is not the rest of it."""
+    listener, clock, read = _hearing_every_frame(), [time.time()], []
+    windows, mouth = listener.state_manager, _Mouth(listener)
+    monkeypatch.setattr(time, "time", lambda: clock[0])
+    monkeypatch.setattr(listener, "_process_transcript",
+                        lambda _text, _energy, began, ended, **_: read.append((began, ended)))
+    windows.schedule_hot_window_activation()
+    assert _wait_for(windows.is_hot_window_active)
+
+    mouth.now = clock[0] + 1
+    mouth.keeps_quiet(0.5)
+    mouth.starts_saying("et après-demain", 1.0)
+    clock[0] = held_at = mouth.now
+    listener.dictation_started()
+    clock[0] = mouth.now = back_at = held_at + 5
+    listener.dictation_ended()
+    mouth.says("on se voit à midi")
+
+    assert [windows.was_speech_during_hot_window(began) for began, _ in read] == [True, False]
+    assert read[0][1] < held_at
+    assert read[1][0] >= back_at, "it begins with a sound from before he dictated"
+    windows.stop()
 
 
 def test_no_window_opens_on_a_reply_that_ends_while_he_dictates(

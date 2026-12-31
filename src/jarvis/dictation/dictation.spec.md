@@ -35,9 +35,9 @@ saving keeps it.
 
 ### Hold-to-Dictate (Standard Mode)
 
-1. **Press hotkey** → start recording audio into buffer, play start beep,
-   pause main voice listener and close its hot window, publish the state
-   `DICTATING`.
+1. **Press hotkey** → pause main voice listener, publish the state
+   `DICTATING`, close the hot window, play start beep, start recording audio
+   into buffer.
 2. **Hold hotkey** → audio frames accumulate in a dedicated
    `sounddevice.InputStream`.
 3. **Release hotkey** → stop recording, play stop beep,
@@ -113,8 +113,9 @@ After transcription, text passes through these stages in order:
   interpreted as commands. The engine tells the listener of each step
   (`on_dictation_start`, `on_dictation_processing_start`, `on_dictation_end`,
   wired by `start_dictation` in the daemon). The listener holds the flag and
-  publishes the states, and no hot window is open or opens while he dictates
-  (`listening.spec.md`, "Hot Window Mode").
+  publishes the states, no hot window is open or opens while he dictates, and
+  what he was saying as he pressed the key ends there (`listening.spec.md`,
+  "Hot Window Mode").
 - **No PortAudio work on the pynput hook thread.** The hotkey callbacks only
   flip state; stream open/start runs on a worker thread (`_begin_recording`).
   Windows silently unhooks slow hook callbacks, and opening streams on hook

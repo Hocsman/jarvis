@@ -133,7 +133,7 @@ it is how the listener learns that her voice is done with the reply
 installed by the worker as it dequeues that item (Kyutai carries them
 with the item to its player). They are never engine-wide settings written
 by `speak`, because a reply spoken sentence by sentence would then fire
-the last chunk's callback after the first chunk finished and open the hot
+its marker's callback after the first chunk finished and open the hot
 window mid-reply. A chunk's own callback says that this chunk was heard,
 and no more than that.
 
@@ -189,8 +189,8 @@ one played. It does not fire when nothing was synthesised.
 through the shared state (`state.spec.md`). Publishing never raises, so
 the engine calls it bare and speech never depends on it. An item that a
 stop word has already cancelled when the worker takes it up publishes
-nothing: the listener answers a stop with IDLE, and a SPEAKING after it
-would stay on the orb until the next wake word. Nothing in this module
+nothing: the listener answers a stop with what goes on, and a SPEAKING after
+it would stay on the orb until something else is shown. Nothing in this module
 clears the state when speech ends; whoever owns the transitions does.
 
 **First sound.** Once an item's audio stream is running (Piper, Kokoro
@@ -676,9 +676,8 @@ language. The line is not added for Kokoro or Kyutai.
 - The factory returns the right engine for each name, case-insensitively,
   and Piper for an unknown one.
 - A disabled engine accepts every call and queues nothing.
-- A completion callback travels with its own item: earlier chunks carry
-  none, the last carries its own, and an end-of-reply marker is queued
-  for a callback with no text.
+- A completion callback travels with its own item, and an empty text that
+  carries one is queued as an end-of-reply marker.
 - The completion callback does not fire when the engine could not start
   or the item was interrupted.
 - An interrupt discards the items queued before it, whether the stop
@@ -693,7 +692,7 @@ language. The line is not added for Kokoro or Kyutai.
   and an interrupt with nothing to stop swallows nothing queued after it.
 - An item that a stop word cancelled as the worker took it up publishes no
   SPEAKING, and the listener answers a stop word, heard by the text check
-  or by the intent judge, with IDLE.
+  or by the intent judge, with IDLE when nothing else goes on.
 - Chatterbox does not play audio generated for an item interrupted during
   generation.
 - A missing voice that cannot be fetched falls back to a cached fallback

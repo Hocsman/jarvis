@@ -137,7 +137,7 @@ goes on (`jarvis/state.spec.md`).
 by then: a model can write a goodbye before it calls the `stop` tool. No window
 opens, since the conversation is over, but her speech has an end. The
 end-of-reply marker goes behind what she said, and its callback records that
-end and takes the published state back to idle (`jarvis/state.spec.md`). A
+end and shows what goes on (`jarvis/state.spec.md`). A
 sentence not closed by then is not said: a text written before a tool call is
 no reply.
 

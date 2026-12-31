@@ -667,17 +667,16 @@ class ChatterboxTTS:
             return
         if not text.strip() and completion_callback is None:
             return
-        # Empty text with a callback is the end-of-reply marker. A streamed
-        # reply with no words left to say has no text for the callback to
-        # ride on; it gets an item of its own, spoken after everything
-        # queued before it.
+        # Empty text with a callback is the end-of-reply marker: an item of
+        # its own, reached after everything queued before it, whether or not
+        # that could be said.
         # Lazy start the worker thread and lazy init on first speak
         if self._thread is None:
             self.start()
         # The callbacks travel with their text. Set on the engine, they
         # would belong to whatever was said last rather than to this
         # utterance, and a reply spoken sentence by sentence would fire
-        # the last chunk's callback after the first chunk finished —
+        # the end-of-reply marker's after the first chunk finished —
         # opening the hot window mid-reply. Only the worker writes them,
         # as it dequeues the item it is about to speak. The count of
         # interruptions travels with them: an item queued before an
@@ -740,9 +739,9 @@ class ChatterboxTTS:
         spoken = False
         
         # SPEAKING goes out only for an item that is still live: a stop word
-        # that landed since the worker took it up has been answered with IDLE
-        # (`state.spec.md`), and a SPEAKING after it would stay on the orb
-        # until the next wake word.
+        # that landed since the worker took it up has been answered with what
+        # goes on (`state.spec.md`), and a SPEAKING after it would stay on the
+        # orb until something else is shown.
         if not cancelled():
             self._notify_speaking_state(True)
 
@@ -1191,17 +1190,16 @@ class PiperTTS:
             return
         if not text.strip() and completion_callback is None:
             return
-        # Empty text with a callback is the end-of-reply marker. A streamed
-        # reply with no words left to say has no text for the callback to
-        # ride on; it gets an item of its own, spoken after everything
-        # queued before it.
+        # Empty text with a callback is the end-of-reply marker: an item of
+        # its own, reached after everything queued before it, whether or not
+        # that could be said.
         # Lazy start the worker thread
         if self._thread is None:
             self.start()
         # The callbacks travel with their text. Set on the engine, they
         # would belong to whatever was said last rather than to this
         # utterance, and a reply spoken sentence by sentence would fire
-        # the last chunk's callback after the first chunk finished —
+        # the end-of-reply marker's after the first chunk finished —
         # opening the hot window mid-reply. Only the worker writes them,
         # as it dequeues the item it is about to speak. The count of
         # interruptions travels with them: an item queued before an
@@ -1300,9 +1298,9 @@ class PiperTTS:
         spoken = False
 
         # SPEAKING goes out only for an item that is still live: a stop word
-        # that landed since the worker took it up has been answered with IDLE
-        # (`state.spec.md`), and a SPEAKING after it would stay on the orb
-        # until the next wake word.
+        # that landed since the worker took it up has been answered with what
+        # goes on (`state.spec.md`), and a SPEAKING after it would stay on the
+        # orb until something else is shown.
         if not cancelled():
             self._notify_speaking_state(True)
 
@@ -1720,16 +1718,15 @@ class KokoroTTS:
             return
         if not text.strip() and completion_callback is None:
             return
-        # Empty text with a callback is the end-of-reply marker. A streamed
-        # reply with no words left to say has no text for the callback to
-        # ride on; it gets an item of its own, spoken after everything
-        # queued before it.
+        # Empty text with a callback is the end-of-reply marker: an item of
+        # its own, reached after everything queued before it, whether or not
+        # that could be said.
         if self._thread is None:
             self.start()
         # The callbacks travel with their text. Set on the engine, they
         # would belong to whatever was said last rather than to this
         # utterance, and a reply spoken sentence by sentence would fire
-        # the last chunk's callback after the first chunk finished —
+        # the end-of-reply marker's after the first chunk finished —
         # opening the hot window mid-reply. Only the worker writes them,
         # as it dequeues the item it is about to speak. The count of
         # interruptions travels with them: an item queued before an
@@ -1799,9 +1796,9 @@ class KokoroTTS:
         spoken = False
 
         # SPEAKING goes out only for an item that is still live: a stop word
-        # that landed since the worker took it up has been answered with IDLE
-        # (`state.spec.md`), and a SPEAKING after it would stay on the orb
-        # until the next wake word.
+        # that landed since the worker took it up has been answered with what
+        # goes on (`state.spec.md`), and a SPEAKING after it would stay on the
+        # orb until something else is shown.
         if not cancelled():
             self._notify_speaking_state(True)
 
@@ -2526,9 +2523,9 @@ class KyutaiTTS:
         handed_over = False
         try:
             # SPEAKING goes out only for an item that is still live: a stop word
-            # that landed since the worker took it up has been answered with IDLE
-            # (`state.spec.md`), and a SPEAKING after it would stay on the orb
-            # until the next wake word.
+            # that landed since the worker took it up has been answered with
+            # what goes on (`state.spec.md`), and a SPEAKING after it would stay
+            # on the orb until something else is shown.
             if not cancelled():
                 self._notify_speaking_state(True)
 

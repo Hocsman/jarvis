@@ -842,6 +842,7 @@ class VoiceListener(threading.Thread):
         self.satellite_had_the_floor: Callable[[float, float], bool] = lambda started, ended: False
         self._should_stop = False
         self._dictation_active = False  # He dictates (`dictation_started`)
+        self._dictated_at = 0.0  # When he last held the dictation key
         # What shows it, while he does: he speaks, or his words are pasted.
         self._dictation_step = JarvisState.DICTATING
         self._first_utterance = True  # Suppress turn separator before the very first transcription
@@ -975,7 +976,7 @@ class VoiceListener(threading.Thread):
             voice_collect_seconds=float(getattr(self.cfg, "voice_collect_seconds", 2.0)),
             max_collect_seconds=float(getattr(self.cfg, "voice_max_collect_seconds", 60.0)),
             question_wait_seconds=float(getattr(self.cfg, "voice_question_wait_seconds", 6.0)),
-            what_goes_on=self._what_goes_on,
+            show_what_goes_on=self._show_what_goes_on,
         )
 
         # The room's quiet level, the floor of the echo detector's voice proof
@@ -1046,9 +1047,9 @@ class VoiceListener(threading.Thread):
             player.stop_tune()
 
     def _drop_the_early_beep(self) -> None:
-        """An utterance turned out not to be for her: what said that she had
-        heard it goes, the beep and LISTENING. While a reply is on its way
-        the tune is that reply's, and it plays on."""
+        """What he said asks nothing of her: what said that she had heard it
+        goes, the beep and LISTENING. While a reply is on its way the tune is
+        that reply's, and it plays on."""
         if not self._a_reply_is_on_its_way():
             self._silence_the_tune()
         self._show_what_goes_on(JarvisState.LISTENING)
@@ -1242,11 +1243,13 @@ class VoiceListener(threading.Thread):
     def dictation_started(self) -> None:
         """He holds the dictation key: what he says is for another
         application until `dictation_ended`. The microphone is left to the
-        dictation, and no hot window stays open or opens."""
+        dictation, no hot window stays open or opens, and what he was saying
+        ends there (`_take_frame`)."""
         self._dictation_step = JarvisState.DICTATING
         self._dictation_active = True
-        self.state_manager.close_hot_window()
+        self._dictated_at = time.time()
         get_jarvis_state().set_state(JarvisState.DICTATING)
+        self.state_manager.close_hot_window()
         debug_log("dictation started — listener paused", "dictation")
 
     def dictation_processing(self) -> None:
@@ -2600,14 +2603,19 @@ class VoiceListener(threading.Thread):
                 # Her voice did not take the question this turn ended on.
                 self._asked.her_voice_is_done()
         finally:
-            with self._speech_lock:
-                self._turn_in_hand = None
-                self._replies_owed -= 1
+            turn.written = True
             if turn.answer_said_at is None or not self._her_end_will_be_told:
                 # Her voice was given nothing of it, or was stopped. Otherwise
                 # the end of what it was given shows what goes on, and that
                 # may not have begun yet.
                 self._show_what_goes_on(JarvisState.THINKING, JarvisState.SPEAKING)
+            # Last: whoever waits for the turn to be over reads the state it
+            # ends on. The count first: `_an_answer_is_prepared` reads the two
+            # the other way round, so a turn that is over never counts as one
+            # still to be written.
+            with self._speech_lock:
+                self._replies_owed -= 1
+                self._turn_in_hand = None
 
     def _turn_is_off(self, turn: _Turn) -> bool:
         """A stop was heard, or the listener stopped, since it was handed over."""
@@ -2757,6 +2765,8 @@ class VoiceListener(threading.Thread):
         self._last_transcript, self._last_heard_at = heard.words, heard.ended_at
         if holds_words(self.state_manager.get_pending_query()):
             self.state_manager.add_to_collection(query, heard_at=heard.ended_at)
+            # The hot window that was to take SPEAKING down does not open.
+            self._show_what_goes_on(JarvisState.SPEAKING)
             self._chime_while_she_speaks()
             return
         self._last_began_at = heard.began_at
@@ -2878,13 +2888,13 @@ class VoiceListener(threading.Thread):
         return self._replies_owed > 0 and self._latest_turn_epoch == self._stop_epoch
 
     def _an_answer_is_prepared(self) -> bool:
-        """Whether an answer of hers is still to be written: the engine is
-        not done with the turn in hand, or another waits behind it, and no
-        stop came after it. Read without `_speech_lock`, which is held while
-        publishing."""
+        """Whether an answer of hers is still to be written: a reply is on
+        its way, and the engine is not done with the turn in hand, or another
+        waits behind it. Read without `_speech_lock`, which is held while
+        publishing: the turn in hand first, then the count (`_take_turn`)."""
         in_hand = self._turn_in_hand
-        return (self._latest_turn_epoch == self._stop_epoch
-                and (not self._turns.empty() or (in_hand is not None and not in_hand.written)))
+        written = in_hand is not None and in_hand.written
+        return self._a_reply_is_on_its_way() and self._replies_owed > int(written)
 
     def _stop_the_replies(self) -> None:
         """A stop: nothing more of the reply in hand is said, the queries
@@ -3530,6 +3540,7 @@ class VoiceListener(threading.Thread):
             query = self.state_manager.clear_collection()
             if holds_words(query):
                 self._hand_over(query)
+                self._show_what_goes_on(JarvisState.LISTENING)
             else:
                 self._nothing_after_the_wake_word()
 
@@ -3573,13 +3584,8 @@ class VoiceListener(threading.Thread):
     def _nothing_after_the_wake_word(self) -> None:
         """His silence ran out on a question with nothing in it: her name
         alone, then nothing. Nothing is handed over, the console says so, and
-        the published state goes back to what she is doing; while he
-        dictates, the dictation's state stands. A reply on its way owns the
-        tune, which plays on; otherwise the tune was this question's, and it
-        stops."""
-        if not self._a_reply_is_on_its_way():
-            self._silence_the_tune()
-        self._show_what_goes_on(JarvisState.LISTENING)
+        what said that she had heard him goes."""
+        self._drop_the_early_beep()
         debug_log("nothing after the wake word: nothing handed over, state "
                   f"{get_jarvis_state().state.value}", "voice")
         try:
@@ -4472,8 +4478,9 @@ class VoiceListener(threading.Thread):
                 flush=True,
             )
 
-        # Awake and ready, waiting for the wake word
-        get_jarvis_state().set_state(JarvisState.IDLE)
+        # Awake and ready: waiting for the wake word, or at what she began to
+        # say while she waited for the microphone.
+        self._show_what_goes_on(*JarvisState)
 
         # Before the loop: a narration handed over by another thread is
         # said by the reply thread whether or not anyone speaks.
@@ -4808,6 +4815,12 @@ class VoiceListener(threading.Thread):
         """One frame through the voice detector. ``captured_at`` is when the
         microphone delivered it: an utterance's start and end are read from
         it, however late the loop gets to the frame."""
+        if self._frame_captured_at < self._dictated_at <= captured_at:
+            # He has dictated since the last frame. What he was saying then is
+            # over, and read; what he says now is not the rest of it.
+            if self.is_speech_active:
+                self._finalize_utterance()
+            self._pre_roll.clear()
         self._frame_captured_at = captured_at
         is_voice = self._is_speech_frame(frame)
         self._speech_frames_seen += int(is_voice)

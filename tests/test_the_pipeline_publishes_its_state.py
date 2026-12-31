@@ -18,6 +18,8 @@ import pytest
 
 from jarvis.state import JarvisState, get_jarvis_state
 
+from test_hot_window_input import _create_listener
+
 
 def _published() -> JarvisState:
     """What a viewer reading the shared state sees right now."""
@@ -93,11 +95,10 @@ class TestSpeechEnginesPublishSpeaking:
 
 @pytest.fixture
 def state_manager():
-    from jarvis.listening.state_manager import StateManager
-
-    manager = StateManager(hot_window_seconds=0.2, echo_tolerance=0.01)
-    yield manager
-    manager.stop()
+    """The listener's own, which shows what goes on as a window ends."""
+    listener, _tts = _create_listener(hot_window_seconds=0.2, echo_tolerance=0.01)
+    yield listener.state_manager
+    listener.state_manager.stop()
 
 
 @pytest.mark.unit

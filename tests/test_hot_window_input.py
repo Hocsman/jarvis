@@ -6146,22 +6146,23 @@ class TestHotWindowLengthIsMeasuredFromActivation:
 
     @patch("builtins.print")
     def test_a_slow_state_update_does_not_lengthen_the_window(self, _print):
-        from unittest.mock import MagicMock
+        from jarvis.state import get_jarvis_state
 
         listener, _ = _create_listener(echo_tolerance=0.02, hot_window_seconds=0.05)
         announcement_over = threading.Event()
 
         announcing = []
+        publish = get_jarvis_state().set_state
 
-        def slow_publish():
+        def slow_publish(state):
             announcing.append(time.time())
             # The announcement's cost. The test ends it as soon as it has its
             # answer, so the timer threads still announcing do not outlive it.
             announcement_over.wait(0.6)
-            return MagicMock()
+            publish(state)
 
         try:
-            with patch("jarvis.listening.state_manager.get_jarvis_state", side_effect=slow_publish):
+            with patch.object(get_jarvis_state(), "set_state", side_effect=slow_publish):
                 listener.echo_detector.track_tts_start("Short answer.")
                 _simulate_tts_finish(listener)
                 assert _wait_for_hot_window_active(listener)

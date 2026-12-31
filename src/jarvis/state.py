@@ -1,10 +1,10 @@
 """The assistant's overall state: what the voice pipeline is doing right now.
 
-The listener, the reply engine, the speech engines and the dictation engine
-publish it as they work (``IDLE``, ``LISTENING``, ``THINKING``, ``SPEAKING``,
-...). Whatever shows the assistant to the user reads it: the desktop app's
-orb, dashboard and face. The state belongs to the core, so it lives here, and
-a front end imports it from ``jarvis``; ``jarvis`` imports no front end.
+The listener and the speech engines publish it as they work (``IDLE``,
+``LISTENING``, ``THINKING``, ``SPEAKING``, ...). Whatever shows the assistant
+to the user reads it: the desktop app's orb, dashboard and face. The state
+belongs to the core, so it lives here, and a front end imports it from
+``jarvis``; ``jarvis`` imports no front end.
 
 Publishing needs nothing but the standard library, so a headless run (no
 desktop app, no Qt in the process) publishes exactly as a desktop run does.
