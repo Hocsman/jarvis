@@ -151,6 +151,54 @@ def _play_beep_sd(wav_data: bytes) -> None:
 # Clipboard / paste helpers
 # ---------------------------------------------------------------------------
 
+# Where pynput marks the keys a program sends (``injected``): Windows and
+# macOS tell them from the keyboard's. X11 does not, nor does pynput's uinput
+# backend.
+_SYSTEMS_MARKING_SENT_KEYS = ("win32", "darwin")
+
+# In the scan code of a key Windows adds to the one sent or pressed: the left
+# Ctrl that comes with AltGr, on the layouts that have one.
+_ADDED_BY_WINDOWS = 0x200
+
+# How long after the paste has sent its last key the hotkey listener may still
+# be told of one, in seconds: it hears them on a thread of its own.
+_PASTE_KEYS_LATE = 0.2
+
+
+class _PasteKeys:
+    """Tells the keys the paste sends from his own.
+
+    The hotkey listener hears them all. There is one keyboard, so there is one
+    of these for the process: a paste may outlast the engine that began it,
+    and the next engine hears its keys too.
+    """
+
+    def __init__(self) -> None:
+        self._one_paste = threading.Lock()
+        self._sending_until = 0.0  # time.monotonic()
+
+    @contextlib.contextmanager
+    def being_sent(self):
+        """Held over the sending of the keys, and of nothing else."""
+        with self._one_paste:
+            self._sending_until = math.inf
+            try:
+                yield
+            finally:
+                self._sending_until = time.monotonic() + _PASTE_KEYS_LATE
+
+    def include(self, injected: bool) -> bool:
+        """Whether a key the listener is told of now is left out as the
+        paste's. Where the keys sent are not marked, his own are too while it
+        sends them."""
+        if time.monotonic() >= self._sending_until:
+            return False
+        return bool(injected) or sys.platform not in _SYSTEMS_MARKING_SENT_KEYS
+
+
+_paste_keys = _PasteKeys()
+
+
 def _clipboard_paste(text: str) -> None:
     """Copy *text* to clipboard and simulate Ctrl+V (Cmd+V on macOS)."""
     if not text:
@@ -175,8 +223,6 @@ def _clipboard_paste(text: str) -> None:
     # Delay to ensure all hotkey modifiers are fully released before pasting.
     time.sleep(0.2)
 
-    # On macOS, use CGEvent API directly — avoids pynput modifier state
-    # conflicts and doesn't need separate osascript permissions.
     if system == "darwin":
         global _accessibility_warned
         if not _accessibility_warned and not _check_macos_accessibility():
@@ -187,6 +233,16 @@ def _clipboard_paste(text: str) -> None:
                 "dictation",
             )
             return
+
+    with _paste_keys.being_sent():
+        _send_paste_keys(system)
+
+
+def _send_paste_keys(system: str) -> None:
+    """Type Ctrl+V (Cmd+V on macOS)."""
+    # On macOS, use CGEvent API directly — avoids pynput modifier state
+    # conflicts and doesn't need separate osascript permissions.
+    if system == "darwin":
         if _paste_cgevent():
             debug_log("paste sent via CGEvent", "dictation")
             return
@@ -547,6 +603,44 @@ def parse_hotkey(combo: str):
     return frozenset(modifiers), trigger
 
 
+# The numeric pad's keys on Windows, which its layouts leave out.
+_WINDOWS_NUMERIC_PAD = {**{str(digit): 0x60 + digit for digit in range(10)},
+                        "*": 0x6A, "-": 0x6D, ".": 0x6E, "/": 0x6F}
+
+
+def _codes_of_the_keys_typing(char: str) -> frozenset:
+    """The codes (pynput's ``KeyCode.vk``) of the keys that type *char*, with
+    Shift or without, on the keyboard in use. Empty when they cannot be told,
+    and on X11, where a code stands for a character and not for a key.
+
+    The character pynput tells of a key depends on the modifiers held, and a
+    hotkey holds some: Ctrl+D is ``'\\x04'`` on Windows, Option+D ``'∂'`` on
+    macOS. The code stays the key's.
+    """
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            codes = {_WINDOWS_NUMERIC_PAD.get(char)}
+            typed_by = ctypes.windll.user32.VkKeyScanW(ctypes.c_wchar(char)) & 0xFFFF
+            if typed_by != 0xFFFF:
+                codes.add(typed_by & 0xFF)  # The rest is Shift, Ctrl and Alt
+            elif char.isascii() and char.isalnum():
+                # A Greek or Cyrillic layout types no Latin letter, and keeps
+                # the code of each on its key.
+                codes.add(ord(char.upper()))
+            return frozenset(codes - {None})
+        if sys.platform == "darwin":
+            from pynput._util.darwin import keycode_context, keycode_to_string
+            no_modifier, shift = 0, 2
+            with keycode_context() as layout:
+                return frozenset(code for code in range(128) if char in (
+                    keycode_to_string(layout, code, no_modifier),
+                    keycode_to_string(layout, code, shift)))
+    except Exception as exc:
+        debug_log(f"the key that types the hotkey's {char!r} is not known: {exc!r}", "dictation")
+    return frozenset()
+
+
 # ---------------------------------------------------------------------------
 # Stream cleanup
 # ---------------------------------------------------------------------------
@@ -658,6 +752,7 @@ class DictationEngine:
 
         # Parse hotkey
         self._modifiers, self._trigger = parse_hotkey(hotkey)
+        self._trigger_codes: frozenset = frozenset()  # Read from the keyboard by start()
         self._hotkey_str = hotkey
 
         # State
@@ -692,11 +787,6 @@ class DictationEngine:
         # Double-tap detection for hands-free mode
         self._last_hotkey_release_time: float = 0.0
         self._double_tap_window: float = 0.4  # seconds
-
-        # Suppress recording activation during clipboard paste (the pynput
-        # Controller used for paste sends synthetic key events that the
-        # listener would otherwise interpret as a fresh hotkey press).
-        self._paste_in_progress = False
 
     # ------------------------------------------------------------------
     # Public API
@@ -736,9 +826,14 @@ class DictationEngine:
                 )
                 return
 
+        trigger_char = getattr(self._trigger, "char", None)
+        if trigger_char:
+            self._trigger_codes = _codes_of_the_keys_typing(trigger_char)
+
         self._listener = pynput_keyboard.Listener(
             on_press=self._on_key_press,
             on_release=self._on_key_release,
+            win32_event_filter=self._windows_tells,
         )
         self._listener.start()
         self._started = True
@@ -766,25 +861,26 @@ class DictationEngine:
     # Key event handlers
     # ------------------------------------------------------------------
 
-    def _normalise_key(self, key) -> Any:
-        """Normalise a key event to compare against our parsed trigger/modifiers."""
-        # pynput sometimes gives KeyCode with vk but char=None for modified combos
-        if hasattr(key, "char") and key.char is not None:
-            return pynput_keyboard.KeyCode.from_char(key.char.lower())
-        return key
+    def _windows_tells(self, _message, key) -> bool:
+        """pynput's filter: False leaves *key* (``KBDLLHOOKSTRUCT``) untold.
 
-    def _key_matches(self, key, nkey, target) -> bool:
-        """Check whether *key* (raw) / *nkey* (normalised) matches *target*."""
+        When the paste lets go of AltGr, Windows lets go of the left Ctrl it
+        adds to it, and may not mark it as sent."""
+        return not (key.scanCode & _ADDED_BY_WINDOWS and _paste_keys.include(injected=True))
+
+    def _key_matches(self, key, target) -> bool:
+        """Whether *key*, as pynput tells of it, is *target*, a key of the
+        hotkey: a named one (a modifier, F9) or the one that types a
+        character."""
         if target is None:
             return False
-        if nkey == target or key == target:
-            return True
-        if getattr(key, "name", None) == getattr(target, "name", None):
-            return True
-        if hasattr(key, "char") and key.char:
-            if pynput_keyboard.KeyCode.from_char(key.char.lower()) == target:
-                return True
-        return False
+        name = getattr(target, "name", None)
+        if name is not None:
+            return getattr(key, "name", None) == name
+        code = getattr(key, "vk", None)
+        if self._trigger_codes and code is not None:
+            return code in self._trigger_codes
+        return (getattr(key, "char", None) or "").lower() == target.char
 
     def _all_modifiers_held(self) -> bool:
         """Return True when every required modifier is currently pressed."""
@@ -796,15 +892,13 @@ class DictationEngine:
             for m in self._modifiers
         )
 
-    def _on_key_press(self, key) -> None:
-        if self._paste_in_progress:
+    def _on_key_press(self, key, injected: bool = False) -> None:
+        if _paste_keys.include(injected):
             return
-
-        nkey = self._normalise_key(key)
 
         # Escape always stops hands-free recording
         if self._hands_free and self._recording:
-            if getattr(key, "name", None) == "esc" or getattr(nkey, "name", None) == "esc":
+            if getattr(key, "name", None) == "esc":
                 debug_log("hands-free stopped via Escape", "dictation")
                 self._stop_recording()
                 return
@@ -814,11 +908,10 @@ class DictationEngine:
         # that was refused (no microphone, Whisper not loaded) is not retried
         # until its keys are released.
         fresh_press = True
-        if any(self._key_matches(key, nkey, m) for m in self._modifiers):
-            held = nkey if nkey in self._modifiers else key
-            fresh_press = held not in self._pressed_modifiers
-            self._pressed_modifiers.add(held)
-        elif self._key_matches(key, nkey, self._trigger):
+        if any(self._key_matches(key, m) for m in self._modifiers):
+            fresh_press = key not in self._pressed_modifiers
+            self._pressed_modifiers.add(key)
+        elif self._key_matches(key, self._trigger):
             fresh_press = not self._trigger_held
             self._trigger_held = True
 
@@ -826,7 +919,7 @@ class DictationEngine:
         if self._hands_free and self._recording:
             mods_held = self._all_modifiers_held()
             if self._trigger is not None:
-                if mods_held and self._key_matches(key, nkey, self._trigger):
+                if mods_held and self._key_matches(key, self._trigger):
                     debug_log("hands-free stopped via hotkey", "dictation")
                     self._stop_recording()
                     return
@@ -836,30 +929,27 @@ class DictationEngine:
                 return
 
         # Check activation condition
-        if fresh_press and not self._recording and not self._paste_in_progress:
+        if fresh_press and not self._recording:
             mods_held = self._all_modifiers_held()
 
             if self._trigger is not None:
-                trigger_match = self._key_matches(key, nkey, self._trigger)
+                trigger_match = self._key_matches(key, self._trigger)
                 if mods_held and trigger_match:
                     self._start_recording()
             else:
                 if mods_held and len(self._pressed_modifiers) >= len(self._modifiers):
                     self._start_recording()
 
-    def _on_key_release(self, key) -> None:
-        if self._paste_in_progress:
+    def _on_key_release(self, key, injected: bool = False) -> None:
+        if _paste_keys.include(injected):
             return
 
-        nkey = self._normalise_key(key)
-
         # Remove from pressed set
-        self._pressed_modifiers.discard(nkey)
         self._pressed_modifiers.discard(key)
         for m in list(self._pressed_modifiers):
             if getattr(m, "name", None) == getattr(key, "name", None):
                 self._pressed_modifiers.discard(m)
-        if self._key_matches(key, nkey, self._trigger):
+        if self._key_matches(key, self._trigger):
             self._trigger_held = False
 
         # In hands-free mode, key release does NOT stop recording
@@ -868,9 +958,9 @@ class DictationEngine:
 
         # Normal hold-to-dictate: any required key released → stop
         if self._recording:
-            trigger_released = self._key_matches(key, nkey, self._trigger)
+            trigger_released = self._key_matches(key, self._trigger)
             modifier_released = any(
-                self._key_matches(key, nkey, m) for m in self._modifiers
+                self._key_matches(key, m) for m in self._modifiers
             )
             if trigger_released or modifier_released:
                 # Check for double-tap: if released quickly, transition to hands-free
@@ -906,6 +996,10 @@ class DictationEngine:
             token = self._session + 1
             if not self._start_worker(self._begin_recording, token):
                 return
+            # Before ``_recording``, which the callback of the last stream
+            # reads until it has closed: the ceiling and the double tap are
+            # both timed from this press.
+            self._record_start_time = time.time()
             self._recording = True
             self._hands_free = False  # Still on after a double tap that was refused
             self._session = token
@@ -952,7 +1046,6 @@ class DictationEngine:
                 if self._session != token or not self._recording:
                     return False
                 self._audio_frames = []
-                self._record_start_time = time.time()
             self._told_of[token] = True
             self._end_owed = True
             self._tell(self._on_dictation_start, "on_dictation_start")
@@ -1230,11 +1323,7 @@ class DictationEngine:
             if text:
                 duration = len(audio) / self._target_sample_rate
                 debug_log(f"dictation result: {text!r}", "dictation")
-                self._paste_in_progress = True
-                try:
-                    _clipboard_paste(text)
-                finally:
-                    self._paste_in_progress = False
+                _clipboard_paste(text)
                 # Persist to history
                 entry = self.history.add(text, duration=duration)
                 if self._on_dictation_result:

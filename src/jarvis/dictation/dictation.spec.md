@@ -110,6 +110,42 @@ A press or a release does its work on a thread of its own. When the system has
 none to give, a press is refused, and a release leaves the recording as it is:
 the hotkey pressed and let go again stops it.
 
+### Whose Keys
+
+The engine hears every key of the keyboard. The hotkey answers to its own keys
+alone, and to his hands, not to the paste.
+
+**Its own keys.** A modifier or a named key (F9) is told by its name. The key
+that types the hotkey's letter, digit or sign is told by its code on Windows and
+macOS, read from the keyboard layout when the engine starts: the character
+pynput gives it changes with the modifiers held (Ctrl+D is `'\x04'` on
+Windows, Option+D `'∂'` on macOS). Every key that types the character counts,
+with Shift or without: a French keyboard has its digits under Shift, and on the
+numeric pad too. On X11, and when the layout cannot be read, the character
+tells the key, whatever its case. A hotkey that holds Shift is then best ended
+on a letter: on a US keyboard, Shift+1 is told as `!`, and `ctrl+shift+1`
+starts nothing.
+
+**The paste's keys.** The paste lets go of every modifier, then types Ctrl+V.
+On macOS it types V alone, with Cmd as a flag, or Cmd+V in the same way as
+elsewhere if that fails. The engine hears these keys: they neither start a
+dictation nor end the one he holds. The listener hears them on a thread of its
+own, sometimes once the paste is over, so they are left out until 0.2 s after
+the last is sent. What he does with the hotkey meanwhile depends on the system:
+
+| System | While the paste sends its keys, and 0.2 s after |
+|--------|--------------------------------------------------|
+| Windows, macOS | pynput marks the keys a program sends (`injected`): those are left out, and his own count as at any other time. The left Ctrl that Windows adds to the AltGr the paste lets go of may not be marked: it is left out all the same |
+| Linux (X11, uinput) | Nothing marks them: no key counts. X11 does not tell either that he lets go of a modifier the paste has let go of before him: a dictation held over the whole paste ends when he lets go of the hotkey's letter, and for a hotkey of modifiers alone, once it is pressed and let go again |
+
+A remote desktop, an on-screen keyboard or a remapped key sends its keys too.
+They can hold the hotkey, and are left out with the paste's while it sends its
+own: a hotkey let go of just then is not seen to be, and the dictation goes on
+until it is pressed and let go again.
+
+**Times count from the press**, not from the moment the microphone is found:
+the 0.4 s of a quick tap, and the ceiling of a recording.
+
 ## Post-Processing Pipeline
 
 After transcription, text passes through these stages in order:
@@ -227,8 +263,8 @@ After transcription, text passes through these stages in order:
 
 | Case                      | Behaviour                                         |
 |---------------------------|----------------------------------------------------|
-| Whisper not yet loaded    | Play "not ready" beep, skip                        |
-| Max recording duration    | No cap: the user controls when to stop by releasing the hotkey. A cap would paste prematurely mid-dictation and restart recording |
+| Whisper not yet loaded    | The press is refused: no beep, nothing recorded    |
+| Max recording duration    | 600 s (`_MAX_RECORDING_SECONDS`), a safety ceiling for a recording left on, in hands-free mode for one: it stops there, and what was said is transcribed and pasted |
 | Empty transcription       | No paste occurs                                    |
 | Concurrent with assistant | Dictation works independently; pauses listener     |
 | macOS permissions         | `pynput` requires Accessibility permissions        |
@@ -239,7 +275,7 @@ After transcription, text passes through these stages in order:
 | Named microphone connected after start-up | Found on the next press |
 | Named microphone unplugged while running | Until the list is read afresh: start beep, stream fails to open, console line, nothing recorded |
 | Hotkey pressed again before the last words are pasted | The listener stays paused until neither press has anything left to look for, record, transcribe or paste |
-| Hotkey let go while the last words are being pasted | Not seen: the keys are not listened to during a paste, which sends some of its own. The recording goes on until something else ends it, such as the hotkey pressed and let go again |
+| Hotkey pressed or let go while the last words are being pasted | Counts as at any other time. On Linux it does not while the paste sends its keys ("Whose Keys") |
 | Hotkey held after a refused press | Key repeat does not retry it; the next fresh press does |
 | LLM filler removal fails  | Falls back to raw transcription (5 s timeout)     |
 | Custom dictionary empty   | No-op, text passes through unchanged               |
@@ -250,6 +286,9 @@ After transcription, text passes through these stages in order:
 - A lock of their own keeps the callbacks to the listener in order. The
   engine's workers and `stop()` hold it while the listener is told of a step;
   the hotkey handlers never wait for it.
+- One paste sends its keys at a time, over all the engines of the process: they
+  share one keyboard, and a paste may outlast its engine. The hotkey handlers
+  read whether keys are being sent without waiting for that lock.
 - Dedicated audio stream; never touches the listener's stream.
 - The `pynput` key handlers (`_on_key_press` / `_on_key_release`) must return
   quickly — Windows silently removes low-level keyboard hooks that take more
@@ -282,4 +321,5 @@ keeps what was set in Settings.
 
 ## Dependencies
 
-- `pynput>=1.7.6` — global hotkey detection and keyboard simulation.
+- `pynput>=1.8.1` — global hotkey detection and keyboard simulation. 1.8.0 is
+  the first to mark the keys a program sends, and 1.8.1 mends its X11 listener.
