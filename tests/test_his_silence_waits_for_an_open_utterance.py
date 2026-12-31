@@ -9,6 +9,9 @@ waited for is closed there and read. Only while the echo canceller cleans
 the microphone: without it the thinking tune reaches the voice detector,
 and would hold nearly every question.
 
+Her name said alone opens a question with nothing in it yet, which he has
+`voice_question_wait_seconds` to begin.
+
 The utterances below go through the whole path the microphone takes, frame
 by frame on the clock the microphone stamps them with: the voice detector
 opens and closes them, Whisper (stubbed) reads them, and the wake word
@@ -27,6 +30,7 @@ from test_hot_window_input import (  # noqa: F401 (canceller is a fixture)
 )
 
 COLLECT = 1.0
+QUESTION_WAIT = 3.0
 ENDPOINT = 0.4
 PRE_ROLL = 0.24
 QUESTION = "quelle heure est-il"
@@ -58,6 +62,7 @@ def _listener(max_collect=60.0, max_utterance_ms=12000, tts_max_utterance_ms=300
     cfg.whisper_no_speech_threshold = 0.5
     cfg.voice_collect_seconds = COLLECT
     listener.state_manager.voice_collect_seconds = COLLECT
+    listener.state_manager.question_wait_seconds = QUESTION_WAIT
     listener.state_manager.max_collect_seconds = max_collect
     listener._configure_frames()
     listener._whisper_backend, listener._whisper_device = "faster-whisper", "cuda"
@@ -153,8 +158,16 @@ class _Mouth:
         """Quiet until *then_left* seconds before his silence after the
         last utterance runs out. It is counted from the frame that closed
         that utterance."""
+        self._until(COLLECT - then_left)
+
+    def until_she_stops_waiting(self, then_left=0.0):
+        """Quiet after her name alone, until *then_left* seconds before she
+        stops waiting for his question."""
+        self._until(QUESTION_WAIT - then_left)
+
+    def _until(self, after_the_closing_frame):
         closing_frame = self.closed_at - self.step
-        self.keeps_quiet(closing_frame + COLLECT - then_left - self.now)
+        self.keeps_quiet(closing_frame + after_the_closing_frame - self.now)
 
 
 def _stop(listener):
@@ -177,16 +190,48 @@ def test_what_he_is_still_saying_when_his_silence_runs_out_completes_the_questio
     _stop(listener)
 
 
-def test_his_question_begun_just_before_the_silence_after_her_name_runs_out_is_heard(cleaning):
+def test_his_question_begun_just_before_she_stops_waiting_for_it_is_heard(cleaning):
     listener = _listener()
     mouth = _Mouth(listener)
 
     mouth.says("jarvis", seconds=0.4)
-    mouth.until_his_silence_runs_out(then_left=0.2)
+    mouth.until_she_stops_waiting(then_left=0.2)
     mouth.says(QUESTION, seconds=1.2)
     mouth.keeps_quiet(COLLECT + 0.1)
 
     assert _handed(listener) == [QUESTION]
+    _stop(listener)
+
+
+def test_he_takes_his_time_after_her_name_and_his_question_goes_as_fast_as_any(cleaning):
+    """The longer wait is for the beginning of his question. Its end is his
+    usual silence."""
+    listener = _listener()
+    mouth = _Mouth(listener)
+
+    mouth.says("jarvis", seconds=0.4)
+    mouth.until_his_silence_runs_out()
+    mouth.keeps_quiet(0.5)
+    mouth.says(QUESTION, seconds=1.2)
+    mouth.until_his_silence_runs_out(then_left=0.1)
+    assert _handed(listener) == [], "his question went before he had stopped"
+    mouth.keeps_quiet(0.2)
+
+    assert _handed(listener) == [QUESTION]
+    _stop(listener)
+
+
+def test_a_question_begun_once_she_has_stopped_waiting_needs_her_name(cleaning):
+    listener = _listener()
+    mouth = _Mouth(listener)
+
+    mouth.says("jarvis", seconds=0.4)
+    mouth.until_she_stops_waiting()
+    mouth.keeps_quiet(2 * mouth.step)
+    mouth.says(QUESTION, seconds=1.2)
+    mouth.keeps_quiet(COLLECT + 0.1)
+
+    assert _handed(listener) == []
     _stop(listener)
 
 
@@ -256,6 +301,23 @@ def test_his_silence_is_waited_for_again_in_the_next_question(cleaning):
     mouth.keeps_quiet(COLLECT + 0.1)
 
     assert _handed(listener) == [f"{QUESTION} {REST}", f"{MORE} {REST}"]
+    _stop(listener)
+
+
+def test_his_silence_is_waited_for_in_a_question_her_wait_was_held_for(cleaning):
+    """Begun as she stopped waiting for it, his question is waited for. Its
+    own silence is too: the question begins with his first words."""
+    listener = _listener()
+    mouth = _Mouth(listener)
+
+    mouth.says("jarvis", seconds=0.4)
+    mouth.until_she_stops_waiting(then_left=0.2)
+    mouth.says(QUESTION, seconds=1.2)
+    mouth.until_his_silence_runs_out(then_left=0.3)
+    mouth.says(REST, seconds=1.0)
+    mouth.keeps_quiet(COLLECT + 0.1)
+
+    assert _handed(listener) == [f"{QUESTION} {REST}"]
     _stop(listener)
 
 

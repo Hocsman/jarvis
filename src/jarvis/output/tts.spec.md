@@ -157,7 +157,11 @@ the item was interrupted. The reminder scheduler settles a reminder as
 said from this callback (`reminders.spec.md`: delivery settles it, never
 queueing), so a broken voice must leave the reminder owed rather than
 recording that she said it. The end-of-reply marker is the one item that
-fires without playing anything; it has no audio to play.
+fires without playing anything; it has no audio to play. It fires whether
+the items before it were said or could not be, so one queued behind a text
+tells when the engine is done with that text: the listener queues one behind
+the question she asks before acting (`listening/listening.spec.md`, "The
+Microphone Is Always Read").
 
 **The quiet after her last sound.** An engine ends an item on a stretch of
 near silence, so the completion callback fires once that stretch has played,

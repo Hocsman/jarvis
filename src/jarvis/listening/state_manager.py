@@ -17,11 +17,19 @@ class ListeningState(Enum):
     HOT_WINDOW = "hot_window"    # Listening without wake word after TTS
 
 
+def holds_words(text: str) -> bool:
+    """Whether *text* holds a letter or digit, in any script. Without one
+    there is nothing to answer: her name alone, once it is taken out, and at
+    most the punctuation Whisper makes out of the quiet after it."""
+    return any(ch.isalnum() for ch in text)
+
+
 class StateManager:
     """Manages listening state transitions and timing."""
 
     def __init__(self, hot_window_seconds: float = 3.0, echo_tolerance: float = 0.3,
                  voice_collect_seconds: float = 2.0, max_collect_seconds: float = 60.0,
+                 question_wait_seconds: float = 6.0,
                  what_goes_on: Optional[Callable[[], JarvisState]] = None):
         """
         Initialize state manager.
@@ -31,6 +39,8 @@ class StateManager:
             echo_tolerance: Delay before activating hot window (for echo suppression)
             voice_collect_seconds: Silence timeout for query collection
             max_collect_seconds: Maximum time to collect a single query
+            question_wait_seconds: Silence timeout for a query with nothing in
+                it yet; never shorter than ``voice_collect_seconds``
             what_goes_on: The state to publish as a hot window opens or
                 ends, which may belong to something else (`state.spec.md`).
                 Left out, the window's own: LISTENING, then IDLE
@@ -39,6 +49,7 @@ class StateManager:
         self.echo_tolerance = echo_tolerance
         self.voice_collect_seconds = voice_collect_seconds
         self.max_collect_seconds = max_collect_seconds
+        self.question_wait_seconds = question_wait_seconds
         self._what_goes_on = what_goes_on or self._what_it_shows
 
         # Current state
@@ -172,6 +183,15 @@ class StateManager:
 
         return query
 
+    def _silence_that_ends_it(self) -> float:
+        """How long his silence lasts when the question being collected
+        ends. With nothing in it yet he has still to begin, and is given
+        longer; from his first words on, his usual silence ends it, so the
+        longer wait delays no answer."""
+        if holds_words(self._pending_query):
+            return self.voice_collect_seconds
+        return max(self.voice_collect_seconds, self.question_wait_seconds)
+
     def check_collection_timeout(self, now: Optional[float] = None,
                                  voice_going_on: bool = False) -> bool:
         """
@@ -192,7 +212,7 @@ class StateManager:
             return False
 
         current_time = time.time() if now is None else now
-        silence_timeout = current_time - self._last_voice_time >= self.voice_collect_seconds
+        silence_timeout = current_time - self._last_voice_time >= self._silence_that_ends_it()
         max_timeout = current_time - self._collect_start_time >= self.max_collect_seconds
 
         if silence_timeout and voice_going_on and not max_timeout:
@@ -396,10 +416,16 @@ class StateManager:
                     return
 
                 with self._state_lock:
-                    # Don't overwrite COLLECTING state - user may have already started a new query
                     if self._state == ListeningState.COLLECTING:
-                        debug_log("hot window activation cancelled (already collecting)", "state")
-                        return
+                        # Don't overwrite a question the user has begun
+                        if holds_words(self._pending_query):
+                            debug_log("hot window activation cancelled (already collecting)", "state")
+                            return
+                        # The wait for one gives way to the window: he still
+                        # needs no wake word, and has as long to begin
+                        self.hot_window_seconds = max(self.hot_window_seconds,
+                                                      self._silence_that_ends_it())
+                        debug_log("the hot window takes the place of the wait for his question", "state")
                     self._state = ListeningState.HOT_WINDOW
                     self._hot_window_start_time = time.time()
 

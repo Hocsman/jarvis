@@ -263,21 +263,13 @@ def _spend(confirmation):
     return confirmation.spent() if confirmation is not None else None
 
 
-def _end_turn_with_question(result, dialogue_memory, redacted, *, tts, cfg,
-                            record_carryover, messages=None):
+def _end_turn_with_question(result, dialogue_memory, work, *, tts, cfg):
     """End the whole turn on the question the gate raised.
 
     Modelled on the `stop` short-circuit: the turn is over, both messages
     go to dialogue memory so the next one has the context, and the reply
     is the sentence the code wrote.
     """
-    # The assistant message carrying the tool_calls array is the last
-    # thing appended before the gate was called, and nothing ran. Left in
-    # place it becomes carryover: a call with no result, offered to the
-    # next turn as if it had happened.
-    if messages and messages[-1].get("tool_calls") and not messages[-1].get("content"):
-        messages.pop()
-
     action = None
     if dialogue_memory is not None and hasattr(dialogue_memory, "peek_pending"):
         action = dialogue_memory.peek_pending()
@@ -301,14 +293,7 @@ def _end_turn_with_question(result, dialogue_memory, redacted, *, tts, cfg,
     if tts is not None and getattr(tts, "enabled", False):
         tts.speak(reply)
 
-    if dialogue_memory is not None:
-        try:
-            dialogue_memory.add_message("user", redacted)
-            record_carryover()
-            dialogue_memory.add_message("assistant", reply)
-        except Exception as e:
-            debug_log(f"dialogue memory error: {e}", "memory")
-
+    _keep_turn(dialogue_memory, work, reply)
     return reply
 
 
@@ -1220,6 +1205,128 @@ def _result_text_for_model(cfg, *, query: str, tool_name: str, result) -> str:
     return text
 
 
+class _WorkDone:
+    """What a turn has done so far. Once its reply is lost, this is all that
+    is left of it."""
+
+    __slots__ = ("request", "his_words", "record_carryover", "calls")
+
+    def __init__(self):
+        # Set before any tool can run: his request, everything he has said in
+        # this conversation, and what puts the turn's calls on the carry-over.
+        self.request = self.his_words = ""
+        self.record_carryover = None
+        # (tool, its arguments) of every call that did what he asked for.
+        self.calls: list[tuple[str, Optional[dict]]] = []
+
+    def tool_ran(self, tool_name: str, args: Optional[dict], result) -> None:
+        """Take note of a call that worked. One that did not, or that left
+        the thing still to do, is to be made again when he asks again."""
+        if result.success and not result.still_to_do:
+            self.calls.append((tool_name, args))
+
+
+# Follows what she says of a turn without an answer, once that turn has done
+# something. It is for whoever reads what was said and not the calls: the
+# planner, the diary, and the chat model once the calls are out of its reach.
+# Its words, and her sentence before it, are measured (reply.spec.md, "A Reply
+# Lost After a Tool Ran").
+_LOST_REPLY_NOTE_OPENING = "[For this request the assistant has already used "
+_LOST_REPLY_NOTE_ENDING = " Only the reply telling the user so was lost.]"
+_LOST_REPLY_NOTE = f"{_LOST_REPLY_NOTE_OPENING}{{calls}}.{_LOST_REPLY_NOTE_ENDING}"
+_NOTED_VALUE_CHARS = 60
+
+
+def _values_of(args) -> list[str]:
+    """Each value of a call's arguments, those inside a list or an object
+    included."""
+    if isinstance(args, dict):
+        args = args.values()
+    elif not isinstance(args, (list, tuple)):
+        return [str(args)]
+    return [value for part in args for value in _values_of(part)]
+
+
+def _bare_words(text: str) -> str:
+    """Its words alone, to compare what she wrote with what he said: case,
+    accents and punctuation aside."""
+    from ..memory.graph import fold_for_search
+
+    return " ".join(re.findall(r"\w+", fold_for_search(text)))
+
+
+def _note_of_what_was_done(work: _WorkDone) -> str:
+    """The note, naming each call: the tool, and of what it was given the
+    values he said himself. The tool alone would not tell which half of a
+    request was done. Any other value may be a secret or what another tool
+    returned, and has no place in the diary, nor before a planner whose plan
+    nobody reads again."""
+    he_said = _bare_words(work.his_words)
+
+    def in_short(tool_name: str, args: Optional[dict]) -> str:
+        his = "; ".join(redact(value, _NOTED_VALUE_CHARS) for value in _values_of(args or {})
+                        if _bare_words(value) and _bare_words(value) in he_said)
+        return f"{tool_name} ({his})" if his else tool_name
+
+    return _LOST_REPLY_NOTE.format(calls=", ".join(in_short(*call) for call in work.calls))
+
+
+def as_she_said_it(content: str) -> str:
+    """A message of the dialogue memory without the note, for whoever is
+    shown what was said."""
+    return content.partition(f" {_LOST_REPLY_NOTE_OPENING}")[0]
+
+
+def _as_planned_on(content: str) -> str:
+    """What the planner is given of a message: its first 200 characters. The
+    note is given to the end of its first sentence, whose last call is as much
+    done as the first, and no further: of a reply that was lost, a small model
+    makes the whole thing to do again (measured, reply.spec.md)."""
+    first_sentence = content.removesuffix(_LOST_REPLY_NOTE_ENDING)
+    return content[:200] if first_sentence == content else first_sentence
+
+
+def _keep_turn(dialogue_memory, work: _WorkDone, reply: str, *, failed: bool = False) -> None:
+    """Record a turn in the dialogue memory: his request, its calls, her
+    reply.
+
+    A reply that gives up tells him nothing of what the calls did, only to ask
+    again. It is then followed by the note, or the next turn would send the
+    message twice (reply.spec.md, "A Reply Lost After a Tool Ran"). *failed*
+    is for a turn that raises, whose reply reaches nobody.
+    """
+    if dialogue_memory is None:
+        return
+    turn = {"failed_turn": True} if failed else {}
+    try:
+        if work.calls and reply in FALLBACK_REPLIES:
+            reply = f"{reply} {_note_of_what_was_done(work)}"
+        dialogue_memory.add_message("user", work.request, **turn)
+        work.record_carryover()
+        dialogue_memory.add_message("assistant", reply, **turn)
+        debug_log("interaction added to dialogue memory", "memory")
+    except Exception as e:
+        debug_log(f"dialogue memory error: {e}", "memory")
+
+
+def _with_a_result(tool_msgs: list) -> list:
+    """A turn's calls and results without the calls that have no result.
+
+    The gate asked instead of running it, the turn failed, or the model made
+    several in one message, of which the engine runs the first. Carried over,
+    such a call reads as one that happened, and some providers refuse a
+    history that holds one.
+    """
+    kept = []
+    for message, following in zip(tool_msgs, [*tool_msgs[1:], None]):
+        if message.get("tool_calls"):
+            if following is None or following.get("tool_calls"):
+                continue
+            message = {**message, "tool_calls": message["tool_calls"][:1]}
+        kept.append(message)
+    return kept
+
+
 def _live_time_location_string(cfg) -> str:
     """Return a one-liner describing current local time and location, or ""."""
     try:
@@ -1454,7 +1561,31 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
 
     Returns:
         Generated reply text or None
+
+    Raises:
+        Whatever failed the turn, a provider that cannot be reached say. It
+        is the caller's to tell him of. What the tools had done by then is
+        in dialogue memory (`_keep_turn`).
     """
+    work = _WorkDone()
+    try:
+        return _run_turn(
+            db, cfg, tts, text, dialogue_memory, work, language=language,
+            on_token=on_token, on_stage=on_stage, origin=origin, granted=granted,
+            granted_action=granted_action, scope=scope, heard=heard, satellite=satellite,
+        )
+    except Exception:
+        if work.calls:
+            debug_log(f"reply lost after {len(work.calls)} call(s)", "planning")
+            _keep_turn(dialogue_memory, work, NO_ANSWER_REPLY, failed=True)
+        raise
+
+
+def _run_turn(db, cfg, tts, text, dialogue_memory, work, *, language, on_token,
+              on_stage, origin, granted, granted_action, scope, heard,
+              satellite) -> Optional[str]:
+    """One turn, start to end (:func:`run_reply_engine`), telling *work* what
+    it does on the way."""
     def _stage(stage_id: str, detail: Optional[str] = None) -> None:
         """Announce the current preparation phase (advisory, fail-open).
 
@@ -1640,7 +1771,7 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
         _role = _m.get("role", "")
         _content = (_m.get("content") or "").strip().replace("\n", " ")
         if _role in ("user", "assistant") and _content:
-            _dialogue_lines.append(f"{_role}: {_content[:200]}")
+            _dialogue_lines.append(f"{_role}: {_as_planned_on(_content)}")
     _dialogue_ctx = "\n".join(_dialogue_lines)
 
     # Step 2a: Tool routing FIRST.
@@ -1816,7 +1947,12 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
     # the planner has more signal than coverage heuristics, and overriding
     # it would silently drop intent. The gate only short-circuits the
     # fail-open empty-plan path.
-    if needs_memory and not plan_demands_memory and recent_messages:
+    #
+    # Skip it too when her last reply gave up: he asks the same thing again,
+    # and what covers it is his own question.
+    _she_gave_up = bool(recent_messages) and str(
+        recent_messages[-1].get("content")).startswith(FALLBACK_REPLIES)
+    if needs_memory and not plan_demands_memory and recent_messages and not _she_gave_up:
         try:
             from ..memory.recall_gate import should_recall
             if not should_recall(redacted, recent_messages):
@@ -2633,13 +2769,20 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
             return
         try:
             from ..memory.conversation import is_tool_message
-            tool_msgs = [
+            tool_msgs = _with_a_result([
                 m for m in messages[user_msg_index + 1:] if is_tool_message(m)
-            ]
+            ])
             if tool_msgs:
                 dialogue_memory.record_tool_turn(tool_msgs)
         except Exception as exc:  # noqa: BLE001
             debug_log(f"tool-carryover record failed: {exc}", "reply")
+
+    work.request, work.record_carryover = redacted, _maybe_record_tool_carryover
+    # A tool's result can be a message of the user's role: those are not his.
+    work.his_words = " ".join([
+        m["content"] for m in recent_messages
+        if m.get("role") == "user" and not m.get("tool_name")
+    ] + [redacted])
 
     # The user said yes. Run the call they were shown, here, rather than
     # waiting for the model to propose it again — it might propose
@@ -2665,11 +2808,9 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
                 "tools",
             )
             return _end_turn_with_question(
-                _granted_result, dialogue_memory, redacted, tts=tts, cfg=cfg,
-                record_carryover=_maybe_record_tool_carryover,
-                messages=messages,
-            )
+                _granted_result, dialogue_memory, work, tts=tts, cfg=cfg)
         _confirmation = _spend(_confirmation)
+        work.tool_ran(_granted.tool, _granted.args, _granted_result)
         if _granted_result.reply_text:
             # Distilled against the request that raised the call. After a
             # spoken yes this turn's own text is the answer ("oui"), and
@@ -3046,12 +3187,10 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
                             )
                             if _plan_result.pending_id:
                                 return _end_turn_with_question(
-                                    _plan_result, dialogue_memory, redacted,
-                                    tts=tts, cfg=cfg,
-                                    record_carryover=_maybe_record_tool_carryover,
-                                    messages=messages,
-                                )
+                                    _plan_result, dialogue_memory, work,
+                                    tts=tts, cfg=cfg)
                             _confirmation = _spend(_confirmation)
+                            work.tool_ran(_name, _args, _plan_result)
                             if _plan_result.reply_text:
                                 _plan_text = _result_text_for_model(
                                     cfg, query=redacted, tool_name=_name,
@@ -3353,11 +3492,9 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
             # question the code wrote into something the model wrote.
             if result.pending_id:
                 return _end_turn_with_question(
-                    result, dialogue_memory, redacted, tts=tts, cfg=cfg,
-                    record_carryover=_maybe_record_tool_carryover,
-                    messages=messages,
-                )
+                    result, dialogue_memory, work, tts=tts, cfg=cfg)
             _confirmation = _spend(_confirmation)
+            work.tool_ran(tool_name, tool_args, result)
 
             # Handle stop tool - end conversation without response
             if result.reply_text == STOP_SIGNAL:
@@ -3619,15 +3756,7 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
             debug_log(f"error reply formatting failed: {e}", "planning")
 
         # Still add to dialogue memory so context is preserved
-        if dialogue_memory is not None:
-            try:
-                dialogue_memory.add_message("user", redacted)
-                _maybe_record_tool_carryover()
-                dialogue_memory.add_message("assistant", reply)
-                debug_log("error interaction added to dialogue memory", "memory")
-            except Exception as e:
-                debug_log(f"dialogue memory error: {e}", "memory")
-
+        _keep_turn(dialogue_memory, work, reply)
         return reply
 
     # Step 10: Output and memory update
@@ -3646,22 +3775,9 @@ def run_reply_engine(db: "Database", cfg, tts: Optional[Any],
         if tts is not None and tts.enabled:
             tts.speak(safe_reply)
 
-    # Step 11: Add to dialogue memory
-    if dialogue_memory is not None:
-        try:
-            # Add user message
-            dialogue_memory.add_message("user", redacted)
-
-            # Capture this turn's tool-call + tool-result messages so the next
-            # reply within the hot window can reuse them instead of re-fetching.
-            _maybe_record_tool_carryover()
-
-            # Add assistant reply if we have one
-            if reply and reply.strip():
-                dialogue_memory.add_message("assistant", reply.strip())
-
-            debug_log("interaction added to dialogue memory", "memory")
-        except Exception as e:
-            debug_log(f"dialogue memory error: {e}", "memory")
+    # Step 11: Add to dialogue memory, this turn's calls and results with it,
+    # so the next reply within the hot window can reuse them instead of
+    # re-fetching.
+    _keep_turn(dialogue_memory, work, safe_reply)
 
     return reply

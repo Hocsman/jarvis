@@ -44,7 +44,7 @@ class TestFallbackChainRescuesBotChallenge:
     """DDG bot-challenge + Wikipedia fallback = honest rescue, not confabulation."""
 
     @patch("jarvis.tools.builtin.web_search._wikipedia_summary")
-    @patch("jarvis.tools.builtin.web_search.requests.get")
+    @patch("jarvis.tools.builtin.web_search.public_http.get")
     def test_wikipedia_rescues_when_ddg_blocks(self, mock_get, mock_wiki):
         # DDG instant API empty, /lite/ returns the bot-challenge structural markers.
         instant = Mock(status_code=200)
@@ -77,7 +77,7 @@ class TestFallbackChainRescuesBotChallenge:
         assert "en.wikipedia.org" in result.reply_text
 
     @patch("jarvis.tools.builtin.web_search._wikipedia_summary")
-    @patch("jarvis.tools.builtin.web_search.requests.get")
+    @patch("jarvis.tools.builtin.web_search.public_http.get")
     def test_honest_block_when_all_providers_fail(self, mock_get, mock_wiki):
         """No Brave key, Wikipedia miss → honest-block envelope, no confabulation."""
         instant = Mock(status_code=200)

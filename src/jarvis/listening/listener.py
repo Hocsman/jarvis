@@ -14,9 +14,9 @@ import sys
 import platform
 from collections import deque
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import Enum
-from typing import Callable, Optional, TYPE_CHECKING, Any
+from typing import Callable, NamedTuple, Optional, TYPE_CHECKING, Any
 from datetime import datetime
 
 from rapidfuzz import fuzz
@@ -25,7 +25,7 @@ from .echo_detection import (
     EchoDetector, carries_a_word_she_did_not_say, her_word, picks_her_words_out,
 )
 from .room_floor import FALLBACK_FLOOR, ROOM_FLOOR_MIN_SECONDS, RoomFloor
-from .state_manager import StateManager
+from .state_manager import StateManager, holds_words
 from ..utils.audio_lock import open_stream_count, portaudio_lock, unguarded_open
 from .wake_detection import (is_wake_word_detected, extract_query_after_wake,
                              is_stop_command, names_her)
@@ -171,20 +171,30 @@ def _vad_frame_ms(cfg) -> int:
     return 20
 
 
+class _Heard(NamedTuple):
+    """One utterance, whole, and when it began (0 when that is not known)
+    and ended."""
+    words: Optional[str] = None
+    began_at: float = 0.0
+    ended_at: float = 0.0
+
+
 @dataclass
 class _Turn:
     """One query handed to the reply thread, with what was true when it was
-    handed over: the language he spoke, his exact words, when he stopped
-    speaking, and the stop count. A stop counted after it means it is
-    never said. *answer_said_at* is when the first of its reply went to her
-    voice, None until then. *written* is set once the engine is done with
-    it: what is left of it is her voice's."""
+    handed over: the language he spoke, his exact words, when he began it
+    (0 when that is not known), when he stopped speaking, and the stop
+    count. A stop counted after it means it is never said. *answer_said_at*
+    is when the first of its reply went to her voice, None until then.
+    *written* is set once the engine is done with it: what is left of it is
+    her voice's."""
     query: str
     language: Optional[str] = None
     heard: Optional[str] = None
     heard_at: float = 0.0
     epoch: int = 0
     answer_said_at: Optional[float] = None
+    began_at: float = 0.0
     written: bool = False
 
 
@@ -204,21 +214,51 @@ def _heard_to_the_end(said: list[_SaidText]) -> bool:
     """Whether he heard the last words of a reply, given the texts she said
     of it. A mark on its own, the one that closes « Avec plaisir ! » say,
     may make no sound: it only counts when there are no words."""
-    words = [text for text in said if any(map(str.isalnum, text.text))]
+    words = [text for text in said if holds_words(text.text)]
     return bool(said) and (words or said)[-1].heard
 
 
 @dataclass
 class _AskedQuestion:
-    """A spoken question one of her replies ended on, and when he heard it:
-    at her last sound, the quiet her engine played after it left out (None
-    until her reply is done)."""
+    """A spoken question one of her replies ended on, and since when he has
+    it. Said, he heard it at her last sound, the quiet her engine played
+    after it left out (*heard_at*). Her voice off, or unable to say it, he
+    has what the console and its card show (*only_shown*), since *shown_at*.
+    While her voice is at it neither is set, and neither ever is once its
+    reply was stopped."""
     request_id: str
     turn: _Turn
+    shown_at: float = field(default_factory=time.time)
     heard_at: Optional[float] = None
+    only_shown: bool = False
+
+    @property
+    def being_asked(self) -> bool:
+        """Her voice is at it, or its reply was stopped."""
+        return self.heard_at is None and not self.only_shown
 
     def heard(self, *, at: float) -> None:
         self.heard_at = at
+
+    def her_voice_is_done(self) -> None:
+        """Her voice is done with it, or is off. Unless he heard it, he has
+        it as it was shown."""
+        if self.heard_at is None:
+            self.only_shown = True
+            debug_log("🙋 her question was shown and not said: what he begins to say "
+                      "from then on answers it", "voice")
+
+    def comes_before(self, turn: _Turn) -> bool:
+        """Whether he had it when he said the words of *turn*: only then can
+        they answer it.
+
+        One he was shown has to come before the first of them. When they
+        ended does not tell: the voice detector closes an utterance on the
+        silence that follows it, so what he had said by the time the
+        question was shown can end after it."""
+        if self.heard_at is not None:
+            return turn.heard_at > self.heard_at
+        return self.only_shown and turn.began_at > self.shown_at
 
 
 def is_whisper_hallucination(no_speech_prob: float, threshold: float) -> bool:
@@ -844,11 +884,13 @@ class VoiceListener(threading.Thread):
         # order they were handed over, so while any is owed the latest one
         # is, and a stop since it was handed over leaves none to be said.
         self._latest_turn_epoch = 0
-        # When the last utterance he was heard saying ended.
+        # When he began the turn being collected, at the first utterance of
+        # it, and when the last one ended.
+        self._last_began_at = 0.0
         self._last_heard_at = 0.0
-        # The utterance being handled, whole, and when it ended. It becomes
-        # his last words only if it is collected.
-        self._hearing: tuple = (None, 0.0)
+        # The utterance being handled, whole, and when it began and ended.
+        # It becomes his last words only if it is collected.
+        self._hearing = _Heard()
         # The spoken question her last reply ended on, if it did.
         self._asked: Optional[_AskedQuestion] = None
         # The request id of the spoken question the reply she said last
@@ -932,6 +974,7 @@ class VoiceListener(threading.Thread):
             echo_tolerance=float(getattr(self.cfg, "echo_tolerance", 0.3)),
             voice_collect_seconds=float(getattr(self.cfg, "voice_collect_seconds", 2.0)),
             max_collect_seconds=float(getattr(self.cfg, "voice_max_collect_seconds", 60.0)),
+            question_wait_seconds=float(getattr(self.cfg, "voice_question_wait_seconds", 6.0)),
             what_goes_on=self._what_goes_on,
         )
 
@@ -963,7 +1006,7 @@ class VoiceListener(threading.Thread):
         said them (0.0 before any). The daemon waits for a quiet room before
         it stops for new code (`desktop_app.spec.md`, "Restarting for New
         Code")."""
-        return self._hearing[1]
+        return self._hearing.ended_at
 
     @property
     def hearing_now(self) -> bool:
@@ -1237,13 +1280,11 @@ class VoiceListener(threading.Thread):
         # becomes his last words (`_collect`): an utterance left out, such
         # as a phrase Whisper made out of silence, must not answer for him.
         heard_at = utterance_end_time or time.time()
-        if text and text.strip():
-            self._hearing = (text, heard_at)
-            get_latency_journal().note_heard(utterance_end_time - trailing_silence)
-
-        if not text or not text.strip():
+        if not holds_words(text):
             self._check_query_timeout(heard_at)
             return
+        self._hearing = _Heard(text, utterance_start_time, heard_at)
+        get_latency_journal().note_heard(utterance_end_time - trailing_silence)
 
         text_lower = text.strip().lower()
 
@@ -1456,6 +1497,11 @@ class VoiceListener(threading.Thread):
         intent_judgment = None
         judged_as_a_follow_up = False
 
+        # Whether what he says joins his question, read once, before the
+        # judge is asked: while it answers, the hot window of a reply that
+        # ends can take the place of the wait for his question.
+        collecting = self.state_manager.is_collecting()
+
         # Determine if this could be a hot window follow-up.
         # Only use formal hot window state — no time-based grace period.
         # The state manager already handles the timing (echo_tolerance
@@ -1482,7 +1528,7 @@ class VoiceListener(threading.Thread):
             not could_be_hot_window
             and self.cfg.hot_window_enabled
             and self._intent_judge is not None
-            and not self.state_manager.is_collecting()
+            and not collecting
             and self._in_her_time(utterance_start_time, waiting=waiting)
             and self._said_over_her_reply(utterance_end_time, trailing_silence)
             and ECHO_CANCELLER.taking_her_reply_out())
@@ -1516,7 +1562,7 @@ class VoiceListener(threading.Thread):
             or is_speaking_now
         )
 
-        if not has_engagement_signal and not self.state_manager.is_collecting():
+        if not has_engagement_signal and not collecting:
             debug_log(
                 f"skipping intent judge — no wake word, no hot window, no TTS, no question collected "
                 f"(ambient: \"{text_lower[:40]}{'...' if len(text_lower) > 40 else ''}\")",
@@ -1679,7 +1725,7 @@ class VoiceListener(threading.Thread):
                         and intent_judgment.confidence == "high"
                         and could_be_hot_window
                         and not could_be_hers
-                        and not self.state_manager.is_collecting()
+                        and not collecting
                         and not self.awaiting_spoken_answer()
                         and not self._names_her(text_lower)):
                     debug_log(f"🔇 Said to someone else (judge): \"{text_lower}\"", "voice")
@@ -2044,7 +2090,7 @@ class VoiceListener(threading.Thread):
                         # What he adds to his question still being
                         # collected was judged here without his question
                         # before it: Priority 5 judges it again with it.
-                        if self.state_manager.is_collecting():
+                        if collecting:
                             debug_log(f"🧩 rejected without his question before it, judged "
                                       f"again with it: \"{text_lower}\"", "voice")
                         else:
@@ -2101,7 +2147,7 @@ class VoiceListener(threading.Thread):
         # silence clock alone, so his question still goes when he stops.
         # Marked processed either way: left visible, the judge could restate
         # it in a later query.
-        if self.state_manager.is_collecting():
+        if collecting:
             if not judged_as_a_follow_up and self._intent_judge is not None:
                 intent_judgment = self._judge_timed(
                     segments=self._after_his_question(
@@ -2208,15 +2254,13 @@ class VoiceListener(threading.Thread):
 
     def _question_his_voice_can_settle(self):
         """The question she asked before acting that his voice can settle,
-        None when none waits: spoken, asked by voice
-        (`_waiting_spoken_question`), not past its deadline, and asked by the
-        reply she said last (`_speak_reply`). A reminder or a report she said
-        since is not that reply: its echo is read as every echo is, against
-        the reply that played."""
+        None when none waits: one a voice turn could answer
+        (`_waiting_spoken_question`), asked by the reply she said last
+        (`_speak_reply`). A reminder or a report she said since is not that
+        reply: its echo is read as every echo is, against the reply that
+        played."""
         waiting = self._waiting_spoken_question()
-        if waiting is None or waiting.has_expired():
-            return None
-        if waiting.request_id != self._reply_asked:
+        if waiting is None or waiting.request_id != self._reply_asked:
             return None
         return waiting
 
@@ -2430,7 +2474,7 @@ class VoiceListener(threading.Thread):
         wake_word = getattr(self.cfg, "wake_word", "jarvis")
         aliases = set(getattr(self.cfg, "wake_aliases", [])) | {wake_word}
         fragment = extract_query_after_wake(text_lower, wake_word, list(aliases))
-        return fragment if any(ch.isalnum() for ch in fragment) else ""
+        return fragment if holds_words(fragment) else ""
 
     def _carries_his_wake_word(self, text_lower: str, spoken: str) -> bool:
         """Whether *text_lower* carries a wake word that can only be his
@@ -2541,8 +2585,7 @@ class VoiceListener(threading.Thread):
         with self._speech_lock:
             self._turn_in_hand = turn
         try:
-            while (self.tts is not None and self.tts.is_speaking()
-                   and not self._turn_is_off(turn)):
+            while self._waits_for_her_voice(turn) and not self._turn_is_off(turn):
                 time.sleep(0.02)
             if self._turn_is_off(turn):
                 debug_log(f"turn not answered, stopped: '{turn.query}'", "voice")
@@ -2553,6 +2596,9 @@ class VoiceListener(threading.Thread):
             debug_log(f"reply thread: turn failed: {e}", "voice")
             self._drop_the_turns_tune()
             self._her_end_will_be_told = False
+            if self._asked is not None and self._asked.turn is turn:
+                # Her voice did not take the question this turn ended on.
+                self._asked.her_voice_is_done()
         finally:
             with self._speech_lock:
                 self._turn_in_hand = None
@@ -2567,36 +2613,55 @@ class VoiceListener(threading.Thread):
         """A stop was heard, or the listener stopped, since it was handed over."""
         return turn.epoch != self._stop_epoch or self._should_stop
 
+    def _waits_for_her_voice(self, turn: _Turn) -> bool:
+        """Whether *turn* has to wait: her voice plays, or it is still at the
+        question she asks before acting and the words of *turn* ended after
+        that was shown, so whether she says it decides if they answer it. An
+        engine is not speaking yet when it is given a text, and no longer
+        when it reports that the text was said, or was not."""
+        if self.tts is not None and self.tts.is_speaking():
+            return True
+        return (self._her_question_still_being_asked()
+                and turn.heard_at > self._asked.shown_at)
+
     def _may_answer_now(self, turn: _Turn) -> bool:
         """Whether this turn may run now, given her spoken question.
 
         A spoken question is answered by the next voice turn, and only
-        words heard after she asked it are an answer. A turn whose words he
-        said before he heard it is set aside, so the question waits for
-        what he says to it. A question he never heard (its reply was
-        stopped) is withdrawn, and the turn runs.
+        words that come after it are an answer (`_AskedQuestion`). A turn
+        whose words came before is set aside, so the question waits for
+        what he says to it, until its deadline. A question he never heard,
+        its reply having been stopped, is withdrawn whatever its deadline,
+        and the turn runs.
         """
-        asked = self._asked
-        waiting = self._waiting_spoken_question()
-        if waiting is None or asked is None or asked.request_id != waiting.request_id:
-            return True
-        if asked.heard_at is None and self._turn_is_off(asked.turn):
+        asked = self._her_waiting_question(even_expired=True)
+        if asked is not None and asked.being_asked and self._turn_is_off(asked.turn):
             from ..reply.engine import expire_waiting_question
 
             expire_waiting_question(self.db, self.dialogue_memory,
                                     why="its reply was stopped before he heard it")
             print("  🙋 Her question was never heard: withdrawn", flush=True)
             return True
-        heard_at = asked.heard_at if asked.heard_at is not None else time.time()
-        if turn.heard_at <= heard_at:
-            shown = turn.query[:50] + ("..." if len(turn.query) > 50 else "")
-            print(f"  ⏭️ Asked before her question, set aside: \"{shown}\"", flush=True)
-            debug_log(f"turn set aside, its words predate her question: '{turn.query}'", "voice")
-            return False
-        return True
+        asked = self._her_waiting_question()
+        if asked is None or asked.comes_before(turn):
+            return True
+        shown = turn.query[:50] + ("..." if len(turn.query) > 50 else "")
+        print(f"  ⏭️ Asked before her question, set aside: \"{shown}\"", flush=True)
+        debug_log(f"turn set aside, its words predate her question: '{turn.query}'", "voice")
+        return False
 
-    def _waiting_spoken_question(self):
-        """The spoken question a voice turn could answer, if one waits."""
+    def _her_waiting_question(self, *, even_expired: bool = False) -> Optional[_AskedQuestion]:
+        """The question one of her replies ended on, while it waits
+        (`_waiting_spoken_question`)."""
+        asked, waiting = self._asked, self._waiting_spoken_question(even_expired=even_expired)
+        if asked is None or waiting is None or waiting.request_id != asked.request_id:
+            return None
+        return asked
+
+    def _waiting_spoken_question(self, *, even_expired: bool = False):
+        """The spoken question a voice turn could answer, if one waits:
+        asked by voice, and not past its deadline. With *even_expired*, one
+        that is past it and that nothing has closed yet too."""
         dm = self.dialogue_memory
         if dm is None or not hasattr(dm, "peek_pending"):
             return None
@@ -2608,7 +2673,8 @@ class VoiceListener(threading.Thread):
             debug_log(f"waiting question not read: {e}", "voice")
             return None
         if (waiting is None or getattr(waiting, "channel", None) != CHANNEL_PAROLE
-                or getattr(waiting, "origin", None) != "voix"):
+                or getattr(waiting, "origin", None) != "voix"
+                or (waiting.has_expired() and not even_expired)):
             return None
         return waiting
 
@@ -2624,11 +2690,13 @@ class VoiceListener(threading.Thread):
         with self._speech_lock:
             # A question he asks again before its answer comes is answered
             # once (listening.spec.md, "The Microphone Is Always Read").
-            asked = self._asked_already(query, heard_at=self._last_heard_at)
+            asked = self._asked_already(query, began_at=self._last_began_at,
+                                        heard_at=self._last_heard_at)
             if asked is None:
                 turn = _Turn(query, self._last_detected_language,
                              getattr(self, "_last_transcript", None),
-                             heard_at=self._last_heard_at, epoch=self._stop_epoch)
+                             heard_at=self._last_heard_at, epoch=self._stop_epoch,
+                             began_at=self._last_began_at)
                 self._replies_owed += 1
                 self._latest_turn_epoch = turn.epoch
                 if self._turns.qsize() >= MAX_WAITING_TURNS:
@@ -2649,18 +2717,24 @@ class VoiceListener(threading.Thread):
             print(f"  ⏭️ Too many questions waiting, dropped: \"{shown}\"", flush=True)
         debug_log(f"handing query to the reply thread: '{query}'", "voice")
 
-    def _asked_already(self, query: str, *, heard_at: float) -> Optional[_Turn]:
+    def _asked_already(self, query: str, *, began_at: float,
+                       heard_at: float) -> Optional[_Turn]:
         """A turn not answered yet that asks what *query* asks
         (`_the_same_question`): one waiting its turn, or the one in hand if
         the first of its answer had not gone to her voice when he finished
-        saying *query*, at *heard_at*. A stopped turn is not one. Read under
-        ``_speech_lock``."""
+        saying *query*, at *heard_at*. A stopped turn is not one. Nor is one
+        he began before her question was shown, when he began *query* after
+        it (*began_at*): the first is set aside (`_may_answer_now`), so
+        nothing would be left of either. Read under ``_speech_lock``."""
         with self._turns.mutex:
             turns = list(self._turns.queue)
         in_hand = self._turn_in_hand
         if in_hand is not None and (in_hand.answer_said_at is None
                                     or in_hand.answer_said_at > heard_at):
             turns.append(in_hand)
+        hers = self._her_waiting_question()
+        if hers is not None and began_at > hers.shown_at:
+            turns = [turn for turn in turns if turn.began_at > hers.shown_at]
         return next((turn for turn in turns
                      if not self._turn_is_off(turn) and _the_same_question(turn.query, query)),
                     None)
@@ -2670,22 +2744,28 @@ class VoiceListener(threading.Thread):
         a second sentence that reaches her before the first was handed over
         completes it, and she answers both. The utterance being handled
         becomes his last words, and the collection's silence is counted from
-        when it ended, so neither Whisper nor the judge adds to it.
+        when it ended, so neither Whisper nor the judge adds to it. He began
+        his question at the first utterance of it, which her name alone is
+        not: whether he had hers by then decides whether he answers it
+        (`_AskedQuestion`).
 
         A new question he surely asked her (*surely_to_her*,
         `_surely_asked_her`) cuts the reply she is saying when it may be cut
         (`_her_reply_may_be_cut`), and the thinking tune says it was taken.
         Taken while her voice goes on, the chime says so."""
-        self._last_transcript, self._last_heard_at = self._hearing
-        if self.state_manager.is_collecting():
-            self.state_manager.add_to_collection(query, heard_at=self._last_heard_at)
-        elif surely_to_her and self._her_reply_may_be_cut():
+        heard = self._hearing
+        self._last_transcript, self._last_heard_at = heard.words, heard.ended_at
+        if holds_words(self.state_manager.get_pending_query()):
+            self.state_manager.add_to_collection(query, heard_at=heard.ended_at)
+            self._chime_while_she_speaks()
+            return
+        self._last_began_at = heard.began_at
+        if surely_to_her and self._her_reply_may_be_cut():
             self._cut_her_reply()
-            self.state_manager.start_collection(query, heard_at=self._last_heard_at)
+            self.state_manager.start_collection(query, heard_at=heard.ended_at)
             self._start_thinking_tune(her_voice_cut=True)
             return
-        else:
-            self.state_manager.start_collection(query, heard_at=self._last_heard_at)
+        self.state_manager.start_collection(query, heard_at=heard.ended_at)
         self._chime_while_she_speaks()
 
     def _surely_asked_her(self, text_lower: str,
@@ -2706,8 +2786,8 @@ class VoiceListener(threading.Thread):
         """Whether a question he surely asked her, taken now, cuts the reply
         she is saying: her voice plays, and the echo canceller takes it out
         of the microphone, so her own voice is not what was heard; and she
-        is not asking the question she asks before acting, which words said
-        over it come before (`_may_answer_now`)."""
+        is not at the question she asks before acting: cut, he would never
+        hear it."""
         return bool(self.tts is not None and self.tts.is_speaking()
                     and ECHO_CANCELLER.taking_her_reply_out()
                     and not self._her_question_still_being_asked())
@@ -2736,13 +2816,14 @@ class VoiceListener(threading.Thread):
     def _chime_while_she_speaks(self) -> None:
         """While her voice plays the thinking tune does not, so the chime,
         on a stream of its own, says that what he said was taken
-        (listening.spec.md, "Early Feedback"). Not while she still asks the
-        question she asked before acting: words said then come before it
-        and are set aside (`_may_answer_now`)."""
+        (listening.spec.md, "Early Feedback"). Not while she is at the
+        question she asks before acting: whether she says it decides whether
+        words said then answer it (`_waits_for_her_voice`)."""
         if not (self.cfg.tune_enabled and self.tts is not None and self.tts.is_speaking()):
             return
         if self._her_question_still_being_asked():
-            debug_log("🔕 taken while she asks her question: set aside later, no chime", "voice")
+            debug_log("🔕 taken while she asks her question: an answer only if she "
+                      "cannot say it, no chime", "voice")
             return
         from ..output import tune_player
 
@@ -2753,14 +2834,12 @@ class VoiceListener(threading.Thread):
             debug_log(f"heard chime not played: {e}", "voice")
 
     def _her_question_still_being_asked(self) -> bool:
-        """Whether the reply she is saying ends on the spoken question she
-        asks before acting, and he has not heard it yet: what he says now
-        comes before it (`_may_answer_now`)."""
-        asked = self._asked
-        if asked is None or asked.heard_at is not None:
-            return False
-        waiting = self._waiting_spoken_question()
-        return waiting is not None and waiting.request_id == asked.request_id
+        """Whether her voice is at the spoken question she asks before
+        acting. Until it is done, nothing tells whether what he says now
+        answers it (`_waits_for_her_voice`)."""
+        asked = self._her_waiting_question()
+        return (asked is not None and asked.being_asked
+                and not self._turn_is_off(asked.turn))
 
     def _something_to_stop(self) -> bool:
         """A turn owed, or his question still being collected. A turn a stop
@@ -2923,10 +3002,12 @@ class VoiceListener(threading.Thread):
         the one the reply is spoken in, each part of it.
 
         ``asks`` names the spoken question this reply ends on (its request
-        id), None when it asks nothing. Only the reply she said last can be
-        answered as her question (`_question_his_voice_can_settle`), and he
-        heard the question at her last sound: the quiet her engine played
-        after it is taken off the moment the reply finished.
+        id), None when it asks nothing. He heard the question at her last
+        sound: the quiet her engine played after it is taken off the moment
+        the reply finished. With her voice off, or unable to say it, he has
+        the question as it was shown (`_AskedQuestion`). Until she says
+        something else, words heard as she ends are read as likelier his
+        answer than her echo (`_question_his_voice_can_settle`).
 
         ``whole`` says all of *reply*, whatever she had said of the turn: for
         an apology, which is no part of what the model was writing. A reply
@@ -2936,6 +3017,9 @@ class VoiceListener(threading.Thread):
         opens on a reply whose last words her voice could not say: he has
         nothing to follow up on.
         """
+        asked = self._asked
+        if asked is not None and asked.request_id != asks:
+            asked = None
         if reply and self.tts and self.tts.enabled:
             # Stop thinking tune when TTS starts
             self._silence_the_tune()
@@ -2946,8 +3030,16 @@ class VoiceListener(threading.Thread):
                 import time as _time
                 debug_log(f"TTS completion callback triggered at {_time.time():.3f}", "voice")
                 quiet = max(0.0, self.tts.quiet_tail())
-                last_sound = _time.time() - quiet
-                if not _heard_to_the_end(said):
+                said_to_the_end = _heard_to_the_end(said)
+                # First, because the rest can raise: a question she said and
+                # nobody noted as heard would pass for one she could not say,
+                # which words said over it can answer.
+                if asked is not None:
+                    if said_to_the_end:
+                        asked.heard(at=_time.time() - quiet)
+                    else:
+                        asked.her_voice_is_done()
+                if not said_to_the_end:
                     debug_log("her voice could not say the end of the reply: no hot window, "
                               "and it does not count as said", "voice")
                     self._end_without_a_window(quiet_tail=quiet)
@@ -2956,9 +3048,6 @@ class VoiceListener(threading.Thread):
                     self.activate_hot_window(quiet_tail=quiet)
                 else:
                     self._end_without_a_window(quiet_tail=quiet)
-                asked = self._asked
-                if asks is not None and asked is not None and asked.request_id == asks:
-                    asked.heard(at=last_sound)
                 # After the window, so a slow or raising caller cannot
                 # cost the user their chance to reply. This runs on the
                 # audio thread: whatever it is doing, it is not worth the
@@ -3014,6 +3103,8 @@ class VoiceListener(threading.Thread):
             debug_log(f"no TTS output: reply={bool(reply)}, tts={bool(self.tts)}, enabled={getattr(self.tts, 'enabled', False) if self.tts else False}", "voice")
             # Stop thinking tune if no TTS response
             self._drop_the_turns_tune()
+            if asked is not None:
+                asked.her_voice_is_done()
 
     # ── Replies produced elsewhere ────────────────────────────────────
     #
@@ -3437,10 +3528,7 @@ class VoiceListener(threading.Thread):
                           f"dropped: {self._why_the_open_utterance_is_not_waited_for(now, voice_going_on)}",
                           "voice")
             query = self.state_manager.clear_collection()
-            # No letter or digit, in any script, is nothing to answer: her
-            # name alone, and at most the punctuation Whisper made out of the
-            # quiet after it.
-            if any(ch.isalnum() for ch in query):
+            if holds_words(query):
                 self._hand_over(query)
             else:
                 self._nothing_after_the_wake_word()
@@ -4968,7 +5056,7 @@ class VoiceListener(threading.Thread):
         # (`satellite.spec.md`, "One of them answers").
         for_a_satellite = self.satellite_had_the_floor(utterance_start_time, utterance_end_time)
         if for_a_satellite:
-            can_stop_her = self._her_voice_plays() or self._something_to_stop()
+            can_stop_her = self._her_voice_plays() or self._a_reply_is_on_its_way()
             debug_log("said to a satellite: left to it, "
                       f"{'read only for a stop' if can_stop_her else 'unread'}", "voice")
             if not can_stop_her:
@@ -5005,7 +5093,7 @@ class VoiceListener(threading.Thread):
             device=self._input_device_name,
         )
 
-        if not text or not text.strip():
+        if not holds_words(text):
             detector = ("none on mlx" if self._whisper_backend == "mlx"
                         else "on" if self._voice_detector_on() else "off")
             debug_log(f"utterance of {audio_duration:.1f}s heard as nothing "

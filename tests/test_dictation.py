@@ -2,8 +2,13 @@
 Tests for the dictation engine (hold-to-dictate feature).
 """
 
+import json
+import subprocess
+import sys
 import threading
 import time
+import uuid
+from pathlib import Path
 from unittest.mock import patch, MagicMock, PropertyMock
 
 import pytest
@@ -1194,44 +1199,33 @@ class TestFormatHotkeyDisplay:
 # _clipboard_windows ctypes correctness
 # ---------------------------------------------------------------------------
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows-only clipboard API")
 class TestClipboardWindowsCtypes:
-    """Verify _clipboard_windows sets proper ctypes return types."""
+    """Verify _clipboard_windows sets proper ctypes return types, on a real
+    clipboard that is not the developer's: ``windows_clipboard_child.py``
+    writes to it and reads it back, in a program of its own."""
 
-    @pytest.mark.skipif(
-        __import__("sys").platform != "win32",
-        reason="Windows-only clipboard API",
-    )
-    def test_clipboard_windows_roundtrip(self):
-        """Write to clipboard and read back to verify ctypes bindings."""
-        import ctypes
-        from ctypes import wintypes
-        from src.jarvis.dictation.dictation_engine import _clipboard_windows
+    CHILD = Path(__file__).resolve().parent / "windows_clipboard_child.py"
 
-        test_text = "dictation test 🎙️"
-        _clipboard_windows(test_text)
+    @pytest.fixture(scope="class")
+    def text(self):
+        """New each time: that clipboard may still hold the text of an
+        earlier run."""
+        return f"dictation test 🎙️ {uuid.uuid4()}"
 
-        # Read back from clipboard
-        user32 = ctypes.windll.user32
-        kernel32 = ctypes.windll.kernel32
-        user32.OpenClipboard.argtypes = [wintypes.HWND]
-        user32.OpenClipboard.restype = wintypes.BOOL
-        user32.GetClipboardData.argtypes = [wintypes.UINT]
-        user32.GetClipboardData.restype = wintypes.HANDLE
-        user32.CloseClipboard.restype = wintypes.BOOL
-        kernel32.GlobalLock.argtypes = [wintypes.HANDLE]
-        kernel32.GlobalLock.restype = ctypes.c_void_p
-        kernel32.GlobalUnlock.argtypes = [wintypes.HANDLE]
-        kernel32.GlobalUnlock.restype = wintypes.BOOL
+    @pytest.fixture(scope="class")
+    def round_trip(self, text):
+        child = subprocess.run(
+            [sys.executable, str(self.CHILD), text], capture_output=True, text=True, timeout=120,
+        )
+        assert child.returncode == 0, child.stderr[-2000:]
+        return json.loads(child.stdout.splitlines()[-1])
 
-        CF_UNICODETEXT = 13
-        assert user32.OpenClipboard(None)
-        try:
-            h = user32.GetClipboardData(CF_UNICODETEXT)
-            assert h, "GetClipboardData returned NULL"
-            ptr = kernel32.GlobalLock(h)
-            assert ptr, "GlobalLock returned NULL"
-            result = ctypes.wstring_at(ptr)
-            kernel32.GlobalUnlock(h)
-            assert result == test_text
-        finally:
-            user32.CloseClipboard()
+    def test_clipboard_windows_roundtrip(self, round_trip, text):
+        assert round_trip["read"] == text
+
+    def test_the_developers_clipboard_keeps_what_it_holds(self, round_trip):
+        if round_trip["started_on"] != "WinSta0":
+            pytest.skip("not started from a desktop: nobody copies anything there")
+
+        assert round_trip["changes_there"] == 0

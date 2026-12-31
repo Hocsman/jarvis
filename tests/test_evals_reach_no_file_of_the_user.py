@@ -26,7 +26,9 @@ from pathlib import Path
 
 import pytest
 
-from evals.helpers import settings_for_the_real_model, settings_without_the_user
+from evals.helpers import (
+    fence_the_home, settings_for_the_real_model, settings_without_the_user,
+)
 
 _NOTE = "notes-de-maelys.txt"
 _WHAT_THE_NOTE_SAYS = "Rendez-vous avec Maelys Quervran au port"
@@ -188,3 +190,17 @@ def test_the_location_helpers_write_nothing_in_the_users_home(
     inside = {name: value for name, value in named.items()
               if value == the_users_home or the_users_home in value.parents}
     assert not inside, f"the location helpers still write into the user's home: {inside}"
+
+
+@pytest.mark.unit
+def test_the_location_helpers_are_put_back_when_the_eval_ends(tmp_path):
+    """An eval without the fence would otherwise look places up in the
+    sandbox of one that had it."""
+    import jarvis.utils.location as location
+
+    before = dict(vars(location))
+    with pytest.MonkeyPatch.context() as patch:
+        fence_the_home(patch, tmp_path)
+        assert tmp_path in location._LOCATION_CACHE_FILE.parents
+
+    assert dict(vars(location)) == before

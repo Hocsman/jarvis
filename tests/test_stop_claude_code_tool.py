@@ -138,7 +138,7 @@ def test_a_stop_kills_the_job_and_says_which_one(
 
     result = _stop(cfg)
 
-    assert result.success is True
+    assert result.success is True and not result.still_to_do
     assert "tartipay" in result.reply_text
     assert jobs.running() is None
     assert jobs.last().cancelled is True
@@ -181,6 +181,7 @@ def test_a_call_carrying_an_instruction_stops_nothing_and_points_at_claude_code(
     result = _stop(cfg, task=instruction)
 
     assert result.success is True, "nothing failed: the call was not a stop"
+    assert result.still_to_do
     assert ClaudeCodeTool().name in result.reply_text
     assert instruction not in result.reply_text, "the model's own text is not relayed"
     assert jobs.running() is not None
@@ -195,7 +196,7 @@ def test_with_nothing_running_it_stops_nothing_and_says_how_the_last_went(
 
     result = _stop(cfg)
 
-    assert result.success is True
+    assert result.success is True and result.still_to_do
     assert status_text() in result.reply_text
     assert jobs.last().report in result.reply_text
 
@@ -249,6 +250,7 @@ def test_a_stop_it_could_not_confirm_is_not_claimed(
     result = _stop(cfg)
 
     assert result.success is True, "nothing failed: the stop is on its way"
+    assert result.still_to_do
     assert unconfirmed_stop_text(jobs.running()) in result.reply_text
     assert edits_kept(jobs.running()) not in result.reply_text
     real_cancel()

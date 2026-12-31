@@ -110,6 +110,14 @@ class TestFieldMetadata:
         assert field.category == "features"
         assert field.field_type == "bool"
 
+    def test_the_wait_for_his_question_is_set_beside_the_silence_that_ends_it(self):
+        fields = {fm.key: fm for fm in FIELD_METADATA}
+        wait, silence = fields["voice_question_wait_seconds"], fields["voice_collect_seconds"]
+        default = get_default_config()[wait.key]
+
+        assert wait.category == silence.category
+        assert wait.min_val <= default <= wait.max_val
+
 
 class TestWhisperModelField:
     """The settings window offers every Whisper model the setup wizard can

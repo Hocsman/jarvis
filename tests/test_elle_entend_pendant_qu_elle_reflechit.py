@@ -29,6 +29,7 @@ from test_hot_window_input import (
     _make_judgment,
     _she_is_done_saying,
     _the_wait_ended,
+    _the_wait_runs_out,
     _wait_for_hot_window_active,
 )
 
@@ -419,7 +420,7 @@ def test_her_name_alone_while_she_thinks_leaves_her_thinking(mock_print):
         assert listener.state_manager.is_collecting()
         mock_print.reset_mock()
 
-        _his_silence_runs_out(listener)
+        _the_wait_runs_out(listener)
 
         _the_wait_ended(listener, mock_print, JarvisState.THINKING)
         assert tune.playing, "the tune of the reply on its way was stopped"
@@ -449,7 +450,7 @@ def test_her_name_alone_after_a_stop_ends_idle(mock_print):
         assert tune.playing and listener.state_manager.is_collecting()
         mock_print.reset_mock()
 
-        _his_silence_runs_out(listener)
+        _the_wait_runs_out(listener)
 
         _the_wait_ended(listener, mock_print, JarvisState.IDLE)
         assert not tune.playing, "the tune plays on for a reply that was stopped"
@@ -546,7 +547,7 @@ def test_her_name_alone_after_a_stop_is_still_waited_on_when_the_stopped_reply_e
         assert tune.playing, "the stopped reply took the tune of the wait with it"
         assert get_jarvis_state().state == JarvisState.LISTENING
         mock_print.reset_mock()
-        _his_silence_runs_out(listener)
+        _the_wait_runs_out(listener)
         _the_wait_ended(listener, mock_print, JarvisState.IDLE)
         assert not tune.playing
     finally:
@@ -611,7 +612,7 @@ def test_her_name_alone_while_a_question_asked_after_a_stop_is_prepared_leaves_h
         assert listener.state_manager.is_collecting()
         mock_print.reset_mock()
 
-        _his_silence_runs_out(listener)
+        _the_wait_runs_out(listener)
 
         _the_wait_ended(listener, mock_print, JarvisState.THINKING)
         assert tune.playing, "the tune of the question on its way was stopped"
@@ -832,6 +833,14 @@ def _with_a_question(listener, release):
     return dm, engine, answered
 
 
+def _she_says_her_question(tts):
+    """What an engine does with it: it says the question to its end, then
+    comes to the marker queued behind."""
+    assert _wait_for(lambda: [given.args[0] for given in tts.speak.call_args_list]
+                     == ["Je regarde la météo ?", ""])
+    _she_is_done_saying(tts)
+
+
 @patch("builtins.print")
 def test_a_question_asked_before_hers_does_not_answer_it(_print):
     release = threading.Event()
@@ -866,9 +875,7 @@ def test_what_he_says_once_he_heard_her_question_answers_it(_print):
     patcher.start()
     try:
         listener._hand_over("mets de la musique")
-        assert _settled(listener)
-        assert _spoken(tts) == ["Je regarde la météo ?"]
-        _she_is_done_saying(tts)   # he heard it
+        _she_says_her_question(tts)
         time.sleep(0.05)
         listener._last_heard_at = time.time()
         listener._hand_over("oui")
@@ -894,9 +901,7 @@ def test_what_he_says_in_her_quiet_once_he_heard_her_question_answers_it(_print)
     try:
         tts.quiet_tail.return_value = quiet
         listener._hand_over("mets de la musique")
-        assert _settled(listener)
-        assert _spoken(tts) == ["Je regarde la météo ?"]
-        _she_is_done_saying(tts)   # her reply is done
+        _she_says_her_question(tts)
         listener._last_heard_at = time.time() - quiet / 2     # said in her quiet
         listener._hand_over("oui")
 

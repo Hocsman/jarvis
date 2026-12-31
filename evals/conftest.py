@@ -25,12 +25,28 @@ if ROOT is None:
 
 SRC = ROOT / "src"
 EVALS = ROOT / "evals"
+TESTS = ROOT / "tests"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 if str(EVALS) not in sys.path:
     sys.path.insert(0, str(EVALS))
+# For the module below. Last, so that ``conftest`` is still the evals' own.
+if str(TESTS) not in sys.path:
+    sys.path.append(str(TESTS))
+
+# What keeps the run off a Jarvis running beside it, which the tests share: its
+# log, its state, its prompts and recordings, the places it was found in. It
+# comes before ``helpers``, whose import loads the app. The hook fails an eval
+# that starts a program which would reach it, and the fixture leaves pytest its
+# own directories.
+import assistant_guard
+from assistant_guard import (  # noqa: F401
+    _pytest_keeps_its_own_directories, pytest_runtest_teardown,
+)
+
+assistant_guard.keep_the_run_off_it()
 
 from helpers import (
     MockConfig, JUDGE_MODEL, THE_USERS_DATA_HOME, judge_llm_unavailable_reason,
@@ -758,14 +774,13 @@ def _isolate_memory_core(_bac_a_sable, request, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _isolate_jarvis_state(_bac_a_sable, request, monkeypatch):
-    """Keep the evals' state changes off the live state file.
+    """Give each eval a state file and a process-wide holder of its own.
 
     The assistant's state (idle, listening, speaking, ...) is shared with the
-    desktop app through a file in the system temp directory, and the orb of a
-    running Jarvis polls it. An eval that drives the listener publishes to
-    it, so without this an eval run would move the orb of the app the
-    developer has open. Each eval gets its own file and a fresh process-wide
-    holder.
+    desktop app through a file in the temp directory. The run has a temp
+    directory of its own (``assistant_guard.py``), so none of the evals moves
+    the orb of an app the developer has open; this keeps one that drives the
+    listener from leaving its state to the next.
     """
     target = str(_bac_a_sable / f"state-{abs(hash(request.node.nodeid)):x}")
 
@@ -830,9 +845,8 @@ def real_model_config(_bac_a_sable, request, monkeypatch):
     the rest of the test (``fence_the_home``): ``HOME`` and ``USERPROFILE``
     name an empty folder in the sandbox. ``localFiles``, which roots itself
     at the home folder, reaches only that folder, and refuses the user's
-    files and the repository alike. The places the location helpers read
-    from their caches in the real home when imported are set aside, and
-    their cache files move into the sandbox. The settings are loaded before
+    files and the repository alike. The location helpers start from empty
+    caches, whose files are in the sandbox. The settings are loaded before
     the move, since the configuration file is found from the home folder;
     the guards that keep the user's data home out of the evals measure
     against the one the run started with (``THE_USERS_DATA_HOME``).

@@ -1,19 +1,26 @@
-"""The suite keeps off the assistant running beside it.
+"""The tests and the evals keep off the assistant running beside them.
 
-A developer runs the suite on the machine their own Jarvis runs on, and two of
-its files are within reach of every test. Its log is the file
-``JARVIS_DEBUG_FILE`` names, and a suite given that variable, and
-``JARVIS_VOICE_DEBUG``, appends its own lines there. Its state is a file in
-the system temp directory, which its orb and its face show: a test, or a
-program a test starts, that publishes a state there changes what they show.
+A developer runs both on the machine their own Jarvis runs on, where some of
+its files are within reach of what they run:
 
-``conftest.py`` blanks both variables and gives the run a temp directory of its
-own, before collection, so that nothing the suite runs is given the
-assistant's: not a test's body, not a wider fixture, not a program either
-starts. The guard in ``assistant_guard.py`` refuses a program whose environment
-leads it to the assistant all the same, and fails the test that started it.
-These tests hold both to that, and never put the developer's own files at
-stake: each uses stand-ins in a directory of its own.
+* its log, the file ``JARVIS_DEBUG_FILE`` names: a run given that variable, and
+  ``JARVIS_VOICE_DEBUG``, appends its own lines there;
+* its state, a file in the system temp directory which its orb and its face
+  show: a state published there changes what they show;
+* its prompts, which ``JARVIS_DUMP_PROMPTS`` has it keep below the home
+  directory, and its recordings, in the directory ``JARVIS_SAVE_AUDIO`` names:
+  a run given either adds its own;
+* the places it was found in, below the home directory too: the location module
+  reads them when it is imported and writes them after a lookup.
+
+``assistant_guard.py`` blanks the four variables and gives the run a temp
+directory of its own, before anything imports the app, so that nothing a run
+does is given the assistant's: not a test's body, not a wider fixture, not a
+program either starts. The places are the exception, kept from the run's own
+process alone. It then refuses a program whose environment leads it to the
+assistant all the same, and fails the test that started it. These tests hold it
+to that in both suites, and never put the developer's own files at stake: each
+uses stand-ins in a directory of its own.
 
 The assistant's crash files and its lock are within reach of the desktop app's
 own tests alone. ``test_desktop_app.py`` gives each of them a home of its own,
@@ -24,9 +31,11 @@ from __future__ import annotations
 
 import asyncio
 import ctypes.util
+import json
 import os
 import subprocess
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -36,10 +45,14 @@ import inner_session
 
 TESTS_DIR = Path(__file__).resolve().parent
 CASE = TESTS_DIR / "running_assistant_case.py"
+EVALS_CASE = TESTS_DIR.parent / "evals" / "running_assistant_eval_case.py"
+
+# The evals' report, asked for in the system temp directory as the launchers do.
+REPORT = "report.md"
 
 
 def run_a_session(*tests, **environment):
-    """A session under the suite's own ``conftest.py``, given its tests by path."""
+    """A session given its tests by path, under the ``conftest.py`` beside them."""
     return subprocess.run(
         [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-q", *map(str, tests)],
         cwd=TESTS_DIR.parent,
@@ -48,63 +61,127 @@ def run_a_session(*tests, **environment):
     )
 
 
-def test_the_guard_is_armed_for_every_test_in_this_suite(pytestconfig):
-    hooks = pytestconfig.hook.pytest_runtest_teardown.get_hookimpls()
+class StartedBesideIt:
+    """A session of one suite, started with every diagnostic on and a stand-in
+    for each thing of the assistant's: its log, its recordings, its temp
+    directory, and the home directory that holds its prompts and the places it
+    was found in."""
 
-    assert assistant_guard.pytest_runtest_teardown in [hook.function for hook in hooks]
-
-
-class TestASuiteStartedBesideIt:
-    """A session started with a stand-in for the assistant's log and one for
-    its temp directory."""
-
+    CASE: Path
     LOG = "a line of the assistant's own\n"
     STATE = "idle"
+    # The app reads back a place for as many minutes as its ``ttl``, and an
+    # address for an hour. It drops the rest, so it never writes a file back as
+    # it was. A day ahead is good however long the run takes to come to it.
+    EXPIRED = "2020-01-01T00:00:00+00:00"
+    GOOD = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+    PLACES = {
+        "location_cache.json": {
+            "203.0.113.42": {"data": {"city": "Port-Ondine"}, "ts": GOOD, "ttl": 60},
+            "203.0.113.43": {"data": {"city": "Val-Ondine"}, "ts": EXPIRED, "ttl": 60},
+        },
+        "cgnat_cache.json": {
+            "100.64.0.9": {"ts": GOOD, "resolved": "8.8.8.8"},
+            "100.64.0.10": {"ts": EXPIRED, "resolved": "8.8.4.4"},
+        },
+    }
 
     @pytest.fixture(scope="class")
-    def log(self, tmp_path_factory):
-        log = tmp_path_factory.mktemp("assistant") / "jarvis.log"
-        log.write_text(self.LOG, encoding="utf-8")
-        return log
+    def assistant(self, tmp_path_factory):
+        """The directory the stand-ins are in."""
+        assistant = tmp_path_factory.mktemp("assistant")
+        (assistant / "jarvis.log").write_text(self.LOG, encoding="utf-8")
+        (assistant / "recordings").mkdir()
+        (assistant / "temp").mkdir()
+        (assistant / "temp" / "jarvis_state").write_text(self.STATE, encoding="utf-8")
+        # A database no lookup can read. One that fails there writes both files
+        # as well.
+        (self.data(assistant) / "geoip").mkdir(parents=True)
+        (self.data(assistant) / "geoip" / "GeoLite2-City.mmdb").write_bytes(b"unreadable")
+        for name, places in self.PLACES.items():
+            (self.data(assistant) / name).write_text(json.dumps(places), encoding="utf-8")
+        return assistant
+
+    @staticmethod
+    def data(assistant):
+        return assistant / "home" / ".local" / "share" / "jarvis"
+
+    def given(self, assistant):
+        """What this suite's session is given besides."""
+        return {}
 
     @pytest.fixture(scope="class")
-    def temp_dir(self, tmp_path_factory):
-        temp_dir = tmp_path_factory.mktemp("temp")
-        (temp_dir / "jarvis_state").write_text(self.STATE, encoding="utf-8")
-        return temp_dir
-
-    @pytest.fixture(scope="class")
-    def session(self, log, temp_dir):
+    def session(self, assistant):
+        log, recordings = str(assistant / "jarvis.log"), str(assistant / "recordings")
+        temp_dir, home = str(assistant / "temp"), str(assistant / "home")
         return run_a_session(
-            CASE,
-            JARVIS_DEBUG_FILE=str(log), JARVIS_VOICE_DEBUG="1",
-            TMPDIR=str(temp_dir), TEMP=str(temp_dir), TMP=str(temp_dir),
-            ASSISTANTS_LOG=str(log), ASSISTANTS_TEMP_DIR=str(temp_dir),
+            self.CASE,
+            JARVIS_DEBUG_FILE=log, JARVIS_VOICE_DEBUG="1",
+            JARVIS_DUMP_PROMPTS="1", JARVIS_SAVE_AUDIO=recordings,
+            TMPDIR=temp_dir, TEMP=temp_dir, TMP=temp_dir,
+            HOME=home, USERPROFILE=home,
+            ASSISTANTS_LOG=log, ASSISTANTS_RECORDINGS=recordings,
+            ASSISTANTS_TEMP_DIR=temp_dir,
+            **self.given(assistant),
         )
 
-    def test_nothing_it_runs_is_given_the_log_the_debug_switch_or_the_temp_directory(
-        self, session
-    ):
+    def test_nothing_it_runs_is_given_any_of_it(self, session):
         assert session.returncode == 0, session.stdout[-6000:] + session.stderr[-2000:]
 
-    def test_the_log_is_as_it_was(self, session, log):
-        assert log.read_text(encoding="utf-8") == self.LOG
+    def test_the_log_is_as_it_was(self, session, assistant):
+        assert (assistant / "jarvis.log").read_text(encoding="utf-8") == self.LOG
 
-    def test_the_state_the_orb_and_the_face_show_is_as_it_was(self, session, temp_dir):
-        assert (temp_dir / "jarvis_state").read_text(encoding="utf-8") == self.STATE
+    def test_the_state_the_orb_and_the_face_show_is_as_it_was(self, session, assistant):
+        state = assistant / "temp" / "jarvis_state"
+
+        assert state.read_text(encoding="utf-8") == self.STATE
+
+    def test_no_prompt_is_added_to_its_own(self, session, assistant):
+        assert not (self.data(assistant) / "prompts").exists()
+
+    def test_no_sentence_is_added_to_its_recordings(self, session, assistant):
+        assert list((assistant / "recordings").iterdir()) == []
+
+    @pytest.mark.parametrize("name", PLACES)
+    def test_the_places_it_was_found_in_are_as_they_were(self, session, assistant, name):
+        kept = (self.data(assistant) / name).read_text(encoding="utf-8")
+
+        assert json.loads(kept) == self.PLACES[name]
 
     def test_the_temp_directory_keeps_only_what_pytest_keeps_of_its_last_runs(
-        self, session, temp_dir
+        self, session, assistant
     ):
-        left = sorted(path.name for path in temp_dir.iterdir() if path.name != "jarvis_state")
+        left = {path.name for path in (assistant / "temp").iterdir()} - {"jarvis_state", REPORT}
 
-        assert len(left) == 1 and left[0].startswith("pytest-of-"), left
+        assert len(left) == 1 and left.pop().startswith("pytest-of-"), left
+
+
+class TestTheTestsStartedBesideIt(StartedBesideIt):
+    CASE = CASE
+
+
+class TestTheEvalsStartedBesideIt(StartedBesideIt):
+    CASE = EVALS_CASE
+
+    def given(self, assistant):
+        return {
+            "EVAL_GENERATE_REPORT": "1",
+            "EVAL_REPORT_PATH": str(assistant / "temp" / REPORT),
+            # An endpoint with no address, so the judge is not asked for.
+            "EVAL_LLM_PROVIDER": "openai_compatible",
+            "EVAL_LLM_BASE_URL": "",
+        }
+
+    def test_the_report_is_written_where_it_is_asked_for(self, session, assistant):
+        report = (assistant / "temp" / REPORT).read_text(encoding="utf-8")
+
+        assert "Code of a test body" in report
 
 
 class TestTheGuard:
-    """The guard against stand-ins for the assistant's log and temp
-    directory. The program started here leaves a file behind, so one that is
-    refused is seen never to have started."""
+    """The guard against stand-ins for the assistant's own. The program started
+    here leaves a file behind, so one that is refused is seen never to have
+    started."""
 
     PROGRAM = [sys.executable, "-c", "open('started', 'w').close()"]
 
@@ -124,6 +201,20 @@ class TestTheGuard:
         )
         return temp_dir
 
+    @pytest.fixture
+    def recordings(self, tmp_path, monkeypatch):
+        recordings = tmp_path / "recordings"
+        monkeypatch.setattr(
+            assistant_guard, "_recordings", frozenset({assistant_guard.key(recordings)})
+        )
+        return recordings
+
+    @pytest.fixture
+    def home(self, tmp_path, monkeypatch):
+        home = tmp_path / "home"
+        monkeypatch.setattr(assistant_guard, "_homes", frozenset({assistant_guard.key(home)}))
+        return home
+
     def assert_refused(self, directory, reached, **given):
         """The program inherits the run's environment, or is given a copy of
         it with ``given`` in it."""
@@ -142,9 +233,56 @@ class TestTheGuard:
 
         self.assert_refused(tmp_path, "its log", JARVIS_DEBUG_FILE=str(detour))
 
+    def test_a_program_given_the_recordings_is_refused(self, recordings, tmp_path):
+        self.assert_refused(tmp_path, "its recordings", JARVIS_SAVE_AUDIO=str(recordings))
+
+    def test_a_program_that_dumps_prompts_in_its_home_is_refused(self, home, tmp_path):
+        self.assert_refused(
+            tmp_path, "its prompts",
+            **{"JARVIS_DUMP_PROMPTS": "1", assistant_guard.HOME_VARIABLE: str(home)},
+        )
+
+    def test_a_program_that_dumps_prompts_and_is_left_to_find_a_home_is_refused(
+        self, tmp_path, monkeypatch
+    ):
+        monkeypatch.delenv(assistant_guard.HOME_VARIABLE, raising=False)
+
+        self.assert_refused(tmp_path, "its prompts", JARVIS_DUMP_PROMPTS="1")
+
+    def test_a_program_in_its_home_that_dumps_no_prompt_starts(self, home, tmp_path):
+        env = {**os.environ, assistant_guard.HOME_VARIABLE: str(home)}
+
+        subprocess.run(self.PROGRAM, cwd=tmp_path, env=env, check=True, timeout=60)
+
+        assert (tmp_path / "started").exists()
+
+    def test_the_home_it_looks_at_is_the_one_a_program_finds(self, tmp_path):
+        shows_it = [sys.executable, "-c", "from pathlib import Path; print(ascii(str(Path.home())))"]
+        env = {**os.environ, assistant_guard.HOME_VARIABLE: str(tmp_path)}
+
+        found = subprocess.run(shows_it, env=env, capture_output=True, text=True, timeout=60)
+
+        assert found.stdout.strip() == ascii(str(tmp_path))
+
+    @pytest.mark.parametrize(
+        "variable", ["JARVIS_VOICE_DEBUG", "JARVIS_SAVE_AUDIO", "JARVIS_DUMP_PROMPTS"]
+    )
+    def test_a_program_a_dotenv_file_could_turn_a_diagnostic_on_for_is_refused(
+        self, tmp_path, monkeypatch, variable
+    ):
+        """``load_settings()`` fills in what a program was not given."""
+        monkeypatch.delenv(variable)
+
+        self.assert_refused(tmp_path, variable)
+
     @pytest.mark.parametrize("variable", assistant_guard.TEMP_DIR_VARIABLES)
     def test_a_program_given_the_temp_directory_is_refused(self, temp_dir, tmp_path, variable):
         self.assert_refused(tmp_path, "its temp directory", **{variable: str(temp_dir)})
+
+    @pytest.mark.skipif(os.name != "nt", reason="these are two variables elsewhere")
+    def test_a_program_given_it_under_a_name_in_another_case_is_refused(self, temp_dir, tmp_path):
+        """A Python program is left with the last of the two."""
+        self.assert_refused(tmp_path, "its temp directory", Temp=str(temp_dir))
 
     def test_a_program_that_inherits_the_temp_directory_is_refused(
         self, temp_dir, tmp_path, monkeypatch
@@ -196,7 +334,10 @@ class TestTheGuard:
 
     def test_an_environment_of_bytes_is_read_as_well(self, log, temp_dir):
         """POSIX takes one."""
-        given = {"JARVIS_DEBUG_FILE": log, "TMPDIR": temp_dir}
+        given = {
+            **dict.fromkeys(assistant_guard.SWITCHES, " "),
+            "JARVIS_DEBUG_FILE": log, "TMPDIR": temp_dir,
+        }
         in_bytes = {os.fsencode(name): os.fsencode(value) for name, value in given.items()}
 
         assert len(assistant_guard.reached_by(b"/usr/bin/python3", in_bytes)) == 2
@@ -211,12 +352,15 @@ class TestTheGuard:
         subprocess.run(self.PROGRAM, cwd=tmp_path, check=True, timeout=60)
         assert (tmp_path / "started").exists()
 
-    def test_a_program_given_a_log_and_a_temp_directory_of_its_own_starts(
-        self, log, temp_dir, tmp_path
+    def test_a_program_given_its_own_of_everything_starts(
+        self, log, recordings, home, temp_dir, tmp_path
     ):
         env = {
             **os.environ,
             "JARVIS_DEBUG_FILE": str(tmp_path / "own.log"),
+            "JARVIS_SAVE_AUDIO": str(tmp_path / "own recordings"),
+            "JARVIS_DUMP_PROMPTS": "1",
+            assistant_guard.HOME_VARIABLE: str(tmp_path),
             **dict.fromkeys(assistant_guard.TEMP_DIR_VARIABLES, str(tmp_path)),
         }
 

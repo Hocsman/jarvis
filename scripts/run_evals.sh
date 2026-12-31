@@ -46,6 +46,10 @@
 #   EVAL_MEMORY_EXTRACTOR_ROUNDS - Rounds of that comparison (default: 3)
 #   PYTHON              - Interpreter to run pytest with (default: the first
 #                         of python3 / python found on PATH)
+#
+# JARVIS_DEBUG_FILE, JARVIS_VOICE_DEBUG, JARVIS_DUMP_PROMPTS and
+# JARVIS_SAVE_AUDIO have no effect here: evals/conftest.py blanks them, so a
+# run writes nothing to the files of a Jarvis running beside it.
 
 set -e
 

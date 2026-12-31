@@ -1,8 +1,6 @@
-import atexit
 import gc
 import ipaddress
 import os
-import shutil
 import socket
 import sys
 import tempfile
@@ -26,11 +24,14 @@ from native_guard import _no_native_inference  # noqa: F401
 import config_guard
 from config_guard import _no_real_user_config, _real_user_config  # noqa: F401
 
-# The guard that refuses a program given the log or the temp directory of a
-# Jarvis running beside the suite, and the hook that fails the test it was
-# started in. It lives in its own module for the same reason.
+# What keeps the run off a Jarvis running beside it, the hook that fails a test
+# which starts a program that would reach it, and the fixture that leaves
+# pytest its own directories. It lives in its own module for the same reason,
+# and because the evals share it.
 import assistant_guard
-from assistant_guard import pytest_runtest_teardown  # noqa: F401
+from assistant_guard import (  # noqa: F401
+    _pytest_keeps_its_own_directories, pytest_runtest_teardown,
+)
 
 # Robustly locate repository root (directory containing src/jarvis)
 _this_file = Path(__file__).resolve()
@@ -138,19 +139,6 @@ class MockConfig:
             self.llm_base_url = self.ollama_base_url
         if not self.embedding_model:
             self.embedding_model = self.ollama_embed_model
-
-
-@pytest.fixture(scope="session", autouse=True)
-def _pytest_keeps_its_own_directories(tmp_path_factory):
-    """Leave pytest's directories in the system temp directory.
-
-    pytest keeps those of the last runs there, for a look at what a failed
-    test left behind. Made in the run's own temp directory, they would go with
-    it when the run ends.
-    """
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(tempfile, "tempdir", _system_temp_dir)
-        tmp_path_factory.getbasetemp()
 
 
 @pytest.fixture(scope="session")
@@ -550,46 +538,8 @@ def pytest_configure(config):
         # collection, so a module that probes a server at import is covered.
         sys.addaudithook(_refuse_the_network)
         _network_guard_installed = True
-    _keep_the_run_off_the_running_assistant()
+    assistant_guard.keep_the_run_off_it()
     _give_the_run_a_config_home()
-
-
-# The temp directory the run started with, and the run's own, made in it.
-_system_temp_dir: Optional[str] = None
-_run_temp_dir: Optional[str] = None
-
-
-def _keep_the_run_off_the_running_assistant() -> None:
-    """Put a Jarvis running beside the suite out of its reach, before
-    anything imports ``jarvis``.
-
-    Its log is the file ``JARVIS_DEBUG_FILE`` names, which ``jarvis.debug``
-    reads once, at import, and ``JARVIS_VOICE_DEBUG`` turns on the lines that
-    go there. The run has both blank, which the app reads as unset. Were they
-    absent, ``load_settings()`` would fill them in, here or in a program a
-    test starts, from a ``.env`` found above the app's code, where a
-    developer may keep them; and a Windows program does not inherit an empty
-    one.
-
-    Its state is a file in the temp directory, which its orb and its face
-    show. The run gets a temp directory of its own, for this process and for
-    every program it starts.
-
-    The guard takes what it protects first, from the environment the run
-    started in.
-    """
-    global _system_temp_dir, _run_temp_dir
-    assistant_guard.arm()
-    for name in assistant_guard.DEBUG_VARIABLES:
-        os.environ[name] = " "
-    _system_temp_dir = tempfile.gettempdir()
-    _run_temp_dir = tempfile.mkdtemp(prefix="jarvis-tests-")
-    # When the process ends rather than the session: what a thread left
-    # running does in between stays there.
-    atexit.register(shutil.rmtree, _run_temp_dir, ignore_errors=True)
-    for name in assistant_guard.TEMP_DIR_VARIABLES:
-        os.environ[name] = _run_temp_dir
-    tempfile.tempdir = _run_temp_dir
 
 
 def _give_the_run_a_config_home() -> None:
@@ -609,7 +559,7 @@ def _give_the_run_a_config_home() -> None:
     config_guard.arm()
     from jarvis.config import default_config_path
 
-    os.environ["XDG_CONFIG_HOME"] = os.path.join(_run_temp_dir, "config")
+    os.environ["XDG_CONFIG_HOME"] = os.path.join(tempfile.gettempdir(), "config")
     os.environ["JARVIS_CONFIG_PATH"] = str(default_config_path())
 
 
@@ -917,6 +867,25 @@ def hop():
     redirect walk. The files that walk redirects share this one double
     rather than each keeping a copy, since two copies drift."""
     return _Hop
+
+
+@pytest.fixture
+def web_through_requests_get(monkeypatch):
+    """The web tools ask through ``requests.get``, which the test replaces
+    with the answers it wants. They ask through ``public_http.get``, which
+    opens a connection of its own to judge where it leads, and
+    ``test_web_tools_connect_where_they_checked.py`` holds it to that. What
+    a tool does with an answer needs no connection. Both module identities,
+    as everywhere in this file."""
+    import importlib
+
+    import requests
+
+    def get(url, *, chosen_here=False, **kwargs):
+        return requests.get(url, **kwargs)
+
+    for path in ("jarvis.tools.public_http", "src.jarvis.tools.public_http"):
+        monkeypatch.setattr(importlib.import_module(path), "get", get)
 
 
 @pytest.fixture

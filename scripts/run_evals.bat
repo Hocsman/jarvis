@@ -49,6 +49,10 @@ REM   EVAL_MEMORY_EXTRACTOR_ROUNDS - Rounds of that comparison (default: 3)
 REM   PYTHON              - Interpreter to run pytest with (default: the mamba
 REM                         environment of this checkout)
 REM
+REM JARVIS_DEBUG_FILE, JARVIS_VOICE_DEBUG, JARVIS_DUMP_PROMPTS and
+REM JARVIS_SAVE_AUDIO have no effect here: evals/conftest.py blanks them, so a
+REM run writes nothing to the files of a Jarvis running beside it.
+REM
 REM Exit code: pytest's own. 0 means every eval passed, 1 that some failed.
 REM Any other code means the suite did not run (5: nothing collected, 4: bad
 REM arguments, 9009: the interpreter could not be executed), and nothing was

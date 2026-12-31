@@ -452,7 +452,11 @@ def _build_field_metadata() -> List[FieldMeta]:
       "Audio block size for processing",
       "timing", "float", min_val=0.5, max_val=10.0, step=0.5, suffix="s")
     f("voice_collect_seconds", "Collect Window",
-      "Time to collect speech after wake word",
+      "Silence that ends your question (longer delays every answer)",
+      "timing", "float", min_val=1.0, max_val=30.0, step=0.5, suffix="s")
+    f("voice_question_wait_seconds", "Wait for a Question",
+      "Silence allowed before you begin a question, after the wake word "
+      "said alone (never less than the Collect Window)",
       "timing", "float", min_val=1.0, max_val=30.0, step=0.5, suffix="s")
     f("voice_max_collect_seconds", "Max Collect Window",
       "Maximum time to collect continuous speech",

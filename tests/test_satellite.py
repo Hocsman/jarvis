@@ -1704,6 +1704,23 @@ class TestTheRobotHasTheFloor:
 
         assert room.questions() == [(SATELLITE_ORIGIN, "Jarvis, monte le son")]
 
+    def test_nor_is_it_taken_for_the_question_the_computer_waits_for(self, room):
+        """He calls her by her name alone, and the computer waits for his
+        question. He wakes the robot and asks it there: the computer has
+        nothing to stop, so it does not read what he says."""
+        from test_hot_window_input import _whisper_hears
+
+        called = time.time()
+        _whisper_hears(room.listener, "Jarvis ?", started=called - 1, level=0.02, closed=called)
+        robot = room.robot()
+        assert room.listener.state_manager.is_collecting()
+
+        room.computer_hears("Quelle heure est-il ?")
+        room.robot_hears(robot)
+
+        assert room.questions() == [(SATELLITE_ORIGIN, "Quelle heure est-il ?")]
+        room.listener.model.transcribe.assert_called_once()
+
     @pytest.mark.parametrize("robot_awake", [False, True])
     def test_nor_is_it_taken_for_a_reply_to_the_computer(self, room, robot_awake):
         """Just after the computer has spoken, it needs no name to answer."""

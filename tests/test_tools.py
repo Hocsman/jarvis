@@ -135,6 +135,7 @@ def test_local_files_write_append_delete(tmp_path, tools_unrestricted):
 
 
 @pytest.mark.unit
+@pytest.mark.usefixtures("web_through_requests_get")
 def test_fetch_web_page_success(monkeypatch, public_dns):
     """Test fetchWebPage tool with a mocked successful response."""
     import jarvis.tools.builtin.fetch_web_page as fetch_mod

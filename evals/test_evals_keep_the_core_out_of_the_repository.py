@@ -19,9 +19,10 @@ into the sandbox too, so a tool that reads it reaches none of the user's
 files, and the guards here keep watching the data home the run started
 with. The model is the thing under test; the user's life is not part of it.
 
-Nor does an eval move the orb of a running Jarvis: the assistant's state
-reaches the desktop app through a file in the system temp directory, and
-the harness gives each eval its own.
+Nor does an eval start from the state another left: the assistant's state
+reaches the desktop app through a file in the temp directory, and the
+harness gives each eval its own. The run's own temp directory is what keeps
+the orb of a running Jarvis still (``tests/assistant_guard.py``).
 
 These are not evals: they call no model, and they run wherever the evals
 do, which is exactly where the guards have to hold.
@@ -432,19 +433,19 @@ def test_the_eval_report_never_enters_the_repository():
     )
 
 
-# ── The running assistant's state, left alone ────────────────────────
+# ── The assistant's state, a file for each eval ──────────────────────
 #
 # The assistant's state (idle, listening, speaking, ...) reaches the
-# desktop app through a file in the system temp directory, which the orb of
-# a running Jarvis polls. An eval that drives the listener publishes to it,
-# so the harness gives each eval its own file.
+# desktop app through a file in the temp directory. An eval that drives the
+# listener publishes to it and would leave its state to the next, so the
+# harness gives each eval its own file.
 
 
 @pytest.mark.unit
-def test_a_state_an_eval_publishes_never_reaches_the_running_apps_file(tmp_path, monkeypatch):
-    """Measured against a temp directory of the test's own, so the file it
-    watches is never the developer's. The state holder starts afresh, as
-    it does in a new process."""
+def test_a_state_an_eval_publishes_never_reaches_the_file_the_others_share(tmp_path, monkeypatch):
+    """Measured against a temp directory of the test's own, where nothing
+    else publishes. The state holder starts afresh, as it does in a new
+    process."""
     import tempfile
     import jarvis.state as state
 
@@ -454,5 +455,5 @@ def test_a_state_an_eval_publishes_never_reaches_the_running_apps_file(tmp_path,
     state.get_jarvis_state().set_state(state.JarvisState.LISTENING)
 
     assert not (tmp_path / "jarvis_state").exists(), (
-        "an eval published to the file the orb of a running Jarvis reads"
+        "an eval published to the file the others start from"
     )
