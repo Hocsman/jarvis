@@ -56,9 +56,9 @@ The desktop app also publishes one value, `ASLEEP`, when the daemon stops and wh
 ## Tests
 
 - `tests/test_jarvis_state.py`: the holder's contract (starts asleep, shared through the file, falls back, never raises, publishes stay ordered under concurrency) and the headless import guarantee, checked in a clean interpreter.
-- `tests/test_the_suite_keeps_off_the_running_assistant.py`: what a test run publishes outside a test, the programs its tests start included, goes to the run's own temp directory, never to the file of an app the developer has open.
+- `tests/test_the_suite_keeps_off_the_running_assistant.py`: what a run of the tests or of the evals publishes outside a test, the programs it starts included, goes to the run's own temp directory, never to the file of an app the developer has open.
 - `tests/test_the_pipeline_publishes_its_state.py` and `TestTheListenerPublishesItsState` in `tests/test_hot_window_input.py`: each stage publishes the state it enters, read back through the same reader a viewer uses.
 - `tests/test_his_question_cuts_her_reply.py`: his question over her voice cuts her reply and leaves `LISTENING` while his question is collected.
 - `tests/test_a_turn_without_a_reply.py`: a turn the engine fails goes through the states a reply goes through, and one no hot window follows ends on `IDLE`, unless he has started something since.
 - `TestHerNameAloneThenSilence` in `tests/test_hot_window_input.py`, and the tests on her name alone and on what follows a stop in `tests/test_elle_entend_pendant_qu_elle_reflechit.py`: a question that ends with nothing in it ends on what she is doing, a reply that was stopped keeps neither the tune nor `THINKING`, and its end, or its failure, leaves the tune and the state of a question asked since alone.
-- `tests/conftest.py` gives every test its own state file, and `evals/conftest.py` every eval, so a run never moves the orb of an app the developer has open; `evals/test_evals_keep_the_core_out_of_the_repository.py` checks it for the evals.
+- `tests/conftest.py` gives every test its own state file, and `evals/conftest.py` every eval, so none starts from the state another left; `evals/test_evals_keep_the_core_out_of_the_repository.py` checks it for the evals.

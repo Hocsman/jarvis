@@ -704,14 +704,9 @@ def settings_for_the_real_model(monkeypatch, sandbox):
     return settings
 
 
-# Where the location helpers name their cache files, which they read into
-# memory when imported.
-_LOCATION_MODULES = ("jarvis.utils.location", "src.jarvis.utils.location")
-
-
 def fence_the_home(monkeypatch, sandbox):
     """Point the home folder at an empty one inside ``sandbox`` until the
-    test ends, and set aside what was read from the real one.
+    test ends, and set aside the places looked up so far.
 
     Settings do not fence the file system. ``localFiles`` roots itself at
     the home folder; with the home moved, ``~`` is the sandbox's, and a
@@ -719,32 +714,23 @@ def fence_the_home(monkeypatch, sandbox):
     refused. ``os.path.expanduser`` reads ``HOME`` on POSIX and
     ``USERPROFILE`` on Windows, so both move.
 
-    The location helpers name their cache files from the home folder and
-    read the places the user was last found into memory when they are
-    imported, so moving the home after that leaves both. The weather tool
-    asks them for a place whether location is on or not. For this test
-    they start from empty caches whose files are in the sandbox. They are
-    imported before the home moves: imported under the fence, they would
-    keep the sandbox's files for every test after this one.
+    The location helpers name their cache files from the home folder when
+    they are imported, so moving it leaves them where they are. The weather
+    tool asks them for a place whether location is on or not. The run
+    starts without the places the user was found in
+    (``tests/assistant_guard.py``); for this test they start from empty
+    caches in the sandbox, so none is answered from a place an earlier eval
+    looked up.
 
     Returns the home the test runs in.
     """
-    import importlib
     from pathlib import Path
+
+    from assistant_guard import keep_the_places_looked_up_in
 
     home = Path(sandbox) / "maison"
     home.mkdir(parents=True, exist_ok=True)
-    caches = home / ".local" / "share" / "jarvis"
-
-    for name in _LOCATION_MODULES:
-        try:
-            module = importlib.import_module(name)
-        except ImportError:
-            continue
-        monkeypatch.setattr(module, "_location_cache", {})
-        monkeypatch.setattr(module, "_cgnat_resolution_cache", {})
-        monkeypatch.setattr(module, "_LOCATION_CACHE_FILE", caches / "location_cache.json")
-        monkeypatch.setattr(module, "_CGNAT_CACHE_FILE", caches / "cgnat_cache.json")
+    keep_the_places_looked_up_in(home / ".local" / "share" / "jarvis", monkeypatch.setattr)
 
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))

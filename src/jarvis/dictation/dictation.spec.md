@@ -81,7 +81,10 @@ After transcription, text passes through these stages in order:
 
 - **`pynput`** for global hotkey detection (cross-platform).
 - **Clipboard-based paste** (`Ctrl+V` / `Cmd+V`) for text insertion — more
-  reliable than character-by-character typing, handles Unicode.
+  reliable than character-by-character typing, handles Unicode. On Windows
+  the write is tested on a real clipboard, that of a window station the test
+  makes, so the developer's keeps what it holds
+  (`tests/windows_clipboard_child.py`).
 - **Shared Whisper model** via lazy reference (`lambda: voice_thread.model`)
   and backend info — no double memory usage. It transcribes in
   `whisper_language` when one is named, as the listener does, and detects

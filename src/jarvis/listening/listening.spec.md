@@ -998,6 +998,10 @@ The capture sits before the empty-transcript return and never raises:
 the listener's loop reads the audio queue on a deadline, and a capture
 that threw would cost the sentence it was meant to record.
 
+A run of `tests/` or of `evals/` blanks the variable for itself and for
+every program it starts, so nothing a test says joins the corpus
+(`tests/test_the_suite_keeps_off_the_running_assistant.py`).
+
 `scripts/asr_bench.py` scores such a corpus across recognisers, reporting
 word and character error rates alongside recall on the declared keywords.
 
