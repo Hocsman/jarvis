@@ -830,7 +830,7 @@ class ChatterboxTTS:
         finally:
             self._is_speaking.clear()
             
-            # Speech ended (nothing is published: the daemon manages what follows)
+            # Speech ended (nothing is published: what follows is the listener's call)
             self._notify_speaking_state(False)
             
             # Call completion callback if set and not interrupted
@@ -844,8 +844,8 @@ class ChatterboxTTS:
     def _notify_speaking_state(self, is_speaking: bool) -> None:
         """Publish SPEAKING when speech starts.
 
-        When speaking ends the state is left alone: the daemon manages the
-        transition out of SPEAKING.
+        When speaking ends the state is left alone: what follows her speech
+        is the listener's call.
         """
         if is_speaking:
             debug_log("setting state to SPEAKING (chatterbox)", "tts")

@@ -133,9 +133,8 @@ def test_the_text_is_unchanged_by_the_journey(nom):
 
 @pytest.mark.parametrize("nom", MOTEURS)
 def test_a_callback_with_no_text_fires_once_everything_queued_has_been_said(nom):
-    """A streamed reply whose last sentence ends on punctuation leaves no
-    tail, so the completion callback has nothing to ride on. It gets an
-    item of its own: empty text, one callback, spoken after the rest.
+    """The end of a reply is an item of its own: empty text, one callback,
+    reached after the rest, whether or not its last sentence left a tail.
 
     Without it the hot window would have to open on the last *chunk*,
     which the streaming path cannot identify while it is still streaming.

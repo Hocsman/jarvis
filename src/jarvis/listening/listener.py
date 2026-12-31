@@ -938,6 +938,9 @@ class VoiceListener(threading.Thread):
         self.is_speech_active = False
         # An utterance closed and not yet handled (see `hearing_now`).
         self._handling_utterance = False
+        # She has shown that she heard it, and it is not decided yet
+        # whether it is for her (`_show_he_is_heard`).
+        self._he_is_heard = False
         self._silence_frames = 0
         self._utterance_frames: list = []
         self._samplerate = int(getattr(self.cfg, "sample_rate", 16000))
@@ -1052,6 +1055,7 @@ class VoiceListener(threading.Thread):
         that reply's, and it plays on."""
         if not self._a_reply_is_on_its_way():
             self._silence_the_tune()
+        self._he_is_heard = False
         self._show_what_goes_on(JarvisState.LISTENING)
 
     def _drop_the_turns_tune(self) -> None:
@@ -1081,19 +1085,21 @@ class VoiceListener(threading.Thread):
         return self._is_thinking_tune_active() or bool(
             self.tts is not None and self.tts.is_speaking())
 
-    def _publish_listening_state(self) -> None:
-        """Publish LISTENING as the assistant's state."""
+    def _show_he_is_heard(self) -> None:
+        """Publish LISTENING for what he has just said, which may be for her:
+        it is shown until it is collected, left out or read as a stop."""
+        self._he_is_heard = True
         get_jarvis_state().set_state(JarvisState.LISTENING)
 
     def _what_goes_on(self) -> JarvisState:
         """What there is to show once something is over: he dictates, she
-        speaks, he asks a question, she prepares an answer, a hot window is
-        open, or none of it."""
+        speaks, he asks a question or may just have, she prepares an answer,
+        a hot window is open, or none of it."""
         if self._dictation_active:
             return self._dictation_step
         if self._her_end_will_be_told and self._her_voice_plays():
             return JarvisState.SPEAKING
-        if self.state_manager.is_collecting():
+        if self.state_manager.is_collecting() or self._he_is_heard:
             return JarvisState.LISTENING
         if self._an_answer_is_prepared():
             return JarvisState.THINKING
@@ -1399,14 +1405,14 @@ class VoiceListener(threading.Thread):
 
                 # Non-echo (or salvaged) in hot window — start beep
                 self._start_thinking_tune()
-                self._publish_listening_state()
+                self._show_he_is_heard()
                 debug_log("early beep: hot window active", "voice")
             else:
                 # Not in hot window — check for wake word
                 if self._carries_the_wake_word(text_lower):
                     self._wake_timestamp = utterance_start_time
                     self._start_thinking_tune()
-                    self._publish_listening_state()
+                    self._show_he_is_heard()
                     debug_log("early beep: wake word detected", "voice")
 
         speaking = self._her_voice_plays()
@@ -2761,6 +2767,7 @@ class VoiceListener(threading.Thread):
         `_surely_asked_her`) cuts the reply she is saying when it may be cut
         (`_her_reply_may_be_cut`), and the thinking tune says it was taken.
         Taken while her voice goes on, the chime says so."""
+        self._he_is_heard = False  # His question shows it from now on
         heard = self._hearing
         self._last_transcript, self._last_heard_at = heard.words, heard.ended_at
         if holds_words(self.state_manager.get_pending_query()):
@@ -2890,8 +2897,9 @@ class VoiceListener(threading.Thread):
     def _an_answer_is_prepared(self) -> bool:
         """Whether an answer of hers is still to be written: a reply is on
         its way, and the engine is not done with the turn in hand, or another
-        waits behind it. Read without `_speech_lock`, which is held while
-        publishing: the turn in hand first, then the count (`_take_turn`)."""
+        waits behind it. Read without `_speech_lock`, which a stop holds while
+        the sound library cuts her voice: no publish waits for that. The turn
+        in hand first, then the count (`_take_turn`)."""
         in_hand = self._turn_in_hand
         written = in_hand is not None and in_hand.written
         return self._a_reply_is_on_its_way() and self._replies_owed > int(written)
@@ -2906,6 +2914,7 @@ class VoiceListener(threading.Thread):
             self._silence_speech()
         if self.state_manager.is_collecting():
             self.state_manager.clear_collection()
+        self._he_is_heard = False
         self._silence_the_tune()
         self._show_what_goes_on(JarvisState.SPEAKING, JarvisState.THINKING, JarvisState.LISTENING)
         debug_log("stopped: the reply in hand and the ones waiting are not said", "voice")
@@ -5010,6 +5019,7 @@ class VoiceListener(threading.Thread):
         try:
             self._read_utterance()
         finally:
+            self._he_is_heard = False
             self._handling_utterance = False
 
     def _read_utterance(self) -> None:

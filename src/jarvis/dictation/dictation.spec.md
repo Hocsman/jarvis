@@ -54,7 +54,8 @@ The published state therefore moves through three distinct values across a
 dictation cycle: `DICTATING` while recording, `DICTATION_PROCESSING` while the
 captured audio is being transcribed / post-processed / pasted, then what goes
 on once the cycle completes: `IDLE`, or `SPEAKING` or `THINKING` when she is
-saying a reply or preparing one, which a dictation does not stop
+saying a reply or preparing one, which a dictation does not stop, or
+`LISTENING` when a question he was asking is still being collected
 (`state.spec.md`, "What ends takes down its own state"). A front end reading it
 can show the user that their voice input has been accepted and is being
 processed.
@@ -114,7 +115,8 @@ After transcription, text passes through these stages in order:
   (`on_dictation_start`, `on_dictation_processing_start`, `on_dictation_end`,
   wired by `start_dictation` in the daemon). The listener holds the flag and
   publishes the states, no hot window is open or opens while he dictates, and
-  what he was saying as he pressed the key ends there (`listening.spec.md`,
+  what he was saying as he pressed the key ends there, so what he says after
+  the dictation is not taken for the rest of it (`listening.spec.md`,
   "Hot Window Mode").
 - **No PortAudio work on the pynput hook thread.** The hotkey callbacks only
   flip state; stream open/start runs on a worker thread (`_begin_recording`).

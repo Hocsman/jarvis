@@ -275,6 +275,24 @@ def test_a_turn_is_over_once_what_it_ends_on_is_shown(listener, monkeypatch):  #
     assert owed == [1]
 
 
+def test_a_turn_that_is_over_never_counts_as_one_she_prepares(listener):  # noqa: F811
+    """Looked at from another thread at any point of its end."""
+    prepared = []
+
+    class Watched(type(listener)):
+        def __setattr__(self, name, value):
+            super().__setattr__(name, value)
+            if name in ("_replies_owed", "_turn_in_hand") and ended:
+                prepared.append(self._an_answer_is_prepared())
+
+    ended = []
+    listener.__class__ = Watched
+
+    _he_asks(listener, lambda *_args, **_kwargs: ended.append(True))
+
+    assert prepared == [False, False]
+
+
 def test_a_stop_as_she_begins_to_speak_ends_idle_once_the_turn_is_over(
         listener, voice, published, monkeypatch):  # noqa: F811
     """The stop shows idle first, and SPEAKING lands behind it. The model is
@@ -314,6 +332,20 @@ def test_a_stop_silences_the_tune_at_once(listener, tune):  # noqa: F811
     _he_asks(listener, engine)
 
     assert playing == [False]
+
+
+def test_a_stop_said_with_her_name_leaves_her_idle(listener):  # noqa: F811
+    """With no tune playing, her name shows LISTENING before it is known for
+    a stop."""
+    shown = []
+
+    def engine(*_args, **_kwargs):
+        listener._process_transcript("jarvis stop", utterance_energy=0.02)
+        shown.append(_shown())
+
+    _he_asks(listener, engine)
+
+    assert shown == [IDLE]
 
 
 # ── She wakes up, and is put to sleep ──────────────────────────────────
@@ -824,6 +856,56 @@ def test_a_window_whose_time_has_just_come_does_not_open_over_a_dictation(listen
     assert _shown() == DICTATING
 
 
+def test_a_window_closed_as_it_opens_is_closed(listener, monkeypatch):  # noqa: F811
+    """He holds the key between the moment its time comes and its opening."""
+    windows = listener.state_manager
+    windows.schedule_hot_window_activation()
+    timer = windows._hot_window_activation_timer
+    timer.cancel()
+    lock, closes = windows._state_lock, [threading.Thread(target=windows.close_hot_window)]
+
+    class HeldUp:
+        def __enter__(self):
+            if threading.current_thread() is opens and not closes[0].ident:
+                closes[0].start()
+                closes[0].join(0.3)  # as far as it gets before it opens
+            return lock.__enter__()
+
+        def __exit__(self, *exc):
+            return lock.__exit__(*exc)
+
+    opens = threading.Thread(target=timer.function)
+    monkeypatch.setattr(windows, "_state_lock", HeldUp())
+
+    opens.start()
+    opens.join(WAIT)
+    closes[0].join(WAIT)
+
+    assert not windows.is_hot_window_active()
+
+
+@pytest.mark.parametrize("he, shown", [
+    pytest.param(lambda her: her.dictation_started(), DICTATING, id="holds-the-key"),
+    pytest.param(lambda her: her.dictation_processing(), PASTING, id="lets-go-of-it"),
+])
+def test_a_step_of_his_dictation_is_known_before_it_is_shown(
+        listener, monkeypatch, he, shown):  # noqa: F811
+    """Her microphone is first heard right after it."""
+    listener._dictation_active = shown == PASTING
+    manager = get_jarvis_state()
+    publish, hears = manager.set_state, iter([listener._announce_listening])
+
+    def set_state(state):
+        publish(state)
+        next(hears, lambda: None)()
+
+    monkeypatch.setattr(manager, "set_state", set_state)
+
+    he(listener)
+
+    assert _shown() == shown
+
+
 def test_a_window_that_opens_as_he_presses_the_key_leaves_his_dictation_shown(
         listener, monkeypatch):  # noqa: F811
     """She shows that he dictates, its time comes, and she closes it."""
@@ -984,6 +1066,18 @@ def test_a_dictation_ends_on_what_she_is_saying(listener, voice, he_stopped_her)
     assert _shown() == SPEAKING
 
 
+def test_a_dictation_ends_on_what_she_says_over_his_question(listener, voice):  # noqa: F811
+    voice.hold_playback = True
+    listener.enqueue_reply(_REMINDER)
+    assert _wait_for(lambda: voice.heard == [_REMINDER])
+    _he_calls_her(listener)
+    listener.dictation_started()
+
+    listener.dictation_ended()
+
+    assert _shown() == SPEAKING
+
+
 def test_a_dictation_ends_on_the_answer_she_prepares(listener):  # noqa: F811
     shown = []
 
@@ -1131,8 +1225,40 @@ def test_words_not_for_her_read_once_her_window_is_over_leave_her_idle(
     assert _shown() == IDLE
 
 
+def test_words_her_window_closes_over_stay_shown_until_they_are_read(
+        listener, he_says_something):  # noqa: F811
+    """Its time runs out before the judge has said whether they are for her."""
+    shown = []
+
+    def its_time_runs_out():
+        listener.state_manager.expire_hot_window()
+        shown.append(_shown())
+
+    listener.state_manager.schedule_hot_window_activation()
+    assert _wait_for(lambda: _shown() == LISTENING)
+
+    he_says_something("attends, je suis au téléphone", meanwhile=its_time_runs_out)
+
+    assert shown == [LISTENING]
+    assert _shown() == IDLE, "they were not for her"
+
+
 def test_her_name_said_of_her_leaves_her_idle(he_says_something):
     he_says_something("jarvis is a cool name")
+
+    assert _shown() == IDLE
+
+
+def test_words_she_fails_to_read_are_not_shown_after_the_next_ones(
+        listener, monkeypatch):  # noqa: F811
+    _install_intent_judge(listener, None).judge.side_effect = RuntimeError("the judge broke")
+    monkeypatch.setattr(listener, "_read_utterance", lambda: listener._process_transcript(
+        "jarvis quel temps fait-il", utterance_energy=0.02))
+    with pytest.raises(RuntimeError):
+        listener._finalize_utterance()
+    assert _shown() == LISTENING
+
+    _he_asks(listener, _engine(reply=None))
 
     assert _shown() == IDLE
 
@@ -1266,6 +1392,15 @@ def test_an_answer_that_leaves_her_nothing_to_say_aloud_ends_idle(
     assert voice.synthesised == []
     assert SPEAKING not in published
     assert _wait_for(lambda: published[-1] == IDLE), f"she is shown {published[-1].value}"
+
+
+def test_a_blank_answer_ends_idle(listener, voice):  # noqa: F811
+    _he_asks(listener, _engine(reply=" \n"))
+    _she_has_said_all_she_had_to(voice)
+
+    assert voice.synthesised == []
+    assert not _wait_for_hot_window_active(listener)
+    assert _shown() == IDLE
 
 
 # ── What a restart for new code goes by ────────────────────────────────

@@ -35,8 +35,8 @@ What she does overlaps. He asks his next question while she answers the last one
 What it puts there is what goes on (`_show_what_goes_on` in the listener), the first of these that holds:
 
 1. he dictates: `DICTATING`, then `DICTATION_PROCESSING` once he has let go of the key;
-2. she speaks: `SPEAKING`;
-3. his question is being collected: `LISTENING`;
+2. she speaks, and the end of it will be told: `SPEAKING`. A stop, or a failure on the way to her voice, takes `SPEAKING` down at once, though her engine may take a moment more to be silent;
+3. his question is being collected, or what he has just said may be one, and its beep has shown that she heard it: `LISTENING`;
 4. she prepares an answer: `THINKING`. The turn whose reply the engine has finished writing counts no more, and neither does one stopped since it was handed over, though the engine may still be finishing it;
 5. a hot window is open: `LISTENING`;
 6. nothing: `IDLE`.
@@ -57,7 +57,7 @@ A reply his question cuts takes nothing down: the question publishes `LISTENING`
 - **A reply her voice cannot say ends too.** An engine publishes `SPEAKING` as it takes a text up, before it knows whether it can synthesise it, and reports nothing of a text it could not say. The listener learns that her reply is over from the marker queued behind it (`output/tts.spec.md`), which is reached either way. When her voice could not say the last words of the reply, no hot window opens: he has nothing to follow up on.
 - **When no hot window follows.** So end a reply her voice could not say, a turn the reply engine ends on no reply, a failure that follows another (`listening.spec.md`), and any turn while her voice is turned off, the hot window is turned off (`hot_window_enabled`), the microphone is waited for or he dictates.
 - **While the microphone is waited for** (`listening.spec.md`, Capture format and health) nothing hears a follow-up. Waiting publishes nothing of its own. At start-up `ASLEEP` stands until the first capture, except that a reminder or a report she speaks meanwhile publishes `SPEAKING`, then `IDLE` when it ends, and a dictation ends on `IDLE`. A microphone lost mid-session changes nothing here: a question being collected or a hot window open at the loss still ends on time.
-- **A dictation closes the hot window.** The one open ends, and the one about to open does not (`listening.spec.md`, Hot Window Mode). When the dictation ends, what goes on is shown: her voice, or the answer she prepares.
+- **A dictation closes the hot window.** The one open ends, and the one about to open does not (`listening.spec.md`, Hot Window Mode). When the dictation ends, what goes on is shown: her voice, the question he was asking, or the answer she prepares.
 - **His question ends on what she is doing.** Handed over, it waits for her to be silent, and she is `SPEAKING`, or its answer is prepared, and she is `THINKING`. Asked again before its answer, it is answered once (`listening.spec.md`, "The Microphone Is Always Read"), and she is shown at the first.
 - **A question that ends with nothing in it** is her name alone: it opens a question with nothing in it yet, and `LISTENING` is published while she waits for it (`listening.spec.md`, Wake Word Mode). The hot window of a reply that ends meanwhile takes the wait's place. When his silence runs out with nothing collected, she goes back to what she was doing.
 

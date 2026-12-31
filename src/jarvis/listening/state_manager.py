@@ -174,7 +174,7 @@ class StateManager:
         else:
             debug_log(f"collection cleared: '{query}'", "state")
 
-        # Note: Don't set the published state here - it will be set to THINKING or ASLEEP by caller
+        # Nothing is published here: the caller shows what goes on
 
         return query
 
