@@ -3179,8 +3179,8 @@ class TestAChimeWhenSheTakesHisQuestionWhileSheSpeaks:
 
     @patch("builtins.print")
     def test_no_chime_for_words_said_while_she_asks_her_question(self, _print, canceller):
-        """Words said while she still asks the question she asked before
-        acting come before it, and are set aside: no chime says they were
+        """Whether she says the question she asks before acting decides
+        whether words said meanwhile answer it: no chime says they were
         taken."""
         from jarvis.listening.listener import _AskedQuestion
 

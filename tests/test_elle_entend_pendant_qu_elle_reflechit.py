@@ -829,6 +829,14 @@ def _with_a_question(listener, release):
     return dm, engine, answered
 
 
+def _she_says_her_question(tts):
+    """What an engine does with it: it says the question to its end, then
+    comes to the marker queued behind."""
+    assert _wait_for(lambda: _spoken(tts) == ["Je regarde la météo ?", ""])
+    for call in tts.speak.call_args_list:
+        call.kwargs["completion_callback"]()
+
+
 @patch("builtins.print")
 def test_a_question_asked_before_hers_does_not_answer_it(_print):
     release = threading.Event()
@@ -863,8 +871,7 @@ def test_what_he_says_once_he_heard_her_question_answers_it(_print):
     patcher.start()
     try:
         listener._hand_over("mets de la musique")
-        assert _wait_for(lambda: _spoken(tts) == ["Je regarde la météo ?"])
-        tts.speak.call_args.kwargs["completion_callback"]()   # he heard it
+        _she_says_her_question(tts)
         time.sleep(0.05)
         listener._last_heard_at = time.time()
         listener._hand_over("oui")
@@ -890,8 +897,7 @@ def test_what_he_says_in_her_quiet_once_he_heard_her_question_answers_it(_print)
     try:
         tts.quiet_tail.return_value = quiet
         listener._hand_over("mets de la musique")
-        assert _wait_for(lambda: _spoken(tts) == ["Je regarde la météo ?"])
-        tts.speak.call_args.kwargs["completion_callback"]()   # her reply is done
+        _she_says_her_question(tts)
         listener._last_heard_at = time.time() - quiet / 2     # said in her quiet
         listener._hand_over("oui")
 
