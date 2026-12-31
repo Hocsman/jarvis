@@ -263,6 +263,7 @@ class Settings:
     # Voice Collection & Timing
     voice_block_seconds: float
     voice_collect_seconds: float
+    voice_question_wait_seconds: float  # Her name said alone: how long she waits for his question
     voice_max_collect_seconds: float
 
     # Wake Word Detection
@@ -984,6 +985,7 @@ def get_default_config() -> Dict[str, Any]:
         # Voice Collection & Timing
         "voice_block_seconds": 4.0,
         "voice_collect_seconds": 4.5,
+        "voice_question_wait_seconds": 6.0,
         "voice_max_collect_seconds": 180.0,
 
         # Wake Word Detection
@@ -1388,6 +1390,7 @@ def load_settings() -> Settings:
     voice_device = None if voice_device_val in (None, "", "default", "system") else str(voice_device_val)
     voice_block_seconds = float(merged.get("voice_block_seconds", 4.0))
     voice_collect_seconds = float(merged.get("voice_collect_seconds", 2.5))
+    voice_question_wait_seconds = float(merged.get("voice_question_wait_seconds", 6.0))
     voice_max_collect_seconds = float(merged.get("voice_max_collect_seconds", 60.0))
     wake_word = str(merged.get("wake_word", "jarvis")).strip().lower()
     wake_aliases = [a.strip().lower() for a in _ensure_list(merged.get("wake_aliases")) if a.strip()]
@@ -1674,6 +1677,7 @@ def load_settings() -> Settings:
         # Voice Collection & Timing
         voice_block_seconds=voice_block_seconds,
         voice_collect_seconds=voice_collect_seconds,
+        voice_question_wait_seconds=voice_question_wait_seconds,
         voice_max_collect_seconds=voice_max_collect_seconds,
 
         # Wake Word Detection

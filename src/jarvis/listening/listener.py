@@ -25,7 +25,7 @@ from .echo_detection import (
     EchoDetector, carries_a_word_she_did_not_say, her_word, picks_her_words_out,
 )
 from .room_floor import FALLBACK_FLOOR, ROOM_FLOOR_MIN_SECONDS, RoomFloor
-from .state_manager import StateManager
+from .state_manager import StateManager, holds_words
 from ..utils.audio_lock import open_stream_count, portaudio_lock, unguarded_open
 from .wake_detection import (is_wake_word_detected, extract_query_after_wake,
                              is_stop_command, names_her)
@@ -944,7 +944,8 @@ class VoiceListener(threading.Thread):
             hot_window_seconds=float(getattr(self.cfg, "hot_window_seconds", 3.0)),
             echo_tolerance=float(getattr(self.cfg, "echo_tolerance", 0.3)),
             voice_collect_seconds=float(getattr(self.cfg, "voice_collect_seconds", 2.0)),
-            max_collect_seconds=float(getattr(self.cfg, "voice_max_collect_seconds", 60.0))
+            max_collect_seconds=float(getattr(self.cfg, "voice_max_collect_seconds", 60.0)),
+            question_wait_seconds=float(getattr(self.cfg, "voice_question_wait_seconds", 6.0))
         )
 
         # The room's quiet level, the floor of the echo detector's voice proof
@@ -1200,13 +1201,11 @@ class VoiceListener(threading.Thread):
         # becomes his last words (`_collect`): an utterance left out, such
         # as a phrase Whisper made out of silence, must not answer for him.
         heard_at = utterance_end_time or time.time()
-        if text and text.strip():
-            self._hearing = _Heard(text, utterance_start_time, heard_at)
-            get_latency_journal().note_heard(utterance_end_time - trailing_silence)
-
-        if not text or not text.strip():
+        if not holds_words(text):
             self._check_query_timeout(heard_at)
             return
+        self._hearing = _Heard(text, utterance_start_time, heard_at)
+        get_latency_journal().note_heard(utterance_end_time - trailing_silence)
 
         text_lower = text.strip().lower()
 
@@ -1419,6 +1418,11 @@ class VoiceListener(threading.Thread):
         intent_judgment = None
         judged_as_a_follow_up = False
 
+        # Whether what he says joins his question, read once, before the
+        # judge is asked: while it answers, the hot window of a reply that
+        # ends can take the place of the wait for his question.
+        collecting = self.state_manager.is_collecting()
+
         # Determine if this could be a hot window follow-up.
         # Only use formal hot window state — no time-based grace period.
         # The state manager already handles the timing (echo_tolerance
@@ -1445,7 +1449,7 @@ class VoiceListener(threading.Thread):
             not could_be_hot_window
             and self.cfg.hot_window_enabled
             and self._intent_judge is not None
-            and not self.state_manager.is_collecting()
+            and not collecting
             and self._in_her_time(utterance_start_time, waiting=waiting)
             and self._said_over_her_reply(utterance_end_time, trailing_silence)
             and ECHO_CANCELLER.taking_her_reply_out())
@@ -1479,7 +1483,7 @@ class VoiceListener(threading.Thread):
             or is_speaking_now
         )
 
-        if not has_engagement_signal and not self.state_manager.is_collecting():
+        if not has_engagement_signal and not collecting:
             debug_log(
                 f"skipping intent judge — no wake word, no hot window, no TTS, no question collected "
                 f"(ambient: \"{text_lower[:40]}{'...' if len(text_lower) > 40 else ''}\")",
@@ -1642,7 +1646,7 @@ class VoiceListener(threading.Thread):
                         and intent_judgment.confidence == "high"
                         and could_be_hot_window
                         and not could_be_hers
-                        and not self.state_manager.is_collecting()
+                        and not collecting
                         and not self.awaiting_spoken_answer()
                         and not self._names_her(text_lower)):
                     debug_log(f"🔇 Said to someone else (judge): \"{text_lower}\"", "voice")
@@ -2007,7 +2011,7 @@ class VoiceListener(threading.Thread):
                         # What he adds to his question still being
                         # collected was judged here without his question
                         # before it: Priority 5 judges it again with it.
-                        if self.state_manager.is_collecting():
+                        if collecting:
                             debug_log(f"🧩 rejected without his question before it, judged "
                                       f"again with it: \"{text_lower}\"", "voice")
                         else:
@@ -2064,7 +2068,7 @@ class VoiceListener(threading.Thread):
         # silence clock alone, so his question still goes when he stops.
         # Marked processed either way: left visible, the judge could restate
         # it in a later query.
-        if self.state_manager.is_collecting():
+        if collecting:
             if not judged_as_a_follow_up and self._intent_judge is not None:
                 intent_judgment = self._judge_timed(
                     segments=self._after_his_question(
@@ -2391,7 +2395,7 @@ class VoiceListener(threading.Thread):
         wake_word = getattr(self.cfg, "wake_word", "jarvis")
         aliases = set(getattr(self.cfg, "wake_aliases", [])) | {wake_word}
         fragment = extract_query_after_wake(text_lower, wake_word, list(aliases))
-        return fragment if any(ch.isalnum() for ch in fragment) else ""
+        return fragment if holds_words(fragment) else ""
 
     def _carries_his_wake_word(self, text_lower: str, spoken: str) -> bool:
         """Whether *text_lower* carries a wake word that can only be his
@@ -2657,8 +2661,9 @@ class VoiceListener(threading.Thread):
         completes it, and she answers both. The utterance being handled
         becomes his last words, and the collection's silence is counted from
         when it ended, so neither Whisper nor the judge adds to it. He began
-        his question at the first utterance of it: whether he had hers by
-        then decides whether he answers it (`_AskedQuestion`).
+        his question at the first utterance of it, which her name alone is
+        not: whether he had hers by then decides whether he answers it
+        (`_AskedQuestion`).
 
         A new question he surely asked her (*surely_to_her*,
         `_surely_asked_her`) cuts the reply she is saying when it may be cut
@@ -2666,7 +2671,7 @@ class VoiceListener(threading.Thread):
         Taken while her voice goes on, the chime says so."""
         heard = self._hearing
         self._last_transcript, self._last_heard_at = heard.words, heard.ended_at
-        if self.state_manager.is_collecting():
+        if holds_words(self.state_manager.get_pending_query()):
             self.state_manager.add_to_collection(query, heard_at=heard.ended_at)
             self._chime_while_she_speaks()
             return
@@ -2977,7 +2982,7 @@ class VoiceListener(threading.Thread):
                       f"after {len(said)} streamed sentences)", "voice")
             if left:
                 self.track_tts_start(left, continues=bool(said))
-            if said and left and not any(map(str.isalnum, left)):
+            if said and left and not holds_words(left):
                 # The mark that closes « Avec plaisir ! », say. Her voice may
                 # make no sound of it, and a text without sound does not fire
                 # the callback it carries.
@@ -3439,10 +3444,7 @@ class VoiceListener(threading.Thread):
                           f"dropped: {self._why_the_open_utterance_is_not_waited_for(now, voice_going_on)}",
                           "voice")
             query = self.state_manager.clear_collection()
-            # No letter or digit, in any script, is nothing to answer: her
-            # name alone, and at most the punctuation Whisper made out of the
-            # quiet after it.
-            if any(ch.isalnum() for ch in query):
+            if holds_words(query):
                 self._hand_over(query)
             else:
                 self._nothing_after_the_wake_word()
@@ -4980,7 +4982,7 @@ class VoiceListener(threading.Thread):
         # (`satellite.spec.md`, "One of them answers").
         for_a_satellite = self.satellite_had_the_floor(utterance_start_time, utterance_end_time)
         if for_a_satellite:
-            can_stop_her = self._her_voice_plays() or self._something_to_stop()
+            can_stop_her = self._her_voice_plays() or self._a_reply_is_on_its_way()
             debug_log("said to a satellite: left to it, "
                       f"{'read only for a stop' if can_stop_her else 'unread'}", "voice")
             if not can_stop_her:
@@ -5017,7 +5019,7 @@ class VoiceListener(threading.Thread):
             device=self._input_device_name,
         )
 
-        if not text or not text.strip():
+        if not holds_words(text):
             detector = ("none on mlx" if self._whisper_backend == "mlx"
                         else "on" if self._voice_detector_on() else "off")
             debug_log(f"utterance of {audio_duration:.1f}s heard as nothing "

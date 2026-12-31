@@ -371,6 +371,25 @@ def test_a_yes_added_to_what_he_had_begun_to_say_is_never_an_answer(
     assert archive.runs == 1
 
 
+@_SHE_DOES_NOT_SAY_IT
+def test_a_yes_answers_her_though_he_had_called_her_before_she_asked(
+        listener, voice, archive, silence):
+    """Her name alone says nothing. He begins with his yes, once he has her
+    question."""
+    silence(voice)
+    archive.before_she_asks = lambda: _she_takes(listener, "")
+    _he_says_and_she_is_done(listener, _HE_ASKS)
+
+    time.sleep(0.05)
+    now = time.time()
+    listener._process_transcript("oui", utterance_energy=0.02,
+                                 utterance_start_time=now, utterance_end_time=now)
+    listener._hand_over(listener.state_manager.clear_collection())
+    assert _settled(listener)
+
+    assert archive.runs == 1
+
+
 # ── While her voice is still at it ─────────────────────────────────────
 
 
