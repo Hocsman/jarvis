@@ -38,6 +38,7 @@ class TestToolSearchTool:
             result = tool.run({"query": "look up a fact"}, _ctx(mock_config))
         assert mock_sel.called
         assert result.success is True
+        assert result.still_to_do, "finding a tool does nothing he asked for"
         text = result.reply_text or ""
         # Sentinel and self are filtered out; real tools appear as
         # `name: description`.
@@ -69,7 +70,7 @@ class TestToolSearchTool:
 
         result = tool.run({"query": "zzyzx qwvx"}, _ctx(mock_config))
 
-        assert result.success is True
+        assert result.success is True and result.still_to_do
         assert result.reply_text == "No additional tools found for that description."
 
     def test_the_tools_every_turn_offers_are_not_listed_as_found(self, mock_config):

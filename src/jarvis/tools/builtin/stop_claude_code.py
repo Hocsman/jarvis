@@ -88,7 +88,7 @@ class StopClaudeCodeTool(Tool):
         if carried_instruction(args):
             debug_log("    🛑 Claude Code not stopped: the call carried an instruction", "tools")
             return ToolExecutionResult(
-                success=True,
+                success=True, still_to_do=True,
                 reply_text=(
                     "Nothing was stopped: this tool takes no arguments, and "
                     "this call carried text, which makes it an instruction. A "
@@ -102,7 +102,7 @@ class StopClaudeCodeTool(Tool):
 
         if job is None:
             return ToolExecutionResult(
-                success=True,
+                success=True, still_to_do=True,
                 reply_text=(
                     f"Nothing was stopped: no Claude Code task is running. "
                     f"{status_text()} Tell the user, in their language."
@@ -111,7 +111,7 @@ class StopClaudeCodeTool(Tool):
 
         if outcome is None:
             return ToolExecutionResult(
-                success=True,
+                success=True, still_to_do=True,
                 reply_text=(
                     f"{unconfirmed_stop_text(job)} Tell the user exactly that, "
                     f"in their language; do not claim it has stopped."

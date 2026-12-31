@@ -77,6 +77,25 @@ def test_a_named_routine_stops(db, cfg):
     assert _live(db) == []
 
 
+@pytest.mark.parametrize("running", [[], ["matin"]], ids=["none runs", "one runs"])
+def test_a_call_that_stops_nothing_says_that_it_is_still_to_do(db, cfg, running):
+    """It worked, and the routine still runs. Should her reply be lost, the
+    dialogue memory must not hold that it was seen to."""
+    for nom in running:
+        _add(db, nom=nom)
+
+    listed = _run(db, cfg, {})
+
+    assert listed.success and listed.still_to_do
+    assert len(_live(db)) == len(running)
+
+
+def test_stopping_one_leaves_nothing_to_do(db, cfg):
+    _add(db)
+
+    assert not _run(db, cfg, {"nom": "matin"}).still_to_do
+
+
 def test_stopping_leaves_the_others_alone(db, cfg):
     _add(db, nom="matin")
     _add(db, nom="bilan")

@@ -737,6 +737,8 @@ class DialogueMemory:
         to the model word for word (``dialogue_context_budget``).
         """
         self._messages: List[Tuple[float, str, str]] = []  # (timestamp, role, content)
+        # The timestamps of those that belong to a failed turn (`add_message`).
+        self._of_failed_turns: set[float] = set()
         # Tool carryover: in-loop assistant-with-tool_calls + tool-role messages
         # from prior replies, so follow-up turns within the hot window can reuse
         # the prior tool output instead of re-fetching. Stored as a list of
@@ -979,11 +981,19 @@ class DialogueMemory:
         self._last_ts = now
         return now
 
-    def add_message(self, role: str, content: str) -> None:
-        """Add a message to recent memory. Thread-safe."""
+    def add_message(self, role: str, content: str, *, failed_turn: bool = False) -> None:
+        """Add a message to recent memory. Thread-safe.
+
+        ``failed_turn`` marks a turn whoever asked was given no reply to,
+        kept for what it did (`reply/reply.spec.md`, "A Reply Lost After a
+        Tool Ran"). The models read it like any other, and the chat window
+        leaves it out of its count.
+        """
         with self._lock:
             timestamp = self._next_ts()
             self._messages.append((timestamp, role.strip(), content.strip()))
+            if failed_turn:
+                self._of_failed_turns.add(timestamp)
             self._last_activity_time = timestamp
 
     # ------------------------------------------------------------------
@@ -1055,13 +1065,15 @@ class DialogueMemory:
             return []
         return conversation[self._word_for_word_from(conversation):]
 
-    def get_recent_messages(self) -> List[dict]:
+    def get_recent_messages(self, *, failed_turns: bool = True) -> List[dict]:
         """The part of the current conversation the model reads word for
-        word, formatted for the LLM API (``role`` and ``content`` keys)."""
+        word, formatted for the LLM API (``role`` and ``content`` keys).
+        ``failed_turns=False`` leaves out the turns that got no reply."""
         with self._lock:
             return [
                 {"role": role, "content": content}
-                for _, role, content in self._word_for_word_locked()
+                for ts, role, content in self._word_for_word_locked()
+                if failed_turns or ts not in self._of_failed_turns
             ]
 
     def earlier_part_start(self) -> Optional[float]:
@@ -1094,6 +1106,11 @@ class DialogueMemory:
         the same text was sent more than once; when it points elsewhere
         the rewind is refused rather than guessed.
 
+        A failed turn is neither counted nor rewound to. The window has no
+        reply to it and takes it out of its count, and he most often sends
+        the same words again: going back to those must not forget what the
+        failed turn did.
+
         The chosen turn itself is dropped so a regenerate can re-add it
         without duplicating. Conversation-scoped caches and tool carryover
         are cleared: they describe state after the rewind point. A held
@@ -1108,8 +1125,8 @@ class DialogueMemory:
             matches: List[int] = []
             at_ordinal: Optional[int] = None
             seen = 0
-            for i, (_ts, role, stored) in enumerate(self._messages):
-                if role != "user":
+            for i, (ts, role, stored) in enumerate(self._messages):
+                if role != "user" or ts in self._of_failed_turns:
                     continue
                 seen += 1
                 if seen == user_index:
@@ -1458,6 +1475,7 @@ class DialogueMemory:
             (ts, role, content) for ts, role, content in self._messages
             if ts >= began or ts > self._last_saved_timestamp
         ]
+        self._of_failed_turns.intersection_update(ts for ts, _, _ in self._messages)
 
 
 # Where a sentence ends, by punctuation alone. A full-width stop closes one

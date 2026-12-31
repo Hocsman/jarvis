@@ -27,3 +27,9 @@ class ToolExecutionResult:
     # from ``pending_id``: nothing is pinned and nothing is waiting on an
     # id — the turn simply ends with a question in the reply.
     outcome: Optional[str] = None
+    # The call worked and what the user asked for is still to be done: it
+    # listed what there is to choose from, found nothing to act on, or only
+    # looked for a tool. Should the reply be lost, the dialogue memory must
+    # not say that the thing was seen to (`reply/reply.spec.md`, "A Reply
+    # Lost After a Tool Ran").
+    still_to_do: bool = False

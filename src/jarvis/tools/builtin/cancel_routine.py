@@ -85,7 +85,7 @@ class CancelRoutineTool(Tool):
 
         if not vivantes:
             return ToolExecutionResult(
-                success=True,
+                success=True, still_to_do=True,
                 reply_text=(
                     "There are no routines running. Tell the user that "
                     "plainly, in their language."
@@ -145,7 +145,7 @@ class CancelRoutineTool(Tool):
             for nom, row in vivantes.items()
         )
         return ToolExecutionResult(
-            success=True,
+            success=True, still_to_do=True,
             reply_text=(
                 f"Routines currently running: {lignes}. Read them back to "
                 f"the user in their language and ask which to stop, if that "

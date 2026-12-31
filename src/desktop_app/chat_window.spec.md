@@ -313,11 +313,15 @@ be read word for word (`reply.spec.md`, Recent Dialogue Context). Rewind is disa
 rewind is in flight and when the daemon is not running.
 
 Rows keep their ordinals in step with the memory: a message the daemon
-rejected as busy, or one the engine gave up on before storing, keeps its
-bubble and loses its button; a cancelled message keeps both, because the
-engine stores the turn and only the answer is declined. When a daemon comes
-back after a stop, every earlier row loses its button (its ordinal named a
-turn of a memory that is gone) and the new turns count from one again.
+rejected as busy, or one that came back with no reply, keeps its bubble and
+loses its button; a cancelled message keeps both, because the engine stores
+the turn and only the answer is declined. The memory can hold a turn that came
+back with no reply, for what its tools did (`reply.spec.md`, A Reply Lost
+After a Tool Ran). It then counts it no more than the window does and never
+rewinds to it: he most often sends the same words again, and going back to
+those must not forget what the first ones did. When a daemon comes back after
+a stop, every earlier row loses its button (its ordinal named a turn of a
+memory that is gone) and the new turns count from one again.
 
 ### Tray integration
 
@@ -348,7 +352,10 @@ dark-themed and consistent with the rest of the app.
 - First show seeds the transcript from the part of the daemon's current
   conversation the model reads word for word
   (`jarvis.daemon.get_hot_window_messages()`), so a user who has been talking
-  by voice sees their recent turns instead of a blank panel. Seeding runs once
+  by voice sees their recent turns instead of a blank panel. They read as they
+  were given to them: a turn that got no reply is left out, and so is the note
+  the models read after a lost one (`reply.spec.md`, A Reply Lost After a Tool
+  Ran). Seeding runs once
   per daemon life: re-showing (from the tray or after a hide) never duplicates
   turns, and a daemon that comes back after a stop seeds its new memory on the
   next show. The hot-window content is already redacted (redaction runs before

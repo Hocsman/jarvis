@@ -718,6 +718,32 @@ class TestDialogueMemoryRewind:
         assert dm.rewind_before_user_message(5, "again") is False
         assert len(dm.get_recent_messages()) == 6
 
+    def test_a_failed_turn_is_neither_counted_nor_rewound_to(self):
+        """The window has no reply to it and takes its row out of its count.
+        The same words sent again are the turn it means, and what the failed
+        one did must not be forgotten with them."""
+        dm = DialogueMemory()
+        dm.add_message("user", "again", failed_turn=True)
+        dm.add_message("assistant", "what it did", failed_turn=True)
+        for reply in ("one", "two"):
+            dm.add_message("user", "again")
+            dm.add_message("assistant", reply)
+
+        assert dm.rewind_before_user_message(2, "again") is True
+        assert [m["content"] for m in dm.get_recent_messages()] == [
+            "again", "what it did", "again", "one"]
+        assert dm.rewind_before_user_message(1, "again") is True
+        assert [m["content"] for m in dm.get_recent_messages()] == ["again", "what it did"]
+        assert dm.rewind_before_user_message(1, "again") is False
+
+    def test_rewinding_to_an_earlier_turn_drops_a_failed_one(self):
+        dm = self._conversation()
+        dm.add_message("user", "again", failed_turn=True)
+        dm.add_message("assistant", "what it did", failed_turn=True)
+
+        assert dm.rewind_before_user_message(2, "what about eggs?") is True
+        assert len(dm.get_recent_messages()) == 2
+
     def test_surrounding_whitespace_does_not_matter(self):
         dm = self._conversation()
         assert dm.rewind_before_user_message(2, "  what about eggs?\n") is True
