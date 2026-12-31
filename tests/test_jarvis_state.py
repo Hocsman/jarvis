@@ -160,6 +160,31 @@ class TestConcurrentPublishersLeaveTheLatestState:
         assert manager.state == JarvisState.IDLE, "the memory value and the file disagree"
 
 
+class TestAPublisherThatLooksFirst:
+    """What ends takes down the state it left and no other, so it has to look
+    before it publishes. Someone else may begin something between the two."""
+
+    @pytest.mark.unit
+    def test_nothing_is_published_between_what_it_sees_and_what_it_publishes(self, state_file):
+        import threading
+
+        manager = JarvisStateManager(state_file)
+        manager.set_state(JarvisState.SPEAKING)
+        other = threading.Thread(target=manager.set_state, args=(JarvisState.DICTATING,))
+
+        with manager.in_one_step() as shared:
+            assert shared.state == JarvisState.SPEAKING
+            other.start()
+            other.join(timeout=0.2)
+            assert shared.state == JarvisState.SPEAKING, "another publish landed in between"
+            shared.set_state(JarvisState.IDLE)
+            assert shared.state == JarvisState.IDLE
+        other.join(timeout=5)
+
+        assert not other.is_alive(), "the other publish never finished"
+        assert manager.state == JarvisState.DICTATING
+
+
 class TestPublishingNeedsNoDesktop:
     """The headless guarantee, checked in a clean interpreter: nothing the
     voice pipeline imports to publish its state may drag in Qt or the desktop

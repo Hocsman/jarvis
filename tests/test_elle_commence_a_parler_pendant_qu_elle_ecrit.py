@@ -46,11 +46,13 @@ def _listener():
     obj._reply_queue = None
     obj.dialogue_memory = None
     obj.tts.is_speaking.return_value = False
+    obj.tts.quiet_tail.return_value = 0.0
     obj.activate_hot_window = MagicMock()
     obj._speech_lock = threading.Lock()
     obj._tune_lock = threading.Lock()
     obj._stop_epoch = 0
     obj._should_stop = False
+    obj._dictation_active = False
     obj._asked = None
     obj.db = None
     return obj
@@ -87,9 +89,20 @@ def _entendu(listener):
     return [m for m in _dit(listener) if m.strip()]
 
 
-def _rappels(listener):
-    return [c.kwargs.get("completion_callback")
-            for c in listener.tts.speak.call_args_list]
+def _elle_parle(listener, muette=lambda texte: False) -> list[int]:
+    """Her engine reports each text said to its end, in turn, and nothing of
+    one `muette` makes it say without a sound; the end-of-reply marker it
+    always reports (`tts.spec.md`). How many windows were open after each."""
+    fenetres = []
+    for appel in listener.tts.speak.call_args_list:
+        if not (appel.args[0] and muette(appel.args[0])):
+            appel.kwargs["completion_callback"]()
+        fenetres.append(listener.activate_hot_window.call_count)
+    return fenetres
+
+
+def _sans_mot(texte: str) -> bool:
+    return not any(map(str.isalnum, texte))
 
 
 def test_the_first_sentence_leaves_before_the_last_is_written():
@@ -119,9 +132,9 @@ def test_the_window_opens_once_and_at_the_end():
 
     _tour(listener, REPONSE)
 
-    rappels = _rappels(listener)
-    assert sum(1 for r in rappels if r is not None) == 1
-    assert rappels[-1] is not None
+    *avant, a_la_fin = _elle_parle(listener)
+    assert avant == [0] * len(avant)
+    assert a_la_fin == 1
 
 
 def test_the_echo_reference_holds_the_whole_reply():
@@ -161,7 +174,7 @@ def test_a_reply_that_never_streamed_is_spoken_whole():
 
     listener._speak_reply(REPONSE)
 
-    assert _dit(listener) == [REPONSE]
+    assert _entendu(listener) == [REPONSE]
 
 
 def test_a_reply_of_one_unterminated_fragment_is_still_said():
@@ -259,15 +272,15 @@ def test_nothing_of_her_reply_is_lost_or_said_twice(reponse, ecrit, dit):
 
 @_FINS
 def test_the_window_opens_once_however_the_reply_ends(reponse, ecrit, dit):
-    """Something left to say, all of the reply or nothing: the callback goes
-    out once, after everything."""
+    """Something left to say, all of the reply or nothing: it opens after
+    everything."""
     listener = _listener()
 
     _tour(listener, reponse, ecrit)
 
-    *avant, dernier = _rappels(listener)
-    assert avant == [None] * len(avant)
-    assert dernier is not None
+    *avant, a_la_fin = _elle_parle(listener)
+    assert avant == [0] * len(avant)
+    assert a_la_fin == 1
 
 
 @pytest.mark.parametrize("reponse, ecrit", [
@@ -275,26 +288,28 @@ def test_the_window_opens_once_however_the_reply_ends(reponse, ecrit, dit):
     pytest.param("今日は雨です。傘は必要です。", None, id="a full-width stop"),
     pytest.param("Il a répondu : « Avec plaisir ! »", None, id="a closing mark alone"),
 ])
-def test_the_callback_never_rides_on_a_text_without_words(reponse, ecrit):
-    """Her voice makes no sound of a closing mark, and a text without sound
-    does not fire the callback it carries: the window would stay shut. An
-    empty text does fire it, as the end-of-reply marker (`tts.spec.md`)."""
+def test_the_window_opens_on_a_reply_that_ends_without_words(reponse, ecrit):
+    """Her voice may make no sound of a closing mark, and reports nothing of
+    it then: he has heard the reply all the same."""
     listener = _listener()
 
     _tour(listener, reponse, ecrit)
+    _elle_parle(listener, muette=_sans_mot)
 
-    assert _dit(listener)[-1] == ""
-    assert _rappels(listener)[-1] is not None
+    listener.activate_hot_window.assert_called_once()
 
 
-def test_the_callback_rides_on_a_reply_none_of_which_was_said():
-    """It tells whether the reply was heard, so it goes with its text."""
+@pytest.mark.parametrize("muette, fenetres", [
+    pytest.param(lambda texte: False, 1, id="she says it"),
+    pytest.param(_sans_mot, 0, id="she makes no sound of it"),
+])
+def test_the_window_opens_on_a_reply_without_a_word_if_he_heard_it(muette, fenetres):
     listener = _listener()
 
     listener._speak_reply("👍")
+    _elle_parle(listener, muette=muette)
 
-    assert _dit(listener) == ["👍"]
-    assert _rappels(listener)[0] is not None
+    assert listener.activate_hot_window.call_count == fenetres
 
 
 @pytest.mark.parametrize("ecrit", [
@@ -311,7 +326,7 @@ def test_the_question_he_is_to_approve_is_said_whole(ecrit):
 
     _tour(listener, question, ecrit, asks="a request")
 
-    assert _dit(listener) == [ecrit.strip(), question]
+    assert _entendu(listener) == [ecrit.strip(), question]
 
 
 @_FINS
@@ -374,4 +389,4 @@ def test_a_sentence_the_engine_would_not_take_is_not_lost():
 
     _tour(listener, REPONSE + " Bonne journée.")
 
-    assert refusee in _dit(listener)[-1]
+    assert refusee in _entendu(listener)[-1]

@@ -55,11 +55,20 @@ class Rig:
         self.hold_playback = False        # playback lasts until it is aborted
         self.identify_audio = False       # a stream reads whose audio it is fed (Kyutai)
         self.prepares_ahead = False       # the next item is synthesised while one plays (Kyutai)
+        self.breaks_on = lambda text: False  # the texts the model breaks on
         self.current = ""
 
     def begin(self, text: str) -> None:
         self.synthesised.append(text)
         self.current = text
+        if self.breaks_on(text):
+            raise RuntimeError("the model broke")
+
+    def lose_the_model(self) -> None:
+        """The engine could not load it: it has nothing to speak with."""
+        for model in ("_voice", "_pipe", "_model"):
+            if hasattr(self.engine, model):
+                setattr(self.engine, model, None)
 
     def pause(self) -> None:
         gate = self.gate
@@ -139,9 +148,11 @@ def _silent_state(monkeypatch, cls):
     monkeypatch.setattr(cls, "_notify_speaking_state", lambda self, speaking: None)
 
 
+# Each rig takes *publishes*: whether the engine publishes SPEAKING, as it does
+# in service.
+
+
 def _piper_rig(monkeypatch, tmp_path, *, publishes=False) -> Rig:
-    """*publishes*: whether the engine publishes SPEAKING, as it does in
-    service."""
     rig = Rig()
     chunk = SimpleNamespace(audio_int16_array=np.zeros(160, dtype=np.int16))
 
@@ -176,7 +187,7 @@ def _piper_rig(monkeypatch, tmp_path, *, publishes=False) -> Rig:
     return rig
 
 
-def _kokoro_rig(monkeypatch) -> Rig:
+def _kokoro_rig(monkeypatch, *, publishes=False) -> Rig:
     rig = Rig()
 
     def _pipe(text, voice=None, speed=1.0):
@@ -186,7 +197,8 @@ def _kokoro_rig(monkeypatch) -> Rig:
         yield ("g", "p", np.zeros(240, dtype=np.float32))
 
     monkeypatch.setitem(sys.modules, "sounddevice", rig.sounddevice())
-    _silent_state(monkeypatch, tts_module.KokoroTTS)
+    if not publishes:
+        _silent_state(monkeypatch, tts_module.KokoroTTS)
 
     engine = tts_module.KokoroTTS(enabled=True)
     engine._pipe = _pipe
@@ -195,7 +207,7 @@ def _kokoro_rig(monkeypatch) -> Rig:
     return rig
 
 
-def _chatterbox_rig(monkeypatch) -> Rig:
+def _chatterbox_rig(monkeypatch, *, publishes=False) -> Rig:
     rig = Rig()
 
     class _Music:
@@ -227,7 +239,8 @@ def _chatterbox_rig(monkeypatch) -> Rig:
 
     monkeypatch.setitem(sys.modules, "pygame", pygame)
     monkeypatch.setitem(sys.modules, "torchaudio", SimpleNamespace(save=lambda *a, **k: None))
-    _silent_state(monkeypatch, tts_module.ChatterboxTTS)
+    if not publishes:
+        _silent_state(monkeypatch, tts_module.ChatterboxTTS)
 
     engine = tts_module.ChatterboxTTS(enabled=True)
     engine._model = SimpleNamespace(sr=24000, generate=_generate)
@@ -236,7 +249,7 @@ def _chatterbox_rig(monkeypatch) -> Rig:
     return rig
 
 
-def _kyutai_rig(monkeypatch) -> Rig:
+def _kyutai_rig(monkeypatch, *, publishes=False) -> Rig:
     rig = Rig()
     frame = np.zeros((1, 33, 1), dtype=np.int64)
 
@@ -278,7 +291,8 @@ def _kyutai_rig(monkeypatch) -> Rig:
     rig.identify_audio = True
     rig.prepares_ahead = True
     monkeypatch.setitem(sys.modules, "sounddevice", rig.sounddevice())
-    _silent_state(monkeypatch, tts_module.KyutaiTTS)
+    if not publishes:
+        _silent_state(monkeypatch, tts_module.KyutaiTTS)
 
     engine = tts_module.KyutaiTTS(enabled=True)
     engine._model = _Model()
@@ -288,16 +302,17 @@ def _kyutai_rig(monkeypatch) -> Rig:
     return rig
 
 
+def _rig_of(engine, monkeypatch, tmp_path, *, publishes=False) -> Rig:
+    """The rig of one of `ENGINES`."""
+    if engine == "piper":
+        return _piper_rig(monkeypatch, tmp_path, publishes=publishes)
+    make = {"kokoro": _kokoro_rig, "chatterbox": _chatterbox_rig, "kyutai": _kyutai_rig}[engine]
+    return make(monkeypatch, publishes=publishes)
+
+
 @pytest.fixture(params=ENGINES)
 def rig(request, monkeypatch, tmp_path):
-    if request.param == "piper":
-        made = _piper_rig(monkeypatch, tmp_path)
-    elif request.param == "kokoro":
-        made = _kokoro_rig(monkeypatch)
-    elif request.param == "chatterbox":
-        made = _chatterbox_rig(monkeypatch)
-    else:
-        made = _kyutai_rig(monkeypatch)
+    made = _rig_of(request.param, monkeypatch, tmp_path)
     made.start_worker()
     yield made
     made.close()

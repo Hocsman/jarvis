@@ -144,8 +144,7 @@ def _he_calls_her(listener):
 
 
 def _he_dictates(listener):
-    listener._dictation_active = True
-    get_jarvis_state().set_state(JarvisState.DICTATING)
+    listener.dictation_started()
 
 
 _A_REPLY_OR_A_FAILURE = pytest.mark.parametrize("engine", [
@@ -276,6 +275,7 @@ def test_a_stop_as_his_question_reaches_the_engine_ends_idle(
         listener, voice, published, monkeypatch):
     """The stop publishes idle first, and THINKING lands behind it."""
     manager = get_jarvis_state()
+    manager.set_state(JarvisState.LISTENING)
     publish = manager.set_state
 
     def set_state(state):
@@ -290,7 +290,7 @@ def test_a_stop_as_his_question_reaches_the_engine_ends_idle(
 
     assert voice.synthesised == []
     assert _in_turn(published) == [
-        JarvisState.IDLE, JarvisState.THINKING, JarvisState.IDLE]
+        JarvisState.LISTENING, JarvisState.IDLE, JarvisState.THINKING, JarvisState.IDLE]
 
 
 @pytest.mark.unit

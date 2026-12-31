@@ -123,17 +123,19 @@ with no completion callback queues nothing. Empty text *with* a
 completion callback is the end-of-reply marker: it speaks nothing, and
 when the engine reaches it, after everything queued before it has been
 said, it fires its callback (for Kyutai, the player reaches it, so the
-marker waits for the audio of the items before it to finish playing). A
-streamed reply with no words left to say has no text for the callback to
-ride on, so it travels as a marker of its own
+marker waits for the audio of the items before it to finish playing).
+The engine reaches it whether or not it could say what came before, of
+which it reports nothing when it could not. So every reply ends on one:
+it is how the listener learns that her voice is done with the reply
 (`streaming.spec.md`, "One reply is still one turn").
 
 **Callbacks belong to their item.** They are queued with the text and
 installed by the worker as it dequeues that item (Kyutai carries them
 with the item to its player). They are never engine-wide settings written
 by `speak`, because a reply spoken sentence by sentence would then fire
-the last chunk's callback after the first chunk finished and open the hot
-window mid-reply. An early chunk carries no callback at all.
+its marker's callback after the first chunk finished and open the hot
+window mid-reply. A chunk's own callback says that this chunk was heard,
+and no more than that.
 
 ## Speaking state and completion
 
@@ -157,9 +159,9 @@ queueing), so a broken voice must leave the reminder owed rather than
 recording that she said it. The end-of-reply marker is the one item that
 fires without playing anything; it has no audio to play. It fires whether
 the items before it were said or could not be, so one queued behind a text
-tells when the engine is done with that text: the listener queues one behind
-the question she asks before acting (`listening/listening.spec.md`, "The
-Microphone Is Always Read").
+tells when the engine is done with that text. The listener queues one behind
+every reply, the question she asks before acting included
+(`listening/listening.spec.md`, "The Microphone Is Always Read").
 
 **The quiet after her last sound.** An engine ends an item on a stretch of
 near silence, so the completion callback fires once that stretch has played,
@@ -187,8 +189,8 @@ one played. It does not fire when nothing was synthesised.
 through the shared state (`state.spec.md`). Publishing never raises, so
 the engine calls it bare and speech never depends on it. An item that a
 stop word has already cancelled when the worker takes it up publishes
-nothing: the listener answers a stop with IDLE, and a SPEAKING after it
-would stay on the orb until the next wake word. Nothing in this module
+nothing: the listener answers a stop with what goes on, and a SPEAKING after
+it would stay on the orb until something else is shown. Nothing in this module
 clears the state when speech ends; whoever owns the transitions does.
 
 **First sound.** Once an item's audio stream is running (Piper, Kokoro
@@ -251,8 +253,8 @@ Microphone Is Always Read").
 
 An interrupted reply never reaches its completion callback, so nothing the
 engine does takes the published state out of SPEAKING: the listener, which
-heard the stop, publishes IDLE right after calling `interrupt()`
-(`state.spec.md`).
+heard the stop, publishes what goes on, IDLE as a rule, right after calling
+`interrupt()` (`state.spec.md`).
 
 Kyutai applies the count in both its threads. The worker drops a stale item
 before preparing it and compares the count at every frame the model
@@ -289,7 +291,9 @@ engine owes the listener six things:
    words of the whole reply over the tail's length) is then applied to those
    chunks too, which moves its window ahead of the speech, and an utterance
    of four words or fewer is judged by that window alone;
-4. the completion callback, which is what opens the hot window;
+4. the completion callback: the marker's, behind the reply, is what opens
+   the hot window, and those of the texts before it say whether he heard
+   them;
 5. `voice_delay()`, which the listener adds to the start of her speech it
    records, because a watched face holds her voice back by its delay;
 6. `quiet_tail()`, read as the completion callback fires, which the
@@ -672,9 +676,8 @@ language. The line is not added for Kokoro or Kyutai.
 - The factory returns the right engine for each name, case-insensitively,
   and Piper for an unknown one.
 - A disabled engine accepts every call and queues nothing.
-- A completion callback travels with its own item: earlier chunks carry
-  none, the last carries its own, and an end-of-reply marker is queued
-  for a callback with no text.
+- A completion callback travels with its own item, and an empty text that
+  carries one is queued as an end-of-reply marker.
 - The completion callback does not fire when the engine could not start
   or the item was interrupted.
 - An interrupt discards the items queued before it, whether the stop
@@ -689,7 +692,7 @@ language. The line is not added for Kokoro or Kyutai.
   and an interrupt with nothing to stop swallows nothing queued after it.
 - An item that a stop word cancelled as the worker took it up publishes no
   SPEAKING, and the listener answers a stop word, heard by the text check
-  or by the intent judge, with IDLE.
+  or by the intent judge, with IDLE when nothing else goes on.
 - Chatterbox does not play audio generated for an item interrupted during
   generation.
 - A missing voice that cannot be fetched falls back to a cached fallback

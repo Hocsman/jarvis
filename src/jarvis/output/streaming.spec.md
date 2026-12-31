@@ -117,20 +117,27 @@ voice says: a link that spells the question is read as "a page under" its site.
 ## What must not change
 
 **One reply is still one turn.** The completion callback that opens the
-hot window fires once, when the last chunk finishes — not per sentence.
+hot window fires once, after the last chunk — not per sentence.
 Firing per sentence would open the window mid-reply and invite her own
-next sentence in as a follow-up. On the computer the callback goes with the
-tail. When the sentences already said leave no tail, or one that has no letter
-and no digit, it goes with the end-of-reply marker queued behind
-(`tts.spec.md`): her voice may make no sound of the mark that closes
-`« Avec plaisir ! »`, and a text without sound does not fire the callback it
-carries.
+next sentence in as a follow-up. On the computer it goes with the
+end-of-reply marker queued behind the reply (`tts.spec.md`), and each chunk
+has a callback of its own that says he heard it. The window opens when he
+heard the last chunk that holds a letter or a digit, or the last one when none
+does: her voice may make no sound of the mark that closes
+`« Avec plaisir ! »`.
+
+**A reply her voice cannot say still ends.** A voice that will not load, or
+makes no audio, reports nothing of what it was given, but it reaches the
+marker behind it. When he did not hear the last words of the reply, the reply
+is over without a hot window, and it does not count as said: a reminder stays
+owed (`reminders/reminders.spec.md`). The published state goes back to what
+goes on (`jarvis/state.spec.md`).
 
 **A turn that ends on no reply still ends.** She may have said a sentence of it
 by then: a model can write a goodbye before it calls the `stop` tool. No window
 opens, since the conversation is over, but her speech has an end. The
 end-of-reply marker goes behind what she said, and its callback records that
-end and takes the published state back to idle (`jarvis/state.spec.md`). A
+end and shows what goes on (`jarvis/state.spec.md`). A
 sentence not closed by then is not said: a text written before a tool call is
 no reply.
 
@@ -194,6 +201,8 @@ says nothing of its failure. A satellite shows an alert instead
   as hers. A new reply reads it again.
 - The hot window opens once, after the last chunk, even when that chunk is
   a closing mark alone.
+- A reply whose last words her voice could not say, on any of the engines,
+  opens no hot window and leaves her idle.
 - A stop during chunk one leaves chunks two and three unspoken.
 - Every chunk and the tail of a reply carry the same language, even when
   another language is heard while it is being spoken.

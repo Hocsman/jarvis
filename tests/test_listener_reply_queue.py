@@ -61,9 +61,16 @@ def listener():
     obj._stop_epoch = 0
     obj._asked = None
     obj.db = None
-    # Her microphone is there: the hot window opens after she speaks.
+    # Her microphone is there and he does not dictate: the hot window opens
+    # after she speaks.
     obj._microphone_wait = None
+    obj._dictation_active = False
     return obj
+
+
+def _said(listener):
+    """What her voice was given to say: the end-of-reply marker is blank."""
+    return [c.args[0] for c in listener.tts.speak.call_args_list if c.args[0]]
 
 
 # ── The drain does not wait on the microphone ──────────────────────
@@ -92,7 +99,7 @@ def test_a_queued_reply_is_said_by_the_reply_thread_on_its_own(listener):
     finally:
         listener._should_stop = True
         time.sleep(0.05)
-    assert listener.tts.speak.call_args.args[0] == "c'est fait"
+    assert _said(listener) == ["c'est fait"]
 
 
 # ── One thing spoken at a time ────────────────────────────────────────
@@ -111,7 +118,7 @@ def test_a_second_reply_waits_for_the_first_to_finish(listener):
     listener.tts.is_speaking.return_value = True
     listener.drain_reply_queue()
 
-    assert listener.tts.speak.call_count == 1
+    assert _said(listener) == ["premier"]
 
 
 def test_the_second_reply_comes_out_once_she_has_stopped(listener):
@@ -124,9 +131,7 @@ def test_the_second_reply_comes_out_once_she_has_stopped(listener):
     listener.tts.is_speaking.return_value = False
     listener.drain_reply_queue()
 
-    assert [c.args[0] for c in listener.tts.speak.call_args_list] == [
-        "premier", "second",
-    ]
+    assert _said(listener) == ["premier", "second"]
 
 
 def test_nothing_is_spoken_over_a_reply_already_in_progress(listener):
@@ -147,8 +152,10 @@ def test_nothing_is_spoken_over_a_reply_already_in_progress(listener):
 
 
 def _finish_speaking(listener):
-    """Fire the completion callback the way TTS does when speech ends."""
-    listener.tts.speak.call_args.kwargs["completion_callback"]()
+    """Fire the completion callbacks the way TTS does when speech ends: the
+    reply's, then the end-of-reply marker's."""
+    for given in listener.tts.speak.call_args_list:
+        given.kwargs["completion_callback"]()
 
 
 def test_taking_a_reply_reports_that_it_was_taken(listener):
@@ -217,7 +224,7 @@ def test_a_reply_with_no_callback_still_works(listener):
 
     _finish_speaking(listener)
 
-    assert listener.tts.speak.call_args.args[0] == "c'est fait"
+    assert _said(listener) == ["c'est fait"]
 
 
 # ── The queue ─────────────────────────────────────────────────────────
@@ -235,7 +242,7 @@ def test_the_listener_speaks_what_was_queued(listener):
 
     listener.drain_reply_queue()
 
-    assert listener.tts.speak.call_args.args[0] == "c'est fait"
+    assert _said(listener) == ["c'est fait"]
 
 
 def test_draining_an_empty_queue_does_nothing(listener):
@@ -250,7 +257,7 @@ def test_a_drained_reply_is_not_spoken_twice(listener):
     listener.drain_reply_queue()
     listener.drain_reply_queue()
 
-    assert listener.tts.speak.call_count == 1
+    assert _said(listener) == ["c'est fait"]
 
 
 def test_nothing_is_queued_while_tts_is_unavailable(listener):

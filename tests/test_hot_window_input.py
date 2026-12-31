@@ -3839,6 +3839,14 @@ _HER_QUESTION_TAILS = [
 ]
 
 
+def _she_is_done_saying(tts, since: int = 0) -> None:
+    """Her engine has said to the end all it was given, from the *since*-th
+    text on: it calls back for each in turn, the end-of-reply marker last
+    (`tts.spec.md`)."""
+    for given in tts.speak.call_args_list[since:]:
+        given.kwargs["completion_callback"]()
+
+
 def _she_says_through_her_engine(listener, reply: str, quiet: float, asks=None) -> float:
     """She says *reply* the way the reply thread has her say it, the reply
     that asked the question *asks* names (None when it asked nothing), and
@@ -3848,10 +3856,11 @@ def _she_says_through_her_engine(listener, reply: str, quiet: float, asks=None) 
     listener.tts.voice_delay.return_value = 0.0
     listener.tts.quiet_tail.return_value = quiet
     _the_microphone_hears(listener, _FLOOR)
+    said_before = listener.tts.speak.call_count
     listener._speak_reply(reply, asks=asks)
     listener.tts.is_speaking.return_value = False
     last_sound = time.time() - quiet
-    listener.tts.speak.call_args.kwargs["completion_callback"]()
+    _she_is_done_saying(listener.tts, since=said_before)
     return last_sound
 
 
@@ -4260,9 +4269,9 @@ def _she_streams(listener, reply: str) -> float:
     """She says *reply* as she writes it, the way the reply thread does: each
     sentence is queued as it closes, the first while the room is quiet and
     each later one while the microphone hears her say the one before, then
-    the tail once the reply is written. The end-of-reply callback the tail
-    carries stamps her last word and schedules the hot window. Returns when
-    her voice stopped."""
+    the tail once the reply is written. The end-of-reply callback stamps her
+    last word and schedules the hot window. Returns when her voice
+    stopped."""
     listener.tts.voice_delay.return_value = 0.0
     listener.tts.quiet_tail.return_value = 0.0
     _the_microphone_hears(listener, _FLOOR)
@@ -4278,7 +4287,7 @@ def _she_streams(listener, reply: str) -> float:
     assert queued >= 2, "the reply was not spoken sentence by sentence"
     listener.tts.is_speaking.return_value = False
     last_word = time.time()
-    listener.tts.speak.call_args.kwargs["completion_callback"]()
+    _she_is_done_saying(listener.tts)
     return last_word
 
 
@@ -5377,14 +5386,12 @@ class TestHerNameAloneThenSilence:
     def test_while_he_dictates_the_dictation_keeps_its_state(self, mock_print, tunes):
         """He said her name, then held the dictation key before his silence
         ran out: the wait ends without taking the dictation's state from it."""
-        from jarvis.state import JarvisState, get_jarvis_state
+        from jarvis.state import JarvisState
 
         listener, _ = _create_listener()
         listener.cfg.tune_enabled = True
         listener._process_transcript("Jarvis ?", utterance_energy=0.01)
-        # What the dictation's start does (daemon.py).
-        listener._dictation_active = True
-        get_jarvis_state().set_state(JarvisState.DICTATING)
+        listener.dictation_started()
         mock_print.reset_mock()
 
         _the_wait_runs_out(listener)
@@ -6139,22 +6146,23 @@ class TestHotWindowLengthIsMeasuredFromActivation:
 
     @patch("builtins.print")
     def test_a_slow_state_update_does_not_lengthen_the_window(self, _print):
-        from unittest.mock import MagicMock
+        from jarvis.state import get_jarvis_state
 
         listener, _ = _create_listener(echo_tolerance=0.02, hot_window_seconds=0.05)
         announcement_over = threading.Event()
 
         announcing = []
+        publish = get_jarvis_state().set_state
 
-        def slow_publish():
+        def slow_publish(state):
             announcing.append(time.time())
             # The announcement's cost. The test ends it as soon as it has its
             # answer, so the timer threads still announcing do not outlive it.
             announcement_over.wait(0.6)
-            return MagicMock()
+            publish(state)
 
         try:
-            with patch("jarvis.listening.state_manager.get_jarvis_state", side_effect=slow_publish):
+            with patch.object(get_jarvis_state(), "set_state", side_effect=slow_publish):
                 listener.echo_detector.track_tts_start("Short answer.")
                 _simulate_tts_finish(listener)
                 assert _wait_for_hot_window_active(listener)
@@ -6247,9 +6255,9 @@ class TestTheListenerPublishesItsState:
 
         listener, _ = _create_listener()
         listener._tune_player = MagicMock()
-        get_jarvis_state().set_state(JarvisState.THINKING)
 
-        listener._speak_reply(None)
+        with patch("jarvis.reply.engine.run_reply_engine", return_value=None):
+            listener._take_turn(_Turn("what time is it"))
 
         assert get_jarvis_state().state == JarvisState.IDLE
         listener.state_manager.stop()

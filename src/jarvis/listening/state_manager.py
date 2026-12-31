@@ -2,7 +2,7 @@
 
 import time
 import threading
-from typing import Optional
+from typing import Callable, Optional
 from enum import Enum
 from datetime import datetime
 
@@ -29,7 +29,8 @@ class StateManager:
 
     def __init__(self, hot_window_seconds: float = 3.0, echo_tolerance: float = 0.3,
                  voice_collect_seconds: float = 2.0, max_collect_seconds: float = 60.0,
-                 question_wait_seconds: float = 6.0):
+                 question_wait_seconds: float = 6.0,
+                 show_what_goes_on: Callable[..., None] = lambda *leaving: None):
         """
         Initialize state manager.
 
@@ -40,12 +41,17 @@ class StateManager:
             max_collect_seconds: Maximum time to collect a single query
             question_wait_seconds: Silence timeout for a query with nothing in
                 it yet; never shorter than ``voice_collect_seconds``
+            show_what_goes_on: Called as a hot window opens or ends, with
+                the states it may take down: publishes what goes on in place
+                of one of them, which may be something else than the window
+                (`state.spec.md`). Left out, neither is published
         """
         self.hot_window_seconds = hot_window_seconds
         self.echo_tolerance = echo_tolerance
         self.voice_collect_seconds = voice_collect_seconds
         self.max_collect_seconds = max_collect_seconds
         self.question_wait_seconds = question_wait_seconds
+        self._show_what_goes_on = show_what_goes_on
 
         # Current state
         self._state = ListeningState.WAKE_WORD
@@ -168,7 +174,7 @@ class StateManager:
         else:
             debug_log(f"collection cleared: '{query}'", "state")
 
-        # Note: Don't set the published state here - it will be set to THINKING or ASLEEP by caller
+        # Nothing is published here: the caller shows what goes on
 
         return query
 
@@ -314,6 +320,37 @@ class StateManager:
                 self._hot_window_expiry_timer.cancel()
                 self._hot_window_expiry_timer = None
 
+    def _end_hot_window(self, how: str) -> bool:
+        """End the hot window, if one is open: back to the wake word, and the
+        LISTENING it showed goes with it. *how* it ended is for the log.
+        Whether one was open."""
+        with self._state_lock:
+            if self._state != ListeningState.HOT_WINDOW:
+                return False
+            self._state = ListeningState.WAKE_WORD
+            self._hot_window_span_end = time.time()
+
+        expiry_time = self._hot_window_span_end
+        duration = expiry_time - self._hot_window_start_time if self._hot_window_start_time > 0 else 0
+        expiry_time_str = datetime.fromtimestamp(expiry_time).strftime('%H:%M:%S.%f')[:-3]
+        debug_log(f"hot window {how} at {expiry_time_str} after {duration:.2f}s", "state")
+
+        self._show_what_goes_on(JarvisState.LISTENING)
+
+        # Always show user-facing output
+        try:
+            print("💤 Returning to wake word mode\n", flush=True)
+        except Exception:
+            pass
+        return True
+
+    def close_hot_window(self) -> None:
+        """No hot window from now on: an open one ends, and one about to open
+        does not."""
+        self.cancel_hot_window_activation()
+        self._cancel_hot_window_expiry_timer()
+        self._end_hot_window("closed")
+
     def _schedule_hot_window_expiry(self) -> None:
         """Schedule hot window expiry timer.
 
@@ -322,25 +359,7 @@ class StateManager:
         self._cancel_hot_window_expiry_timer()
 
         def _expire():
-            with self._state_lock:
-                if self._state != ListeningState.HOT_WINDOW:
-                    return
-                self._state = ListeningState.WAKE_WORD
-                self._hot_window_span_end = time.time()
-
-            expiry_time = self._hot_window_span_end
-            duration = expiry_time - self._hot_window_start_time if self._hot_window_start_time > 0 else 0
-            expiry_time_str = datetime.fromtimestamp(expiry_time).strftime('%H:%M:%S.%f')[:-3]
-            debug_log(f"hot window expired (timer) at {expiry_time_str} after {duration:.2f}s", "state")
-
-            get_jarvis_state().set_state(JarvisState.IDLE)
-            debug_log("state set to IDLE (hot window timer expiry)", "state")
-
-            # Always show user-facing output
-            try:
-                print("💤 Returning to wake word mode\n", flush=True)
-            except Exception:
-                pass
+            self._end_hot_window("expired (timer)")
 
         with self._timer_lock:
             self._hot_window_expiry_timer = threading.Timer(self.hot_window_seconds, _expire)
@@ -373,47 +392,55 @@ class StateManager:
         self._voice_debug = voice_debug
 
         def _activate():
-            # Clear the timer reference now that it's fired
+            # One hold from the look at the timer to the open window: one
+            # closed as its time came (`close_hot_window`) is cancelled here,
+            # or found open there.
             with self._timer_lock:
+                if self._hot_window_activation_timer is not timer:
+                    debug_log("hot window activation cancelled as it fired", "state")
+                    return
+                # Clear the timer reference now that it's fired
                 self._hot_window_activation_timer = None
 
-            # Check if we should still activate
-            if self._should_stop:
-                debug_log("hot window activation cancelled (should_stop=True)", "state")
-                return
+                # Check if we should still activate
+                if self._should_stop:
+                    debug_log("hot window activation cancelled (should_stop=True)", "state")
+                    return
 
-            with self._state_lock:
-                if self._state == ListeningState.COLLECTING:
+                with self._state_lock:
                     # Don't overwrite a question the user has begun
-                    if holds_words(self._pending_query):
-                        debug_log("hot window activation cancelled (already collecting)", "state")
-                        return
-                    # The wait for one gives way to the window: he still
-                    # needs no wake word, and has as long to begin
-                    self.hot_window_seconds = max(self.hot_window_seconds,
-                                                  self._silence_that_ends_it())
-                    debug_log("the hot window takes the place of the wait for his question", "state")
-                self._state = ListeningState.HOT_WINDOW
-                self._hot_window_start_time = time.time()
+                    he_is_asking = (self._state == ListeningState.COLLECTING
+                                    and holds_words(self._pending_query))
+                    if not he_is_asking:
+                        if self._state == ListeningState.COLLECTING:
+                            # The wait for one gives way to the window: he still
+                            # needs no wake word, and has as long to begin
+                            self.hot_window_seconds = max(self.hot_window_seconds,
+                                                          self._silence_that_ends_it())
+                            debug_log("the hot window takes the place of the wait for his question", "state")
+                        self._state = ListeningState.HOT_WINDOW
+                        self._hot_window_start_time = time.time()
 
-            # The window is measured from this instant. Publishing the state
-            # and telling the console come after: a clock started after that
-            # work would make the window as long as the work is slow (a state
-            # file on a slow disk, a console that blocks).
-            self._schedule_hot_window_expiry()
+            if he_is_asking:
+                debug_log("hot window activation cancelled (already collecting)", "state")
+            else:
+                # The window is measured from this instant. Publishing the
+                # state and telling the console come after: a clock started
+                # after that work would make the window as long as the work is
+                # slow (a state file on a slow disk, a console that blocks).
+                self._schedule_hot_window_expiry()
 
-            activation_time_str = datetime.fromtimestamp(self._hot_window_start_time).strftime('%H:%M:%S.%f')[:-3]
-            debug_log(f"hot window activated at {activation_time_str} for {self.hot_window_seconds}s (after {self.echo_tolerance}s echo delay)", "state")
+                activation_time_str = datetime.fromtimestamp(self._hot_window_start_time).strftime('%H:%M:%S.%f')[:-3]
+                debug_log(f"hot window activated at {activation_time_str} for {self.hot_window_seconds}s (after {self.echo_tolerance}s echo delay)", "state")
 
-            # A window shorter than the announcement below can close before
-            # the announcement is made; the published state and the console
-            # then keep what the expiry told them.
-            if self.get_state() != ListeningState.HOT_WINDOW:
+            # Whatever her last word left shown gives way to what goes on:
+            # this window as a rule, his question when it did not open.
+            self._show_what_goes_on(*JarvisState)
+
+            # A window shorter than this can be over by now: the console then
+            # keeps what its end told it.
+            if not self.is_hot_window_active():
                 return
-
-            get_jarvis_state().set_state(JarvisState.LISTENING)
-            debug_log("state set to LISTENING (hot window activated)", "state")
-
             # Always show user-facing output
             try:
                 print(f"👂 Listening for follow-up ({int(self.hot_window_seconds)}s)...", flush=True)
@@ -421,10 +448,11 @@ class StateManager:
                 debug_log(f"failed to print hot window message: {e}", "state")
 
         # Use Timer for more reliable activation
+        timer = threading.Timer(self.echo_tolerance, _activate)
+        timer.daemon = True
         with self._timer_lock:
-            self._hot_window_activation_timer = threading.Timer(self.echo_tolerance, _activate)
-            self._hot_window_activation_timer.daemon = True
-            self._hot_window_activation_timer.start()
+            self._hot_window_activation_timer = timer
+            timer.start()
 
         debug_log("hot window activation timer started", "state")
 
@@ -456,24 +484,7 @@ class StateManager:
         if self._should_expire_hot_window():
             # Cancel expiry timer since we're handling it here
             self._cancel_hot_window_expiry_timer()
-
-            with self._state_lock:
-                self._state = ListeningState.WAKE_WORD
-                self._hot_window_span_end = time.time()
-
-            debug_log("hot window expired (poll)", "state")
-
-            # Awake and ready, waiting for the wake word
-            get_jarvis_state().set_state(JarvisState.IDLE)
-            debug_log("state set to IDLE (hot window poll expiry)", "state")
-
-            # Always show user-facing output
-            try:
-                print("💤 Returning to wake word mode\n", flush=True)
-            except Exception:
-                pass
-
-            return True
+            return self._end_hot_window("expired (poll)")
         return False
 
     def expire_hot_window(self, voice_debug: bool = False) -> None:
@@ -485,23 +496,7 @@ class StateManager:
         """
         # Cancel expiry timer since we're manually expiring
         self._cancel_hot_window_expiry_timer()
-
-        if self.is_hot_window_active():
-            with self._state_lock:
-                self._state = ListeningState.WAKE_WORD
-                self._hot_window_span_end = time.time()
-
-            debug_log("hot window manually expired", "state")
-
-            # Awake and ready, waiting for the wake word
-            get_jarvis_state().set_state(JarvisState.IDLE)
-            debug_log("state set to IDLE (hot window manually expired)", "state")
-
-            # Always show user-facing output
-            try:
-                print("💤 Returning to wake word mode", flush=True)
-            except Exception:
-                pass
+        self._end_hot_window("manually expired")
 
     def stop(self) -> None:
         """Stop the state manager and cancel all timers."""
