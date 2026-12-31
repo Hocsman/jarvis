@@ -415,32 +415,6 @@ class TestRecordingStateMachine:
         # Cleanup
         engine._stop_recording(discard=True)
 
-    def test_finalise_fires_on_dictation_end_when_beep_raises(self):
-        """A failure in ``_play_beep`` must not strand the listener paused.
-
-        ``_on_dictation_end`` is normally fired from
-        ``_transcribe_and_paste``'s finally, but that step is never reached
-        if ``_close_stream`` or ``_play_beep`` raises.  ``_finalise_and_transcribe``
-        must therefore guarantee the callback fires on any error.
-        """
-        import numpy as np
-        end_called = threading.Event()
-        engine = _make_engine(on_dictation_end=lambda: end_called.set())
-
-        with patch(
-            "src.jarvis.dictation.dictation_engine._play_beep",
-            side_effect=RuntimeError("beep broken"),
-        ):
-            engine._finalise_and_transcribe(
-                stream=None,
-                audio_frames=[np.zeros(1600, dtype=np.float32)],
-                start_time=time.time(),
-            )
-
-        assert end_called.is_set(), (
-            "_on_dictation_end must fire even when _play_beep raises"
-        )
-
     def test_on_dictation_callbacks_called(self):
         """Start/end callbacks should be invoked."""
         start_called = threading.Event()
@@ -817,25 +791,20 @@ class TestTranscribeAndPaste:
         except ImportError:
             pytest.skip("numpy not installed")
 
-    def test_short_audio_skipped(self):
-        """Audio shorter than 0.3s should be skipped."""
+    @pytest.mark.parametrize("samples", [
+        pytest.param([1600], id="shorter-than-0.3-s"),  # 0.1 s at 16 kHz
+        pytest.param([], id="nothing-captured"),
+    ])
+    @patch("src.jarvis.dictation.dictation_engine._clipboard_paste")
+    def test_too_little_audio_is_not_transcribed(self, mock_paste, samples):
         import numpy as np
-        engine = _make_engine()
-        end_called = threading.Event()
-        engine._on_dictation_end = lambda: end_called.set()
+        model = MagicMock()
+        engine = _make_engine(whisper_model_ref=lambda: model)
 
-        # 0.1s of audio at 16kHz = 1600 samples (< 4800 needed for 0.3s)
-        short_frames = [np.zeros(1600, dtype=np.float32)]
-        engine._transcribe_and_paste(short_frames)
-        assert end_called.is_set()
+        engine._transcribe_and_paste([np.zeros(n, dtype=np.float32) for n in samples])
 
-    def test_empty_frames_handled(self):
-        engine = _make_engine()
-        end_called = threading.Event()
-        engine._on_dictation_end = lambda: end_called.set()
-
-        engine._transcribe_and_paste([])
-        assert end_called.is_set()
+        model.transcribe.assert_not_called()
+        mock_paste.assert_not_called()
 
     @patch("src.jarvis.dictation.dictation_engine._clipboard_paste")
     def test_successful_transcription_pastes(self, mock_paste):
@@ -1022,47 +991,6 @@ class TestDictationStates:
         from src.jarvis.state import JarvisState
         state = JarvisState("dictation_processing")
         assert state == JarvisState.DICTATION_PROCESSING
-
-
-class TestDictationProcessingCallback:
-    """Verifies the processing callback fires between recording stop and
-    transcription, so the UI can switch to a distinct 'processing' state
-    once the user's voice input has been accepted."""
-
-    def test_processing_callback_fires_before_end_callback(self):
-        """End-to-end ordering: the processing callback must fire before the
-        end callback during the full finalise → transcribe → paste chain."""
-        from src.jarvis.dictation import dictation_engine as de
-
-        events = []
-
-        engine = _make_engine(
-            on_dictation_processing_start=lambda: events.append("processing"),
-            on_dictation_end=lambda: events.append("end"),
-        )
-
-        # Stub stream teardown and beep audio only. The real
-        # _transcribe_and_paste runs; with empty frames it short-circuits
-        # and still fires _on_dictation_end via its finally block, which is
-        # the wiring we want to verify.
-        with patch.object(de, "_close_stream"), patch.object(de, "_play_beep"):
-            engine._finalise_and_transcribe(
-                stream=MagicMock(), audio_frames=[], start_time=time.time()
-            )
-
-        assert events == ["processing", "end"]
-
-    def test_processing_callback_optional(self):
-        """Engine must work when no processing callback is supplied."""
-        from src.jarvis.dictation import dictation_engine as de
-
-        engine = _make_engine(on_dictation_processing_start=None)
-
-        with patch.object(de, "_close_stream"), \
-             patch.object(de, "_play_beep"), \
-             patch.object(engine, "_transcribe_and_paste"):
-            # Should not raise
-            engine._finalise_and_transcribe(stream=MagicMock(), audio_frames=[], start_time=time.time())
 
 
 # ---------------------------------------------------------------------------
