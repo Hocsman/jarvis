@@ -198,6 +198,23 @@ def test_an_answer_her_voice_takes_no_more_of_ends_idle(
     assert _shown() == IDLE
 
 
+def test_last_words_her_voice_does_not_take_end_idle(listener, voice, monkeypatch):  # noqa: F811
+    """She says goodbye, then has no reply: her voice was given nothing, so
+    nothing tells when it is over."""
+    def refuses(*_args, **_kwargs):
+        raise RuntimeError("can't start new thread")
+
+    def engine(*_args, on_token=None, **_kwargs):
+        on_token(f"{_ANNOUNCED} ")
+        return None
+
+    monkeypatch.setattr(voice.engine, "speak", refuses)
+
+    _he_asks(listener, engine)
+
+    assert _shown() == IDLE
+
+
 def test_a_turn_that_fails_before_it_reaches_the_engine_ends_idle(
         listener, tune, published, monkeypatch):  # noqa: F811
     def fails(*_args):
@@ -641,6 +658,21 @@ def test_a_window_whose_time_has_just_come_does_not_open_over_a_dictation(listen
 
     assert not windows.is_hot_window_active()
     assert _shown() == DICTATING
+
+
+def test_a_dictation_that_begins_as_a_window_is_scheduled_closes_it(
+        listener, voice, monkeypatch):  # noqa: F811
+    seconds = listener.hot_window_duration
+
+    def he_presses_the_key():
+        listener.dictation_started()
+        return seconds()
+
+    monkeypatch.setattr(listener, "hot_window_duration", he_presses_the_key)
+
+    listener.activate_hot_window(quiet_tail=0.0)
+
+    assert not _wait_for(listener.state_manager.is_hot_window_active, 1.5)
 
 
 def test_what_he_says_once_he_has_dictated_is_no_follow_up(listener):  # noqa: F811

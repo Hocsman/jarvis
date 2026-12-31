@@ -1098,11 +1098,12 @@ class VoiceListener(threading.Thread):
                     with self._speech_lock:
                         if self._turn_is_off(turn):
                             return
-                        if turn.answer_said_at is None:
-                            turn.answer_said_at = time.time()
+                        given_at = time.time()
                         self.track_tts_start(phrase, continues=bool(self._streamed_sentences))
                         self.tts.speak(phrase, completion_callback=sentence.was_heard,
                                        language=turn.language)
+                        if turn.answer_said_at is None:
+                            turn.answer_said_at = given_at
                     self._streamed_sentences.append(sentence)
             except Exception as e:
                 # Never let delivery break generation: what she could not
@@ -1186,6 +1187,9 @@ class VoiceListener(threading.Thread):
         # Schedule delayed hot window activation
         debug_log(f"scheduling hot window activation (echo_tolerance={self.state_manager.echo_tolerance}s, hot_window={self.state_manager.hot_window_seconds}s)", "voice")
         self.state_manager.schedule_hot_window_activation(self.cfg.voice_debug)
+        if self._dictation_active:
+            # He pressed the key since it was looked at above.
+            self.state_manager.close_hot_window()
 
     # ── Dictation ─────────────────────────────────────────────────────
     #
