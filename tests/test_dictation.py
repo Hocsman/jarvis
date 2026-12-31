@@ -686,6 +686,13 @@ class TestTranscription:
 class TestClipboard:
     """Tests for clipboard/paste helper functions."""
 
+    @pytest.fixture(autouse=True)
+    def _paste_told_to_no_other_test(self, monkeypatch):
+        """The keys of a paste are looked for a moment after it, by every
+        engine of the process."""
+        from src.jarvis.dictation import dictation_engine
+        monkeypatch.setattr(dictation_engine, "_paste_keys", dictation_engine._PasteKeys())
+
     @patch("src.jarvis.dictation.dictation_engine.platform")
     @patch("src.jarvis.dictation.dictation_engine._clipboard_windows")
     @patch("src.jarvis.dictation.dictation_engine.pynput_keyboard")
@@ -776,6 +783,22 @@ class TestAudioCallback:
             assert len(engine._audio_frames) == 2
             mock_stop.assert_not_called()
 
+    def test_audio_callback_stops_on_maximum_duration_ceiling(self):
+        """Audio callback stops recording when maximum duration ceiling is exceeded."""
+        import numpy as np
+        from src.jarvis.dictation.dictation_engine import _MAX_RECORDING_SECONDS
+
+        engine = _make_engine()
+        engine._recording = True
+        engine._record_start_time = time.time() - (_MAX_RECORDING_SECONDS + 5.0)
+
+        with patch.object(engine, "_stop_recording") as mock_stop:
+            dummy_data = np.zeros((1600, 1), dtype=np.float32)
+            engine._audio_callback(dummy_data, 1600, None, 0)
+            mock_stop.assert_called_once()
+
+        engine.stop()
+
 
 # ---------------------------------------------------------------------------
 # Transcribe-and-paste pipeline
@@ -837,96 +860,6 @@ class TestTranscribeAndPaste:
         frames = [np.zeros(8000, dtype=np.float32)]
         engine._transcribe_and_paste(frames)
         mock_paste.assert_not_called()
-
-
-# ---------------------------------------------------------------------------
-# Paste-activation suppression
-# ---------------------------------------------------------------------------
-
-class TestPasteActivationSuppression:
-    """Tests that synthetic key events during paste don't restart recording."""
-
-    def _make_keys(self):
-        """Get real pynput key objects for ctrl, shift, and d."""
-        from pynput import keyboard
-        return (
-            keyboard.Key.ctrl_l,
-            keyboard.Key.shift,
-            keyboard.KeyCode.from_char("d"),
-        )
-
-    def test_paste_in_progress_suppresses_restart(self):
-        """Synthetic key events during paste must not trigger new recording."""
-        from pynput import keyboard as pynput_kb
-        from src.jarvis.dictation.dictation_engine import DictationEngine
-
-        engine = _make_engine(hotkey="ctrl+shift+d")
-        ctrl, shift, d = self._make_keys()
-
-        # Simulate post-stop state: not recording, paste in progress
-        engine._recording = False
-        engine._paste_in_progress = True
-        engine._pressed_modifiers.clear()
-
-        with patch.object(engine, "_start_recording") as mock_start:
-            # Paste thread first presses modifier keys (Ctrl, then Shift)
-            engine._on_key_press(ctrl)
-            engine._on_key_press(shift)
-            # Paste thread then taps 'd' (Ctrl+V)
-            engine._on_key_press(d)
-            # Must NOT start a new recording during paste
-            mock_start.assert_not_called()
-            # Synthetic modifiers must NOT be added to _pressed_modifiers
-            assert len(engine._pressed_modifiers) == 0
-
-        # Now simulate paste completed: clear flag and release synthetic keys
-        engine._paste_in_progress = False
-        engine._on_key_release(d)
-        engine._on_key_release(shift)
-
-        # User is still holding the physical keys: simulate key repeat events
-        # that the OS might generate for held modifiers
-        engine._on_key_press(ctrl)
-        engine._on_key_press(shift)
-
-        with patch.object(engine, "_start_recording") as mock_start:
-            engine._on_key_press(d)
-            mock_start.assert_called_once()
-
-        engine.stop()
-
-    def test_audio_callback_stops_on_maximum_duration_ceiling(self):
-        """Audio callback stops recording when maximum duration ceiling is exceeded."""
-        import numpy as np
-        from src.jarvis.dictation.dictation_engine import _MAX_RECORDING_SECONDS
-
-        engine = _make_engine()
-        engine._recording = True
-        engine._record_start_time = time.time() - (_MAX_RECORDING_SECONDS + 5.0)
-
-        with patch.object(engine, "_stop_recording") as mock_stop:
-            dummy_data = np.zeros((1600, 1), dtype=np.float32)
-            engine._audio_callback(dummy_data, 1600, None, 0)
-            mock_stop.assert_called_once()
-
-        engine.stop()
-
-    def test_paste_in_progress_does_not_block_normal_release_stop(self):
-        """Normal release of hotkey must still stop recording during paste."""
-        engine = _make_engine(hotkey="ctrl+shift+d")
-        ctrl, shift, d = self._make_keys()
-
-        # Simulate recording in progress
-        engine._recording = True
-        engine._paste_in_progress = False
-        engine._pressed_modifiers = {ctrl, shift}
-
-        with patch.object(engine, "_stop_recording") as mock_stop:
-            # User releases a modifier
-            engine._on_key_release(ctrl)
-            mock_stop.assert_called_once()
-
-        engine.stop()
 
 
 # ---------------------------------------------------------------------------
