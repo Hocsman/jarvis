@@ -1169,19 +1169,51 @@ def test_a_dictation_that_ends_as_her_turn_does_ends_idle(listener, monkeypatch)
     assert _shown() == IDLE
 
 
-def test_the_key_he_holds_closes_her_window_until_his_words_are_pasted(
-        listener, published, monkeypatch):  # noqa: F811
+class _WhisperOnHold:
+    """Hears nothing in what he dictates, once the test lets it read."""
+
+    def __init__(self):
+        self.reads, self.may_read = threading.Event(), threading.Event()
+        self.may_read.set()
+
+    def transcribe(self, _audio, **_options):
+        self.reads.set()
+        self.may_read.wait(WAIT)
+        return [], None
+
+
+@pytest.fixture
+def dictation(listener, monkeypatch):  # noqa: F811
     """The dictation engine as the daemon starts it, over a stand-in for the
-    keyboard and a microphone that hears nothing."""
+    keyboard, the microphone and Whisper. The microphone hears half a second
+    of silence as it opens."""
     from jarvis.dictation import dictation_engine
+
+    def opens(*_args, callback, **_kwargs):
+        stream, silence = MagicMock(), np.zeros((8000, 1), dtype=np.float32)
+        stream.start.side_effect = lambda: callback(silence, len(silence), None, None)
+        return stream, 16000, 1
 
     monkeypatch.setattr(dictation_engine, "pynput_keyboard", MagicMock())
     monkeypatch.setattr(dictation_engine, "_play_beep", lambda _wav: None)
     monkeypatch.setattr(dictation_engine, "sd", MagicMock())
-    monkeypatch.setattr(dictation_engine, "open_input_stream",
-                        lambda *_args, **_kwargs: (MagicMock(), 16000, 1))
-    listener.model, listener.cfg.dictation_hotkey = MagicMock(), "ctrl+shift+d"
+    monkeypatch.setattr(dictation_engine, "open_input_stream", opens)
+    listener.model, listener.cfg.dictation_hotkey = _WhisperOnHold(), "ctrl+shift+d"
+    listener._whisper_backend = "faster-whisper"
     dictation = daemon.start_dictation(listener.cfg, listener)
+    yield dictation
+    listener.model.may_read.set()
+    dictation.stop()
+
+
+def _she_hears(listener):  # noqa: F811
+    """Whether a block of her microphone reaches her ears."""
+    listener._on_audio(np.zeros((320, 1), dtype=np.float32), 320, None, None)
+    return not listener._audio_q.empty()
+
+
+def test_the_key_he_holds_closes_her_window_until_his_words_are_pasted(
+        listener, dictation, published):  # noqa: F811
     listener.state_manager.schedule_hot_window_activation()
     assert _wait_for(lambda: _shown() == LISTENING)
 
@@ -1193,6 +1225,33 @@ def test_the_key_he_holds_closes_her_window_until_his_words_are_pasted(
 
     assert _wait_for(lambda: published[-1] == IDLE), f"she is shown {published[-1].value}"
     assert _in_turn(published) == [LISTENING, DICTATING, PASTING, IDLE]
+
+
+def test_she_hears_again_after_a_key_pressed_in_vain_as_his_words_are_read(
+        listener, dictation, published, monkeypatch):  # noqa: F811
+    """His microphone was unplugged since: the press is refused."""
+    from jarvis.dictation import dictation_engine
+
+    listener.model.may_read.clear()
+    dictation._start_recording()
+    assert _wait_for(lambda: dictation._stream is not None)
+    dictation._stop_recording()
+    assert listener.model.reads.wait(WAIT)
+
+    monkeypatch.setattr(dictation_engine.sd, "query_devices",
+                        MagicMock(side_effect=OSError("Error querying device -1")))
+    dictation._voice_device = "MSI GV60"
+    dictation._start_recording()
+    assert _wait_for(lambda: not dictation.is_recording), "the press was not refused"
+    assert _shown() == PASTING
+    assert not _she_hears(listener)
+    assert not daemon._nothing_in_hand(), "new code would cut his words off"
+
+    listener.model.may_read.set()
+    assert _wait_for(lambda: published[-1] == IDLE), f"she is shown {published[-1].value}"
+    assert _she_hears(listener)
+    assert daemon._nothing_in_hand(), "new code would wait for his next dictation"
+    assert _in_turn(published) == [DICTATING, PASTING, IDLE]
 
 
 # ── An utterance that was not for her ──────────────────────────────────

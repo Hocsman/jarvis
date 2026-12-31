@@ -251,27 +251,3 @@ def test_serialised_stream_closes_on_start_failure():
             pass
 
     assert stream.closed is True
-
-
-def test_dictation_end_callback_suppressed_when_superseded_by_newer_session(monkeypatch):
-    """When a transcribing session finishes after a newer session has started recording,
-    _on_dictation_end must not be called, preventing unpausing the voice listener."""
-    probe = _ConcurrencyProbe()
-    engine = _make_engine(monkeypatch, probe)
-
-    end_called = []
-    engine._on_dictation_end = lambda: end_called.append(True)
-
-    # Session 1: simulate finishing recording and handing off to transcribe
-    token_session_1 = 1
-    engine._session = 1
-    engine._recording = False
-
-    # Meanwhile, Session 2 starts recording
-    engine._session = 2
-    engine._recording = True
-
-    # When Session 1 finishes transcribing
-    engine._transcribe_and_paste([], token_session_1)
-
-    assert end_called == [], "on_dictation_end was fired for a superseded session while session 2 is active"

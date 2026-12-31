@@ -1259,7 +1259,7 @@ class VoiceListener(threading.Thread):
         debug_log("dictation started — listener paused", "dictation")
 
     def dictation_processing(self) -> None:
-        """He let go of the key: his words are transcribed, then pasted."""
+        """Nothing records any more: his words are transcribed, then pasted."""
         self._dictation_step = JarvisState.DICTATION_PROCESSING
         get_jarvis_state().set_state(JarvisState.DICTATION_PROCESSING)
         debug_log("dictation processing started — transcribing captured audio", "dictation")

@@ -22,7 +22,7 @@ Publishing needs the standard library and debug logging only. No Qt and no deskt
 | `THINKING` | A query is with the reply engine | The listener's reply thread when it hands a query to the engine |
 | `SPEAKING` | A speech engine is speaking | Each speech engine (Piper, Kokoro, Chatterbox, Kyutai) when speech starts |
 | `DICTATING` | Hold-to-dictate recording is active | The listener when the dictation engine tells it that he holds the key |
-| `DICTATION_PROCESSING` | Captured dictation is being transcribed and pasted | The listener when the dictation engine tells it that he let go of the key |
+| `DICTATION_PROCESSING` | Captured dictation is being transcribed and pasted | The listener when the dictation engine tells it that nothing records any more (`dictation.spec.md`, "What the Listener Is Told") |
 
 The last five are also published by the listener when what was shown over them ends (below).
 
@@ -34,7 +34,7 @@ What she does overlaps. He asks his next question while she answers the last one
 
 What it puts there is what goes on (`_show_what_goes_on` in the listener), the first of these that holds:
 
-1. he dictates: `DICTATING`, then `DICTATION_PROCESSING` once he has let go of the key;
+1. he dictates: `DICTATING`, then `DICTATION_PROCESSING` once nothing records any more and his words are being transcribed;
 2. she speaks, and the end of it will be told: `SPEAKING`. A stop, or a failure on the way to her voice, takes `SPEAKING` down at once, though her engine may take a moment more to be silent;
 3. his question is being collected, or what he has just said may be one, and its beep has shown that she heard it: `LISTENING`;
 4. she prepares an answer: `THINKING`. The turn whose reply the engine has finished writing counts no more, and neither does one stopped since it was handed over, though the engine may still be finishing it;

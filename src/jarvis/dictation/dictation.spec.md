@@ -68,6 +68,48 @@ processed.
 2. **Stop triggers** — re-press the hotkey *or* press Escape.
 3. Same post-processing pipeline as standard mode.
 
+Hands-free lasts as long as the recording it was entered for. When that
+recording is refused or fails, the next press is a hold like any other, and
+letting go of it stops it.
+
+### What the Listener Is Told
+
+The engine tells the listener of a dictation through three callbacks:
+
+- `on_dictation_start`: a press has found its microphone and Whisper, and
+  records.
+- `on_dictation_processing_start`: nothing records any more, and words are
+  being transcribed.
+- `on_dictation_end`: nothing is recorded, transcribed or pasted any more, and
+  no press is still looking for its microphone.
+
+**Every start is followed by one end, and only one, however the presses
+fall.** The listener is paused from one to the other: with no end it would hear
+nothing, her name included, and the state would stay `DICTATION_PROCESSING`,
+which puts off a restart for new code (`state.spec.md`). With an end too early
+it would take what he dictates for commands.
+
+He may press the hotkey again before the words of the last dictation are
+pasted. Dictations that overlap share one end, told when the last of them is
+over, and what is told in between is what goes on:
+
+| The second press | What is told |
+|------------------|--------------|
+| Still looks for its microphone when the first one is over | Nothing yet: he holds the key, and may be speaking already. The end waits for what comes of the press |
+| Is refused (microphone not found, device list unreadable, Whisper not loaded) | Nothing of it. The end comes once the first one's words are pasted and the press is refused, whichever is last |
+| Is let go before it has found its microphone | Nothing of it, as when no dictation goes on: it recorded nothing, and nothing is transcribed |
+| Records | Its start. The first one finishing is not told, and the end is the second one's |
+| Records, and is over before the first (too short to be transcribed, a stream that does not open) | Its start, then that words are being transcribed, the first one's. The end is the first one's |
+| Is a double tap | Its start. `DICTATING` then stands until he stops it, even when the first tap's recording closes only after that start |
+
+The callbacks are called one at a time, in the order things happen: a key let go
+while the listener is still being told of the start is told after it. A callback
+that raises is logged, and the next ones are called all the same.
+
+A press or a release does its work on a thread of its own. When the system has
+none to give, a press is refused, and a release leaves the recording as it is:
+the hotkey pressed and let go again stops it.
+
 ## Post-Processing Pipeline
 
 After transcription, text passes through these stages in order:
@@ -111,9 +153,9 @@ After transcription, text passes through these stages in order:
   (`listening.spec.md`, "Acoustic Echo Cancellation"): what she plays while
   he dictates reaches the dictation as captured.
 - **Pause flag** on the main listener to prevent dictation speech being
-  interpreted as commands. The engine tells the listener of each step
-  (`on_dictation_start`, `on_dictation_processing_start`, `on_dictation_end`,
-  wired by `start_dictation` in the daemon). The listener holds the flag and
+  interpreted as commands. The engine tells the listener of each step ("What
+  the Listener Is Told"; `start_dictation` in the daemon wires the callbacks
+  to it). The listener holds the flag and
   publishes the states, no hot window is open or opens while he dictates, and
   what he was saying as he pressed the key ends there, so what he says after
   the dictation is not taken for the rest of it (`listening.spec.md`,
@@ -196,6 +238,8 @@ After transcription, text passes through these stages in order:
 | Named microphone not connected | Device list read afresh; still missing: records nothing, opens no other input, no start beep; console line |
 | Named microphone connected after start-up | Found on the next press |
 | Named microphone unplugged while running | Until the list is read afresh: start beep, stream fails to open, console line, nothing recorded |
+| Hotkey pressed again before the last words are pasted | The listener stays paused until neither press has anything left to look for, record, transcribe or paste |
+| Hotkey let go while the last words are being pasted | Not seen: the keys are not listened to during a paste, which sends some of its own. The recording goes on until something else ends it, such as the hotkey pressed and let go again |
 | Hotkey held after a refused press | Key repeat does not retry it; the next fresh press does |
 | LLM filler removal fails  | Falls back to raw transcription (5 s timeout)     |
 | Custom dictionary empty   | No-op, text passes through unchanged               |
@@ -203,6 +247,9 @@ After transcription, text passes through these stages in order:
 ## Thread Safety
 
 - `threading.Lock` around shared Whisper model transcription calls.
+- A lock of their own keeps the callbacks to the listener in order. The
+  engine's workers and `stop()` hold it while the listener is told of a step;
+  the hotkey handlers never wait for it.
 - Dedicated audio stream; never touches the listener's stream.
 - The `pynput` key handlers (`_on_key_press` / `_on_key_release`) must return
   quickly — Windows silently removes low-level keyboard hooks that take more
@@ -210,8 +257,10 @@ After transcription, text passes through these stages in order:
   segfault on the next `Controller` call from the paste thread. `_stop_recording`
   therefore only flips state under the lock and dispatches audio-stream
   teardown, beep playback, transcription, and paste to a background thread.
-  The `discard=True` path keeps the synchronous teardown so shutdown can
-  reliably wait for everything to finish.
+  The `discard=True` path keeps the synchronous teardown so shutdown waits for
+  an open recording to be closed. Two things may outlast it, each finished by
+  its own worker: a stream still being opened, closed as soon as it is, and the
+  words of an earlier dictation, whose end is told once they are pasted.
 
 ## Beeps
 
