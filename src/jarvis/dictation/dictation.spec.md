@@ -80,7 +80,8 @@ The engine tells the listener of a dictation through three callbacks:
   records.
 - `on_dictation_processing_start`: nothing records any more, and words are
   being transcribed.
-- `on_dictation_end`: nothing is recorded, transcribed or pasted any more.
+- `on_dictation_end`: nothing is recorded, transcribed or pasted any more, and
+  no press is still looking for its microphone.
 
 **Every start is followed by one end, and only one, however the presses
 fall.** The listener is paused from one to the other: with no end it would hear
@@ -94,15 +95,20 @@ over, and what is told in between is what goes on:
 
 | The second press | What is told |
 |------------------|--------------|
-| Is refused (microphone not found, device list unreadable, Whisper not loaded) | Nothing of it. The end comes once the first one's words are pasted |
-| Is let go before it has found its microphone | Nothing of it, as when no dictation goes on |
+| Still looks for its microphone when the first one is over | Nothing yet: he holds the key, and may be speaking already. The end waits for what comes of the press |
+| Is refused (microphone not found, device list unreadable, Whisper not loaded) | Nothing of it. The end comes once the first one's words are pasted and the press is refused, whichever is last |
+| Is let go before it has found its microphone | Nothing of it, as when no dictation goes on: it recorded nothing, and nothing is transcribed |
 | Records | Its start. The first one finishing is not told, and the end is the second one's |
-| Records, and is over before the first (nothing said, a stream that does not open) | Its start, then that words are being transcribed, the first one's. The end is the first one's |
-| Is a double tap | Its start. The first tap's recording closes while it records, so `DICTATING` stands until he stops it |
+| Records, and is over before the first (too short to be transcribed, a stream that does not open) | Its start, then that words are being transcribed, the first one's. The end is the first one's |
+| Is a double tap | Its start. `DICTATING` then stands until he stops it, even when the first tap's recording closes only after that start |
 
 The callbacks are called one at a time, in the order things happen: a key let go
 while the listener is still being told of the start is told after it. A callback
 that raises is logged, and the next ones are called all the same.
+
+A press or a release does its work on a thread of its own. When the system has
+none to give, a press is refused, and a release leaves the recording as it is:
+the hotkey pressed and let go again stops it.
 
 ## Post-Processing Pipeline
 
@@ -232,7 +238,8 @@ After transcription, text passes through these stages in order:
 | Named microphone not connected | Device list read afresh; still missing: records nothing, opens no other input, no start beep; console line |
 | Named microphone connected after start-up | Found on the next press |
 | Named microphone unplugged while running | Until the list is read afresh: start beep, stream fails to open, console line, nothing recorded |
-| Hotkey pressed again before the last words are pasted | The listener stays paused until neither dictation has anything left to record, transcribe or paste, and no longer |
+| Hotkey pressed again before the last words are pasted | The listener stays paused until neither press has anything left to look for, record, transcribe or paste |
+| Hotkey let go while the last words are being pasted | Not seen: the keys are not listened to during a paste, which sends some of its own. The recording goes on until the hotkey is pressed and let go again |
 | Hotkey held after a refused press | Key repeat does not retry it; the next fresh press does |
 | LLM filler removal fails  | Falls back to raw transcription (5 s timeout)     |
 | Custom dictionary empty   | No-op, text passes through unchanged               |
@@ -251,7 +258,8 @@ After transcription, text passes through these stages in order:
   therefore only flips state under the lock and dispatches audio-stream
   teardown, beep playback, transcription, and paste to a background thread.
   The `discard=True` path keeps the synchronous teardown so shutdown can
-  reliably wait for everything to finish.
+  reliably wait for the recording to be closed. The words of an earlier
+  dictation may still be being transcribed then: their worker tells the end.
 
 ## Beeps
 

@@ -589,14 +589,16 @@ class DictationEngine:
     on_dictation_start : callable | None
         Called when recording starts (for face state, listener pause, etc.).
     on_dictation_processing_start : callable | None
-        Called when nothing records any more and captured audio is transcribed
-        and pasted: after the user releases the hotkey, once the stop beep has
-        played. Used by the UI to switch the face into a "processing" state.
+        Called when nothing records any more and captured audio is being
+        transcribed and pasted: usually once the user has released the hotkey
+        and the stop beep has played. Used by the UI to switch the face into a
+        "processing" state.
     on_dictation_end : callable | None
-        Called when nothing is recorded, transcribed or pasted any more.
-        Every ``on_dictation_start`` is followed by one, and only one:
-        dictations that overlap share theirs. The three are called one at a
-        time, in the order things happen, and must not call the engine back.
+        Called when nothing is recorded, transcribed or pasted any more, and
+        no press is still looking for its microphone. Every
+        ``on_dictation_start`` is followed by one, and only one: dictations
+        that overlap share theirs. The three are called one at a time, in the
+        order things happen, and must not call the engine back.
     transcribe_lock : threading.Lock | None
         Lock shared with the voice listener to serialise Whisper calls.
     on_dictation_result : callable | None
@@ -676,14 +678,16 @@ class DictationEngine:
         self._session = 0
 
         # The dictations told of (``on_dictation_start``) and not over, by
-        # session token: True while one records, False once its words are
-        # transcribed. There are several when he presses again before the
-        # words of the last one are pasted. ``_telling`` is held over each
-        # change and the callback it calls for, so the listener is told of
-        # the steps in the order they happen. It is never waited for on the
-        # hotkey's thread, nor with ``_lock`` held.
+        # session token: True while one records, False while its words are
+        # being transcribed and pasted. There are several when he presses
+        # again before the words of the last one are pasted. ``_end_owed`` is
+        # True from a start told until the end is. ``_telling_lock`` is held
+        # over each change and the callback it calls for, so the listener is
+        # told of the steps in the order they happen. It is never waited for
+        # on the hotkey's thread, nor with ``_lock`` held.
         self._told_of: dict[int, bool] = {}
-        self._telling = threading.Lock()
+        self._end_owed = False
+        self._telling_lock = threading.Lock()
 
         # Double-tap detection for hands-free mode
         self._last_hotkey_release_time: float = 0.0
@@ -899,24 +903,34 @@ class DictationEngine:
         with self._lock:
             if self._recording:
                 return
+            token = self._session + 1
+            if not self._start_worker(self._begin_recording, token):
+                return
             self._recording = True
-            self._hands_free = False
-            self._session += 1
-            token = self._session
+            self._hands_free = False  # Still on after a double tap that was refused
+            self._session = token
 
-        threading.Thread(
-            target=self._begin_recording, args=(token,), daemon=True
-        ).start()
+    def _start_worker(self, target: Callable[..., None], *args: Any) -> bool:
+        """Run *target* on a thread of its own. False when none can be had:
+        the caller then leaves everything as it is. Called with ``_lock``
+        held, so the worker finds the state the caller goes on to set."""
+        try:
+            threading.Thread(target=target, args=args, daemon=True).start()
+        except RuntimeError as exc:
+            debug_log(f"no thread for {target.__name__}: {exc}", "dictation")
+            return False
+        return True
 
     def _abandon_session(self, token: int) -> None:
-        """Roll back a press that was refused or failed, and tell that it is
-        over if it was told of. When its key was let go since, both are up to
-        ``_stop_recording``, and the state may be a newer press's."""
+        """Roll back a press that was refused or failed, and tell what goes on
+        without it. Does nothing when its key was let go since:
+        ``_stop_recording`` has seen to it, and the state may be a newer
+        press's."""
         with self._lock:
             if self._session != token or not self._recording:
                 return
             self._recording = False
-        self._tell_it_records_no_more(token, over=True)
+        self._tell_it_is_over(token)
 
     # ------------------------------------------------------------------
     # What the listener is told
@@ -930,40 +944,54 @@ class DictationEngine:
         except Exception as exc:
             debug_log(f"{name} callback error: {exc}", "dictation")
 
-    def _tell_it_records(self, token: int) -> bool:
-        """The press *token* can record: begin, and tell so. False, with
-        nothing told, when its key was let go before."""
-        with self._telling:
+    def _begin_if_still_wanted(self, token: int) -> bool:
+        """Begin the recording of the press *token*, and tell that it starts.
+        False, with nothing told, when its key was let go before."""
+        with self._telling_lock:
             with self._lock:
                 if self._session != token or not self._recording:
                     return False
                 self._audio_frames = []
                 self._record_start_time = time.time()
             self._told_of[token] = True
+            self._end_owed = True
             self._tell(self._on_dictation_start, "on_dictation_start")
         return True
 
-    def _tell_it_records_no_more(self, token: int, *, over: bool) -> None:
-        """The dictation *token* records no more: its words are transcribed, or
-        it is *over*. Tell what goes on now, if that has changed: nothing
-        while another one records, that words are transcribed once none does,
-        and the end when the last one is over. Nothing is told either of a
-        press whose start was not."""
-        with self._telling:
+    def _tell_it_is_transcribed(self, token: int) -> bool:
+        """The recording of the press *token* has stopped and its words are
+        about to be transcribed: tell so, unless another one records. False
+        when it never began, its key let go before."""
+        with self._telling_lock:
             if token not in self._told_of:
-                return
-            one_recorded = any(self._told_of.values())
-            if over:
-                del self._told_of[token]
-            else:
-                self._told_of[token] = False
-            if not self._told_of:
-                self._tell(self._on_dictation_end, "on_dictation_end")
-                return
-            if over:
-                debug_log("dictation over while another goes on: its end is told with that one's", "dictation")
-            if one_recorded and not any(self._told_of.values()):
+                return False
+            self._told_of[token] = False
+            if not any(self._told_of.values()):
                 self._tell(self._on_dictation_processing_start, "on_dictation_processing_start")
+        return True
+
+    def _tell_it_is_over(self, token: int) -> None:
+        """Nothing is left to do for the press *token*, whether it recorded or
+        not: tell what goes on without it. That is the end when no dictation
+        is left, unless another press still looks for its microphone: it comes
+        here in its turn, or records and owes the end itself."""
+        with self._telling_lock:
+            it_recorded = self._told_of.pop(token, False)
+            if self._told_of:
+                debug_log("a press is over while a dictation goes on: the listener stays paused", "dictation")
+                if it_recorded and not any(self._told_of.values()):
+                    self._tell(self._on_dictation_processing_start, "on_dictation_processing_start")
+                return
+            if not self._end_owed:
+                return
+            with self._lock:
+                another_press_looks = self._recording
+            if another_press_looks:
+                debug_log("a dictation is over while a press looks for its microphone: "
+                          "the listener stays paused", "dictation")
+                return
+            self._end_owed = False
+            self._tell(self._on_dictation_end, "on_dictation_end")
 
     def _find_input(self) -> Optional[int]:
         """The input ``voice_device`` selects, None for the system default.
@@ -1001,13 +1029,9 @@ class DictationEngine:
             device = self._find_input()
         except InputDeviceNotFound:
             debug_log("dictation input device did not match an available microphone", "dictation")
-            print("  ❌ Dictation: selected microphone not found. Choose an available input in Settings.", flush=True)
             self._abandon_session(token)
-            if self._on_microphone_missing:
-                try:
-                    self._on_microphone_missing()
-                except Exception as exc:
-                    debug_log(f"on_microphone_missing callback error: {exc}", "dictation")
+            print("  ❌ Dictation: selected microphone not found. Choose an available input in Settings.", flush=True)
+            self._tell(self._on_microphone_missing, "on_microphone_missing")
             return
         except Exception as exc:
             debug_log(f"dictation input device lookup failed: {exc}", "dictation")
@@ -1024,7 +1048,7 @@ class DictationEngine:
 
         # Notify listeners (face state, pause main listener). A press that was
         # released/superseded while the worker was starting up ends here.
-        if not self._tell_it_records(token):
+        if not self._begin_if_still_wanted(token):
             return
         input_label = "system default" if device is None else device
         debug_log(f"dictation recording started (input: {input_label})", "dictation")
@@ -1072,8 +1096,8 @@ class DictationEngine:
                 debug_log(f"dictation stream at native {self._stream_sample_rate} Hz (will resample to {self._target_sample_rate})", "dictation")
         except Exception as exc:
             debug_log(f"failed to open dictation audio stream: {exc}", "dictation")
-            print("  ❌ Dictation: the microphone could not be opened. Check it is connected.", flush=True)
             self._abandon_session(token)
+            print("  ❌ Dictation: the microphone could not be opened. Check it is connected.", flush=True)
             return
 
         try:
@@ -1125,27 +1149,21 @@ class DictationEngine:
         with self._lock:
             if not self._recording:
                 return
+            stream, audio_frames, token = self._stream, self._audio_frames, self._session
+            if not discard and not self._start_worker(
+                    self._finalise_and_transcribe, stream, audio_frames, self._record_start_time, token):
+                return  # It records on: the next release, or the ceiling, tries again
             self._recording = False
             self._hands_free = False
-            stream = self._stream
             self._stream = None
-            audio_frames = self._audio_frames
             self._audio_frames = []
-            start_time = self._record_start_time
-            token = self._session
 
         if discard:
-            # Shutdown path — tear down synchronously so the caller knows
-            # everything is finished before the engine is gone.
+            # Shutdown path: this recording is torn down before returning. The
+            # words of an earlier one may still be transcribed; its worker
+            # then tells the end.
             _close_stream(stream)
-            self._tell_it_records_no_more(token, over=True)
-            return
-
-        threading.Thread(
-            target=self._finalise_and_transcribe,
-            args=(stream, audio_frames, start_time, token),
-            daemon=True,
-        ).start()
+            self._tell_it_is_over(token)
 
     def _finalise_and_transcribe(
         self,
@@ -1159,8 +1177,8 @@ class DictationEngine:
         Runs on a background thread so the pynput hotkey callback returns
         immediately.  See ``_stop_recording`` for the rationale.
 
-        Whatever fails on the way, the dictation is told over: the voice
-        listener stays paused until then.
+        Whatever fails on the way, the end is told: the voice listener stays
+        paused until then.
         """
         try:
             _close_stream(stream)
@@ -1169,12 +1187,14 @@ class DictationEngine:
             duration = time.time() - start_time
             debug_log(f"dictation recording stopped ({duration:.1f}s)", "dictation")
 
-            self._tell_it_records_no_more(token, over=False)
-            self._transcribe_and_paste(audio_frames)
+            if self._tell_it_is_transcribed(token):
+                self._transcribe_and_paste(audio_frames)
+            else:
+                debug_log("hotkey released before the recording began: nothing to transcribe", "dictation")
         except Exception as exc:
             debug_log(f"dictation finalise error: {exc}", "dictation")
         finally:
-            self._tell_it_records_no_more(token, over=True)
+            self._tell_it_is_over(token)
 
     # ------------------------------------------------------------------
     # Transcription & paste
