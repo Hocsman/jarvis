@@ -1060,9 +1060,10 @@ def start_satellites(cfg, listener, tts):
 
 def start_dictation(cfg, listener):
     """The hold-to-dictate engine, or None when it is off or fails to start.
-    It waits for its hotkey, unless this computer has nothing to read one with
-    (`DictationEngine.start`). It hears with the listener's Whisper, and tells
-    the listener of each step of a dictation (`dictation.spec.md`)."""
+    It waits for its hotkey, unless it gives up on this computer
+    (`DictationEngine.start`), and is then not announced. It hears with the
+    listener's Whisper, and tells the listener of each step of a dictation
+    (`dictation.spec.md`)."""
     if not bool(getattr(cfg, "dictation_enabled", True)):
         print("🎙️ Dictation disabled", flush=True)
         return None

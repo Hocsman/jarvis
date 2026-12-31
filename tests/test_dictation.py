@@ -1241,12 +1241,12 @@ class TestTheDaemonStartsIt:
     listener of each step is in test_the_state_is_kept_by_whoever_set_it.py."""
 
     @staticmethod
-    def _start(monkeypatch, *, enabled=True, keyboard=None):
+    def _start(monkeypatch, keyboard, *, enabled=True, sound=True):
         from jarvis import daemon
         from jarvis.dictation import dictation_engine
 
         monkeypatch.setattr(dictation_engine, "pynput_keyboard", keyboard)
-        monkeypatch.setattr(dictation_engine, "sd", MagicMock())
+        monkeypatch.setattr(dictation_engine, "sd", MagicMock() if sound else None)
         cfg = MagicMock(dictation_enabled=enabled, dictation_hotkey="ctrl+shift+d",
                         sample_rate=16000)
         return daemon.start_dictation(cfg, MagicMock())
@@ -1254,7 +1254,7 @@ class TestTheDaemonStartsIt:
     def test_turned_off_it_is_not_started(self, monkeypatch, capsys):
         keyboard = MagicMock()
 
-        assert self._start(monkeypatch, enabled=False, keyboard=keyboard) is None
+        assert self._start(monkeypatch, keyboard, enabled=False) is None
 
         keyboard.Listener.assert_not_called()
         assert "Dictation disabled" in capsys.readouterr().out
@@ -1264,20 +1264,23 @@ class TestTheDaemonStartsIt:
         keyboard = MagicMock()
         keyboard.Listener.side_effect = OSError("no display")
 
-        assert self._start(monkeypatch, keyboard=keyboard) is None
+        assert self._start(monkeypatch, keyboard) is None
 
         said = capsys.readouterr().out
         assert "Dictation not available: no display" in said
         assert "Dictation enabled" not in said
 
     def test_one_that_gives_up_is_not_announced(self, monkeypatch, capsys):
-        """Without its keyboard library it never waits for its hotkey."""
-        self._start(monkeypatch, keyboard=None)
+        """Without its sound library it never waits for its hotkey."""
+        keyboard = MagicMock()
 
-        assert "Dictation enabled" not in capsys.readouterr().out
+        self._start(monkeypatch, keyboard, sound=False)
+
+        keyboard.Listener.assert_not_called()
+        assert "Dictation" not in capsys.readouterr().out
 
     def test_one_that_waits_for_its_hotkey_is_announced(self, monkeypatch, capsys):
-        dictation = self._start(monkeypatch, keyboard=MagicMock())
+        dictation = self._start(monkeypatch, MagicMock())
 
         assert dictation is not None
         assert "Dictation enabled (hold" in capsys.readouterr().out

@@ -349,6 +349,19 @@ def test_a_window_that_closes_once_she_is_put_to_sleep_leaves_her_asleep(listene
     assert _shown() == JarvisState.ASLEEP
 
 
+def test_no_window_opens_once_she_is_put_to_sleep(listener):  # noqa: F811
+    """Her engine can report her last word after she is stopped."""
+    windows = listener.state_manager
+    windows.stop()
+    get_jarvis_state().set_state(JarvisState.ASLEEP)
+
+    listener.activate_hot_window(quiet_tail=0.0)
+    time.sleep(windows.echo_tolerance + 0.1)
+
+    assert not windows.is_hot_window_active()
+    assert _shown() == JarvisState.ASLEEP
+
+
 def test_an_answer_that_ends_once_she_is_put_to_sleep_leaves_her_asleep(
         listener, voice, her_voice_waits):  # noqa: F811
     listener.cfg.hot_window_enabled = False
@@ -631,19 +644,19 @@ def test_a_window_that_gives_way_to_his_question_shows_it(
 
 def test_a_window_he_does_not_wait_for_gives_way_to_his_question(
         listener, voice, published):  # noqa: F811
-    """She ends as he asks, and his next words complete the question before
-    her window opens: it does not."""
+    """She ends as he asks, and what he was saying meanwhile completes the
+    question before her window opens: it does not."""
     _install_intent_judge(listener, _make_judgment(query="et à paris"))
     listener.state_manager.echo_tolerance = WAIT
     listener.state_manager.start_collection("quelle heure est-il")
+    began_at = time.time()
     listener.enqueue_reply(_REMINDER)
     assert _wait_for(lambda: voice.heard == [_REMINDER])
     _she_has_said_all_she_had_to(voice)
     assert _shown() == SPEAKING
 
-    said_at = time.time() + 1
-    listener._process_transcript("jarvis et à paris", utterance_energy=0.02,
-                                 utterance_start_time=said_at, utterance_end_time=said_at + 1)
+    listener._process_transcript("et à paris", utterance_energy=0.02,
+                                 utterance_start_time=began_at, utterance_end_time=time.time())
 
     assert listener.state_manager.get_pending_query() == "quelle heure est-il et à paris"
     assert _in_turn(published) == [LISTENING, SPEAKING, LISTENING]
@@ -811,6 +824,27 @@ def test_a_window_whose_time_has_just_come_does_not_open_over_a_dictation(listen
     assert _shown() == DICTATING
 
 
+def test_a_window_that_opens_as_he_presses_the_key_leaves_his_dictation_shown(
+        listener, monkeypatch):  # noqa: F811
+    """She shows that he dictates, its time comes, and she closes it."""
+    windows, manager = listener.state_manager, get_jarvis_state()
+    windows.schedule_hot_window_activation()
+    timer = windows._hot_window_activation_timer
+    timer.cancel()
+    publish, goes_off = manager.set_state, iter([timer.function])
+
+    def set_state(state):
+        publish(state)
+        next(goes_off, lambda: None)()
+
+    monkeypatch.setattr(manager, "set_state", set_state)
+
+    listener.dictation_started()
+
+    assert not windows.is_hot_window_active()
+    assert _shown() == DICTATING
+
+
 def test_a_dictation_that_begins_as_a_window_is_scheduled_closes_it(
         listener, voice, monkeypatch):  # noqa: F811
     seconds = listener.hot_window_duration
@@ -843,7 +877,8 @@ def test_what_he_says_once_he_has_dictated_is_no_follow_up(listener):  # noqa: F
 
 def test_what_he_was_saying_as_he_held_the_key_ends_there(console, monkeypatch):  # noqa: F811
     """He began it in her window, so it follows up on what she said. What he
-    says once he has dictated is not the rest of it."""
+    says once he has dictated is not the rest of it. She hears the last of it
+    late, once he holds the key."""
     listener, clock, read = _hearing_every_frame(), [time.time()], []
     windows, mouth = listener.state_manager, _Mouth(listener)
     monkeypatch.setattr(time, "time", lambda: clock[0])
@@ -854,15 +889,16 @@ def test_what_he_was_saying_as_he_held_the_key_ends_there(console, monkeypatch):
 
     mouth.now = clock[0] + 1
     mouth.keeps_quiet(0.5)
-    mouth.starts_saying("et après-demain", 1.0)
-    clock[0] = held_at = mouth.now
+    mouth.starts_saying("et après-demain", 0.5)
+    clock[0] = held_at = mouth.now + 0.5
     listener.dictation_started()
+    mouth.goes_on(0.5 - mouth.step)
     clock[0] = mouth.now = back_at = held_at + 5
     listener.dictation_ended()
     mouth.says("on se voit à midi")
 
     assert [windows.was_speech_during_hot_window(began) for began, _ in read] == [True, False]
-    assert read[0][1] < held_at
+    assert held_at - 0.1 < read[0][1] < held_at, "she lost the last of it"
     assert read[1][0] >= back_at, "it begins with a sound from before he dictated"
     windows.stop()
 
