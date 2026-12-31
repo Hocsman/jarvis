@@ -23,6 +23,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("web_through_requests_get")
+
 
 def _tool():
     from src.jarvis.tools.builtin.fetch_web_page import FetchWebPageTool

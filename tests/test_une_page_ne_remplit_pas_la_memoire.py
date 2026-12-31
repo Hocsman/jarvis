@@ -21,6 +21,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("web_through_requests_get")
+
 
 class _ReponseSansFin:
     """A server that never stops sending."""
