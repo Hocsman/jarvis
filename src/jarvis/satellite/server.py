@@ -3,7 +3,8 @@
 A device is given one address, the configuration one, written into it once. It
 asks there where to talk, is told the WebSocket address and its key, and
 connects. The key is in the configuration address too, so a stranger on the
-same network finds neither door open.
+same network finds neither door open. The photos she asks a device for come in
+by the configuration door (``photos.py``).
 
 Whoever knocks costs a thread before the key is asked for. Each door has a
 doorstep that holds only so many callers, for only so long.
@@ -25,12 +26,14 @@ import sys
 import threading
 import time
 from collections import deque
+from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Deque, Dict, Mapping, Optional, Tuple
 
 from ..debug import debug_log
+from .photos import PHOTO_PATH, ExpectPhoto, PhotoDoor
 from .session import Session
 
 VOICE_PATH = "/xiaozhi/v1/"
@@ -214,12 +217,14 @@ class SatelliteServer:
     """Both doors, open from ``start`` to ``stop``."""
 
     def __init__(self, *, host: str, voice_port: int, config_port: int, key: str,
-                 new_session: Callable[[Any, Mapping[str, str]], Session]) -> None:
+                 new_session: Callable[
+                     [Any, Mapping[str, str], Optional[ExpectPhoto]], Session]) -> None:
         self._host = host
         self._voice_port = voice_port
         self._config_port = config_port
         self._key = key
         self._new_session = new_session
+        self._photos = PhotoDoor()
         self._voice: Any = None
         self._config: Optional[ThreadingHTTPServer] = None
         # The devices connected, each with when it came, and when the last
@@ -276,6 +281,13 @@ class SatelliteServer:
         if voice is not None:
             voice.shutdown()
 
+    def conversation_with(self, device: str) -> Optional[Session]:
+        """The one ``device`` is in, None while it is not connected. It may
+        have come back before its last one was found to be over."""
+        with self._sessions_lock:
+            its = [session for session in self._sessions if session.device == device]
+        return its[-1] if its else None
+
     def talking(self) -> bool:
         """Whether a device is connected, so in the middle of a conversation."""
         with self._sessions_lock:
@@ -325,7 +337,8 @@ class SatelliteServer:
     def _talk(self, connection: Any) -> None:
         from websockets.exceptions import ConnectionClosed
 
-        session = self._new_session(connection, connection.request.headers)
+        headers = connection.request.headers
+        session = self._new_session(connection, headers, self._photos_from(headers))
         with self._sessions_lock:
             self._sessions[session] = time.time()
         print("📡 Satellite connected: what is said now is for it", flush=True)
@@ -347,6 +360,14 @@ class SatelliteServer:
             with self._sessions_lock:
                 self._gone.append((self._sessions.pop(session), time.time()))
             print("📡 Satellite disconnected", flush=True)
+
+    def _photos_from(self, headers: Mapping[str, str]) -> Optional[ExpectPhoto]:
+        # The name it used to reach the voice door reaches the other one too.
+        host = _HOST.match(headers.get("Host", ""))
+        if host is None:
+            return None
+        return partial(
+            self._photos.expecting, f"http://{host['name']}:{self.config_port}{PHOTO_PATH}")
 
     # ── The configuration door ────────────────────────────────────────
 
@@ -379,10 +400,14 @@ class SatelliteServer:
                 super().setup()
                 self.rfile = io.BufferedReader(_InTime(self.connection, _ASK_WITHIN_SEC))
 
-            def _answer(self) -> None:
+            def do_GET(self) -> None:  # noqa: N802 - http.server contract
                 door._configure(self)
 
-            do_GET = do_POST = _answer  # noqa: N815 - http.server contract
+            def do_POST(self) -> None:  # noqa: N802 - http.server contract
+                if self.path == PHOTO_PATH:
+                    door._photos.receive(self)
+                else:
+                    door._configure(self)
 
             def log_message(self, *_args: Any) -> None:
                 # The default prints the path, and the path holds the key.

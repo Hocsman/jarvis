@@ -166,6 +166,14 @@ class TestPlanQuery:
 
         assert appel.call_count == 1
 
+    @pytest.mark.parametrize("where", ["", "The user is speaking from the garden."])
+    def test_it_reads_where_the_user_is_when_that_is_told(self, where):
+        with patch.object(planner_mod, "call_llm_direct", return_value="") as asked:
+            plan_query(_cfg(), "what is that thing over there?", "", [], where=where)
+
+        read = asked.call_args.kwargs["user_content"]
+        assert ("WHERE THE USER IS" in read) == bool(where) and where in read
+
     def test_returns_parsed_steps(self):
         cfg = _cfg()
         raw_plan = (
@@ -1202,6 +1210,9 @@ class TestMemoryTopicOf:
     def test_bare_value(self):
         assert memory_topic_of("searchMemory topic=preferences") == "preferences"
 
+    def test_an_apostrophe_does_not_end_the_topic(self):
+        assert memory_topic_of("searchMemory topic='l'entretien de mardi'") == "l'entretien de mardi"
+
     def test_missing_topic_returns_empty(self):
         assert memory_topic_of("searchMemory") == ""
 
@@ -1356,3 +1367,26 @@ class TestWhatAStepIsLookingUp:
         step = "webSearch query='Kestrel M3' limit=5"
 
         assert plan_step_args(step) == {"query": "Kestrel M3", "limit": "5"}
+
+    @pytest.mark.parametrize("written, value", [
+        pytest.param("'Qu'est-ce que c'est ?'", "Qu'est-ce que c'est ?", id="as he says it"),
+        pytest.param(r"'Qu\'est-ce que c\'est ?'", "Qu'est-ce que c'est ?", id="escaped"),
+        pytest.param(r"'the kids\' names'", "the kids' names", id="escaped at the end of a word"),
+    ])
+    def test_an_apostrophe_does_not_end_a_value(self, written, value):
+        """A question put to a tool in French, Italian or English is full of
+        them, and the tool is handed what comes before the first one."""
+        step = f"useCamera question={written} moving=true"
+
+        assert plan_step_args(step) == {"question": value, "moving": "true"}
+
+    @pytest.mark.parametrize("step, args", [
+        pytest.param("turnHead direction='left' puis dis-moi ce qu'il y a", {"direction": "left"},
+                     id="more words"),
+        pytest.param("turnHead direction='left' then useCamera question='what is there'",
+                     {"direction": "left", "question": "what is there"}, id="another step"),
+        pytest.param(r"localFiles path='C:\Users\' operation='list'",
+                     {"path": "C:\\Users\\", "operation": "list"}, id="a path that ends with a backslash"),
+    ])
+    def test_the_quote_that_ends_it_still_does(self, step, args):
+        assert plan_step_args(step) == args

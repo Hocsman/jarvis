@@ -13,7 +13,7 @@ plus the same args and forwards to the matching backend method.
 
 from __future__ import annotations
 from abc import ABC, abstractmethod
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 
 # Fields allowed per message ``role`` in the OpenAI Chat Completions schema.
@@ -129,9 +129,14 @@ class LLMBackend(ABC):
         num_ctx: int = 4096,
         temperature: Optional[float] = None,
         max_tokens: Optional[int] = None,
+        images: Sequence[bytes] = (),
     ) -> Optional[str]:
         """Single-shot system+user prompt; returns the assistant text or
         ``None`` on timeout / error / empty response.
+
+        ``images`` are JPEG files the user message is about, shown to the
+        model ahead of it in the order given. A model that takes no pictures
+        fails as any other call does, or answers that it sees none.
 
         ``max_tokens`` caps the generation. The classification-shaped callers
         (tool router, memory extractor, digests) have bounded output — a list

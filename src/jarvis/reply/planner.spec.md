@@ -109,6 +109,27 @@ of either arm, on sentences none of which asks for anything to be
 remembered (`tools/builtin/agenda/read_agenda.spec.md`, What the evals
 hold). Small models have not been measured on it.
 
+### Where the user is
+
+On a turn from a satellite `plan_query` is given `where`: the sentence
+that says the user is in front of a small robot and not at the computer
+(`where_the_user_is`, `src/jarvis/satellite/satellite.spec.md`). The user
+message carries it as a `WHERE THE USER IS:` section, just before the
+query. On any other turn there is no such section.
+
+Nothing else the planner reads says it, and "what is this?" is then a
+question with nothing to look at, planned as a reply. Measured on
+2026-12-31 on this call alone, `claude-haiku-5-5`, 52 invented sentences
+in French and English planned five times each, with the sentence and
+without: something shown to the robot was looked at in 91 plans of 95
+against 44 of 95 (Fisher p = 6e-15); its head was turned the right way in
+73 of 90 against 60 of 90 (p = 0.04); and a sentence about something else
+left it alone in 65 of 75 against 74 of 75 (p = 0.009), the ten others all
+on "tu vois ce que je veux dire ?" said with nothing before it and on
+"montre-moi une photo de la tour Eiffel". On a large model a plan is
+guidance, and the whole reply does better than its plan:
+`evals/test_what_the_robot_sees.py`.
+
 ### Prompt contract (plan_query)
 
 The planner prompt instructs the model to emit:
@@ -241,6 +262,12 @@ The engine consumes the plan in two phases.
   fast path such a flake falls back to the chat model, which tends to
   produce a refusal instead of the search. The fast path is purely
   regex-driven, language-agnostic, and never calls the model.
+- **An apostrophe does not end a value.** `question='Qu'est-ce que c'est
+  ?'` reaches the tool whole, and so does the same step with each
+  apostrophe escaped, as a small model writes it: a quote followed by a
+  letter, or escaped, belongs to the value. The backslash a folder's path
+  ends with escapes nothing (`path='C:\Users\' operation='list'`). The
+  topic of a `searchMemory` step is read by the same rule.
 - **LLM path**: when the step contains a `<placeholder>`, uses unknown
   argument keys, or doesn't fit the `key=value` shape, the step is
   passed to the LLM resolver which can substitute entities from prior

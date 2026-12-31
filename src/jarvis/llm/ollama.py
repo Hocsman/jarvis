@@ -9,8 +9,9 @@ on HTTP 400 with tools).
 """
 
 from __future__ import annotations
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+import base64
 import json
 import math
 import os
@@ -132,6 +133,7 @@ class OllamaBackend(LLMBackend):
         num_ctx: int = _DIRECT_NUM_CTX,
         temperature: Optional[float] = None,
         max_tokens: Optional[int] = None,
+        images: Sequence[bytes] = (),
     ) -> Dict[str, Any]:
         """The ``/api/chat`` body of a :meth:`direct` call.
 
@@ -140,10 +142,13 @@ class OllamaBackend(LLMBackend):
         same ``num_ctx``, since Ollama loads a model again for another
         context size and the computed prompt goes with the old one.
         """
-        messages = [
+        messages: List[Dict[str, Any]] = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_content},
         ]
+        if images:
+            messages[-1]["images"] = [
+                base64.standard_b64encode(jpeg).decode("ascii") for jpeg in images]
 
         options: Dict[str, Any] = {"num_ctx": num_ctx}
         if temperature is not None:
@@ -171,6 +176,7 @@ class OllamaBackend(LLMBackend):
         num_ctx: int = _DIRECT_NUM_CTX,
         temperature: Optional[float] = None,
         max_tokens: Optional[int] = None,
+        images: Sequence[bytes] = (),
     ) -> Optional[str]:
         """Direct LLM call without temporal context, location, or other
         ``ask_coach`` features.
@@ -190,7 +196,7 @@ class OllamaBackend(LLMBackend):
         payload = self._direct_payload(
             chat_model, system_prompt, user_content,
             thinking=thinking, num_ctx=num_ctx,
-            temperature=temperature, max_tokens=max_tokens,
+            temperature=temperature, max_tokens=max_tokens, images=images,
         )
 
         try:

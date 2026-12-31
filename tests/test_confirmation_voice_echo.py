@@ -107,6 +107,28 @@ def test_the_template_is_what_gets_spoken():
         SPOKEN_TEMPLATE.format(tool="refreshMCPTools")
 
 
+@pytest.mark.parametrize("args", [{}, {"moving": True}])
+def test_a_tool_that_says_what_it_does_is_asked_about_in_its_words(args):
+    from src.jarvis.tools.confirmation import SPOKEN_IN_WORDS
+    from src.jarvis.tools.registry import BUILTIN_TOOLS
+
+    in_words = {name: tool.about_to(args) for name, tool in BUILTIN_TOOLS.items() if tool.about_to(args)}
+
+    assert "useCamera" in in_words
+    for name, words in in_words.items():
+        assert describe_action(name, args, RISK_ACTION).spoken == SPOKEN_IN_WORDS.format(action=words)
+
+
+def test_words_that_would_eat_the_answer_leave_the_risk_behind(monkeypatch):
+    """A tool's own words are measured as any wording is."""
+    from src.jarvis.tools.confirmation import SPOKEN_ANONYME_PAR_RISQUE
+    from src.jarvis.tools.registry import BUILTIN_TOOLS
+
+    monkeypatch.setattr(BUILTIN_TOOLS["useCamera"], "about_to", lambda _args: "regarder. Oui ou non")
+
+    assert describe_action("useCamera", {}, RISK_ACTION).spoken == SPOKEN_ANONYME_PAR_RISQUE[RISK_ACTION]
+
+
 # ── What she says when the name has to go ─────────────────────────────
 
 

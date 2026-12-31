@@ -64,7 +64,7 @@ yields no world facts.** Extraction is skipped before the LLM call, not
 filtered after it.
 
 Running a tool is not the same as having consulted something. `stop`,
-`toolSearchTool`, `setVolume` and `stopClaudeCode` steer (a report
+`toolSearchTool`, `setVolume`, `turnHead` and `stopClaudeCode` steer (a report
 `stopClaudeCode` carries came from the `claudeCode` job that produced it);
 `remember`,
 `forget`, `setReminder` and the goal tools write; `listGoals`,
@@ -102,7 +102,7 @@ One word per fact, recorded at write time, never inferred later:
 
 | Source | Meaning |
 |---|---|
-| `web` | A page fetched by `webSearch` or `fetchWebPage`, the text of the screen read by `screenshot`, his agenda read by `readAgenda`, or his projects' history read by `projectActivity`, was in the window. Untrusted by construction: a screen shows whatever a page or a message put there, an invitation's title is its sender's, and a commit's title its author's. |
+| `web` | A page fetched by `webSearch` or `fetchWebPage`, the text of the screen read by `screenshot`, what a photo taken by `useCamera` shows, his agenda read by `readAgenda`, or his projects' history read by `projectActivity`, was in the window. Untrusted by construction: a screen shows whatever a page or a message put there, a camera whatever is held up to it, an invitation's title is its sender's, and a commit's title its author's. |
 | `outil` | Some other tool ran: weather, an MCP server, a builtin. Trusted as far as that tool is. |
 | `inconnu` | Written before this spec, or by a path that could not establish a source. |
 

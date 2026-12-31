@@ -25,8 +25,8 @@ class _SpyBackend(LLMBackend):
         self.calls: Dict[str, Any] = {}
 
     def direct(self, chat_model, system_prompt, user_content, timeout_sec=10.0,
-               thinking=False, num_ctx=4096, temperature=None, max_tokens=None):
-        self.calls["direct"] = {"system": system_prompt, "user": user_content}
+               thinking=False, num_ctx=4096, temperature=None, max_tokens=None, images=()):
+        self.calls["direct"] = {"system": system_prompt, "user": user_content, "images": images}
         return "ok"
 
     def streaming(self, chat_model, system_prompt, user_content, on_token=None,
@@ -62,6 +62,17 @@ class TestRedactingBackendScrubs:
         assert "alice@example.com" not in sent["user"]
         assert "AKIAIOSFODNN7EXAMPLE" not in sent["user"]
         assert "alice@example.com" not in sent["system"]
+
+    @pytest.mark.unit
+    def test_a_photo_goes_through_as_it_was_taken(self) -> None:
+        """There is no text in it to scrub, and the words beside it are."""
+        spy = _SpyBackend()
+        photo = b"\xff\xd8" + _DIRTY.encode()
+
+        RedactingBackend(spy).direct("m", "sys", _DIRTY, images=[photo])
+
+        assert list(spy.calls["direct"]["images"]) == [photo]
+        assert "alice@example.com" not in spy.calls["direct"]["user"]
 
     @pytest.mark.unit
     def test_streaming_scrubs(self) -> None:

@@ -114,6 +114,28 @@ class TestOpenAICompatibleDirect:
         assert backend.direct("any", "sys", "user") is None
 
     @patch("requests.Session.post")
+    def test_photos_are_shown_in_order_before_the_question(self, mock_post):
+        import base64
+
+        from jarvis.llm import OpenAICompatibleBackend
+
+        mock_post.return_value = _make_response(
+            json_data={"choices": [{"message": {"content": "a mug"}}]})
+        backend = OpenAICompatibleBackend("http://localhost:1234/v1")
+
+        seen = backend.direct("m", "sys", "What is this?", images=[b"one", b"two"])
+        backend.direct("m", "sys", "And now?")
+
+        assert seen == "a mug"
+        with_photos, without = (c.kwargs["json"]["messages"][1] for c in mock_post.call_args_list)
+        *shown, asked = with_photos["content"]
+        assert asked == {"type": "text", "text": "What is this?"}
+        kinds, data = zip(*(part["image_url"]["url"].split(",") for part in shown))
+        assert set(kinds) == {"data:image/jpeg;base64"}
+        assert [base64.b64decode(d, validate=True) for d in data] == [b"one", b"two"]
+        assert without == {"role": "user", "content": "And now?"}
+
+    @patch("requests.Session.post")
     def test_temperature_omitted_when_none(self, mock_post):
         from jarvis.llm import OpenAICompatibleBackend
 

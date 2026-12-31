@@ -42,7 +42,7 @@ from src.jarvis.memory.provenance import (
 
 
 @pytest.mark.parametrize("nom", ["webSearch", "fetchWebPage", "getWeather",
-                                 "screenshot", "localFiles"])
+                                 "screenshot", "localFiles", "useCamera"])
 def test_a_tool_that_brings_something_in_counts(nom):
     assert lookup_tools([nom]) == [nom]
 
@@ -64,6 +64,7 @@ def test_an_mcp_tool_counts():
     "refreshMCPTools",  # recharge un catalogue
     "stopClaudeCode",   # arrête un travail ; le rapport qu'il porte vient du travail
     "setVolume",        # règle le haut-parleur de l'appareil auquel il parle
+    "turnHead",         # tourne la tête de cet appareil
     "remember", "forget",                      # écrivent le noyau
     "setReminder", "setRoutine", "cancelRoutine",
     "setGoal", "noteGoal", "closeGoal",

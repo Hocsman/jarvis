@@ -24,6 +24,8 @@ from .builtin.claude_code import ClaudeCodeTool
 from .builtin.stop_claude_code import StopClaudeCodeTool
 from .builtin.project_activity import ProjectActivityTool
 from .builtin.set_volume import SetVolumeTool
+from .builtin.use_camera import UseCameraTool
+from .builtin.turn_head import TurnHeadTool
 from .builtin.goals import (
     CloseGoalTool,
     ListGoalsTool,
@@ -71,6 +73,8 @@ BUILTIN_TOOLS = {
     "claudeCode": ClaudeCodeTool(),
     "stopClaudeCode": StopClaudeCodeTool(),
     "setVolume": SetVolumeTool(),
+    "useCamera": UseCameraTool(),
+    "turnHead": TurnHeadTool(),
     "stop": StopTool(),
     "toolSearchTool": ToolSearchTool(),
 }
@@ -434,6 +438,12 @@ def offered_builtin_tools(cfg, satellite=None) -> Dict[str, Any]:
             debug_log(f"{name}.offered failed, offering it: {e}", "tools")
         offered[name] = tool
     return offered
+
+
+def outdated_by(name: str) -> frozenset:
+    """The tools whose earlier results no longer hold once ``name`` has run
+    (``Tool.outdates``). An MCP tool says nothing of it."""
+    return BUILTIN_TOOLS[name].outdates if name in BUILTIN_TOOLS else frozenset()
 
 
 def load_tool_policy(cfg: Settings):

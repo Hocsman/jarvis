@@ -25,13 +25,13 @@ is active.
 newlines and applies no length cap — system prompts and multi-turn
 message arrays must keep their structure; only the secret-shaped tokens
 (emails, API keys, JWTs, password/token/secret keyword pairs) are
-masked.
+masked. A picture is not text: whatever is written in it goes through.
 """
 
 from __future__ import annotations
 
 from itertools import accumulate
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .backend import CACHE_MARKS, LLMBackend, cache_marks, cut_at_marks
 from ..debug import debug_log
@@ -96,6 +96,7 @@ class RedactingBackend(LLMBackend):
         num_ctx: int = 4096,
         temperature: Optional[float] = None,
         max_tokens: Optional[int] = None,
+        images: Sequence[bytes] = (),
     ) -> Optional[str]:
         return self._inner.direct(
             chat_model,
@@ -106,6 +107,7 @@ class RedactingBackend(LLMBackend):
             num_ctx=num_ctx,
             temperature=temperature,
             max_tokens=max_tokens,
+            images=images,
         )
 
     def streaming(

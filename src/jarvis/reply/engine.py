@@ -9,7 +9,10 @@ from typing import Optional, TYPE_CHECKING
 
 from ..utils.redact import redact
 from ..system_prompt import build_system_prompt
-from ..tools.registry import run_tool, generate_tools_description, generate_tools_json_schema, BUILTIN_TOOLS, offered_builtin_tools
+from ..tools.registry import (
+    BUILTIN_TOOLS, generate_tools_description, generate_tools_json_schema,
+    offered_builtin_tools, outdated_by, run_tool,
+)
 from ..tools.builtin.stop import STOP_SIGNAL
 from ..tools.confirmation import (
     Approval,
@@ -23,7 +26,7 @@ from ..tools.confirmation import (
 )
 from ..debug import debug_log
 from ..latency import get_latency_journal
-from ..satellite import SATELLITE_ORIGIN
+from ..satellite import SATELLITE_ORIGIN, where_the_user_is
 from ..llm import (
     CACHE_MARKS,
     extract_text_from_response,
@@ -1008,6 +1011,9 @@ _DIGEST_SKIP_TOOLS = frozenset({
     # way: a summary drops the work he did not name, and the preview would
     # print his commit titles.
     "projectActivity",
+    # A few sentences written to answer his question. A summary drops what
+    # he asked about, and the preview would print what is before the camera.
+    "useCamera",
 })
 
 
@@ -1599,6 +1605,8 @@ def _run_turn(db, cfg, tts, text, dialogue_memory, work, *, language, on_token,
         except Exception as e:
             debug_log(f"on_stage raised, ignoring: {e}", "planning")
 
+    where_he_is = where_the_user_is(satellite is not None) if origin == SATELLITE_ORIGIN else ""
+
     # Step 1: Redact sensitive information
     redacted = redact(text)
 
@@ -1917,6 +1925,7 @@ def _run_turn(db, cfg, tts, text, dialogue_memory, work, *, language, on_token,
             query=redacted,
             dialogue_context=_dialogue_ctx,
             tools=_planner_tool_catalog,
+            where=where_he_is,
         )
     except Exception as _plan_exc:  # pragma: no cover — defensive
         debug_log(f"planner step failed (non-fatal): {_plan_exc}", "planning")
@@ -2740,11 +2749,21 @@ def _run_turn(db, cfg, tts, text, dialogue_memory, work, *, language, on_token,
         return {"role": "system", "content": "\n".join(guidance), CACHE_MARKS: marks}
 
     messages = []  # type: ignore[var-annotated]
-    # (name, stable_args_json) of every call run in this reply, whatever it
-    # returned. A call already in it is not run again: the same call twice
-    # is a loop. Several calls of one tool on different arguments are work
-    # (three folders, three cities); `agentic_max_turns` bounds them.
+    # (name, stable_args_json) of the calls run in this reply, whatever they
+    # returned, but those a later one has outdated. A call already in it is
+    # not run again: the same call twice is a loop. Several calls of one tool
+    # on different arguments are work (three folders, three cities);
+    # `agentic_max_turns` bounds them.
     calls_run_this_reply: set[tuple[str, str]] = set()
+
+    def _record_run(signature: tuple[str, str]) -> None:
+        """Keep a call that has run, and no longer those it has outdated:
+        the same photo asked for once the head has turned is another one."""
+        outdated = outdated_by(signature[0])
+        calls_run_this_reply.difference_update(
+            [run for run in calls_run_this_reply if run[0] in outdated])
+        calls_run_this_reply.add(signature)
+
     # Tools actually invoked during this reply — (name, args_summary, result_summary).
     invoked_tools_history: list[tuple[str, str, str]] = []
     # System message with guidance, tools, and enrichment
@@ -2923,11 +2942,12 @@ def _run_turn(db, cfg, tts, text, dialogue_memory, work, *, language, on_token,
             pass
         return None, None, None
 
-    # Per-reply memo for the time/location context line (see _get_context_string).
+    # Per-reply memo for the context line (see _get_context_string).
     _context_cache: Optional[str] = None
 
     def _get_context_string() -> str:
-        """Get current time and location context as a string.
+        """Get current time and location context as a string, and where the
+        user is when they are not at the computer.
 
         Computed once per reply and memoised: the agentic loop calls this
         before every LLM call, and a byte-stable context line is what lets
@@ -2937,7 +2957,8 @@ def _run_turn(db, cfg, tts, text, dialogue_memory, work, *, language, on_token,
         """
         nonlocal _context_cache
         if _context_cache is None:
-            _context_cache = _live_time_location_string(cfg)
+            _context_cache = ". ".join(filter(None, (
+                _live_time_location_string(cfg), where_he_is)))
         return _context_cache
 
     def _update_system_message_with_context(messages_list):
@@ -3227,7 +3248,7 @@ def _run_turn(db, cfg, tts, text, dialogue_memory, work, *, language, on_token,
                                 "tool_name": _name,
                                 "tool_failed": _failed(_plan_result),
                             })
-                            calls_run_this_reply.add(_cand_sig)
+                            _record_run(_cand_sig)
                             invoked_tools_history.append(
                                 (_name, _cand_sig[1], _plan_text)
                             )
@@ -3449,8 +3470,7 @@ def _run_turn(db, cfg, tts, text, dialogue_memory, work, *, language, on_token,
 
             if signature in calls_run_this_reply:
                 debug_log(
-                    f"  ⚠️ {tool_name} called again with the same arguments "
-                    f"({len(calls_run_this_reply)} calls run this reply) - "
+                    f"  ⚠️ {tool_name} called again with the same arguments - "
                     f"answered from the earlier result",
                     "planning",
                 )
@@ -3689,7 +3709,7 @@ def _run_turn(db, cfg, tts, text, dialogue_memory, work, *, language, on_token,
                 debug_log(f"    ❌ tool error: {err}", "planning")
             # Whatever came back — a result, a refusal, an error — this
             # exact call has now run once in this reply.
-            calls_run_this_reply.add(signature)
+            _record_run(signature)
             # Loop continues to let the agent produce the next step/final reply
             continue
 

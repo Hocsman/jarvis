@@ -145,6 +145,7 @@ def test_a_caller_that_cannot_establish_the_tools_still_extracts():
     (["webSearch"], "web"),
     (["fetchWebPage"], "web"),
     (["screenshot"], "web"),
+    (["useCamera"], "web"),
     (["getWeather", "screenshot"], "web"),
     (["getWeather"], "outil"),
     (["chrome-devtools__navigate_page"], "outil"),

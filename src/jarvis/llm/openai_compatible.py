@@ -23,8 +23,9 @@ which backend is active.
 """
 
 from __future__ import annotations
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+import base64
 import json
 import requests
 
@@ -136,16 +137,25 @@ class OpenAICompatibleBackend(LLMBackend):
         num_ctx: int = 4096,
         temperature: Optional[float] = None,
         max_tokens: Optional[int] = None,
+        images: Sequence[bytes] = (),
     ) -> Optional[str]:
         # ``num_ctx`` and ``thinking`` have no equivalent in the OpenAI
         # shape; servers that need a fixed context window configure it
         # at load time, and reasoning is a model attribute rather than
         # a request flag. Both are accepted for signature parity with
         # OllamaBackend and silently ignored here.
-        messages = [
+        messages: List[Dict[str, Any]] = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_content},
         ]
+        if images:
+            messages[-1]["content"] = [
+                *({"type": "image_url", "image_url": {
+                    "url": "data:image/jpeg;base64,"
+                           + base64.standard_b64encode(jpeg).decode("ascii")}}
+                  for jpeg in images),
+                {"type": "text", "text": user_content},
+            ]
         payload: Dict[str, Any] = {
             "model": chat_model,
             "messages": messages,
