@@ -842,7 +842,7 @@ class VoiceListener(threading.Thread):
         self.satellite_had_the_floor: Callable[[float, float], bool] = lambda started, ended: False
         self._should_stop = False
         self._dictation_active = False  # He dictates (`dictation_started`)
-        self._dictated_at = 0.0  # When he last held the dictation key
+        self._dictated_at = float("-inf")  # When he last held the dictation key
         # What shows it, while he does: he speaks, or his words are pasted.
         self._dictation_step = JarvisState.DICTATING
         self._first_utterance = True  # Suppress turn separator before the very first transcription
@@ -4815,7 +4815,7 @@ class VoiceListener(threading.Thread):
         """One frame through the voice detector. ``captured_at`` is when the
         microphone delivered it: an utterance's start and end are read from
         it, however late the loop gets to the frame."""
-        if self._frame_captured_at < self._dictated_at <= captured_at:
+        if self._frame_captured_at <= self._dictated_at <= captured_at:
             # He has dictated since the last frame. What he was saying then is
             # over, and read; what he says now is not the rest of it.
             if self.is_speech_active:

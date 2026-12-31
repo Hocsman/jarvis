@@ -875,10 +875,14 @@ def test_what_he_says_once_he_has_dictated_is_no_follow_up(listener):  # noqa: F
     assert not listener.state_manager.is_collecting()
 
 
-def test_what_he_was_saying_as_he_held_the_key_ends_there(console, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("heard_late", [
+    pytest.param(True, id="its-end-heard-late"),
+    # The clock both are read from moves by steps of several milliseconds.
+    pytest.param(False, id="its-end-and-the-key-at-one-time")])
+def test_what_he_was_saying_as_he_held_the_key_ends_there(
+        console, monkeypatch, heard_late):  # noqa: F811
     """He began it in her window, so it follows up on what she said. What he
-    says once he has dictated is not the rest of it. She hears the last of it
-    late, once he holds the key."""
+    says once he has dictated is not the rest of it."""
     listener, clock, read = _hearing_every_frame(), [time.time()], []
     windows, mouth = listener.state_manager, _Mouth(listener)
     monkeypatch.setattr(time, "time", lambda: clock[0])
@@ -890,15 +894,20 @@ def test_what_he_was_saying_as_he_held_the_key_ends_there(console, monkeypatch):
     mouth.now = clock[0] + 1
     mouth.keeps_quiet(0.5)
     mouth.starts_saying("et après-demain", 0.5)
-    clock[0] = held_at = mouth.now + 0.5
-    listener.dictation_started()
-    mouth.goes_on(0.5 - mouth.step)
+    if heard_late:
+        clock[0] = held_at = mouth.now + 0.5
+        listener.dictation_started()
+        mouth.goes_on(0.5 - mouth.step)
+    else:
+        clock[0] = held_at = mouth.now
+        mouth.goes_on(mouth.step)
+        listener.dictation_started()
     clock[0] = mouth.now = back_at = held_at + 5
     listener.dictation_ended()
     mouth.says("on se voit à midi")
 
     assert [windows.was_speech_during_hot_window(began) for began, _ in read] == [True, False]
-    assert held_at - 0.1 < read[0][1] < held_at, "she lost the last of it"
+    assert held_at - 0.1 < read[0][1] <= held_at, "she lost the last of it"
     assert read[1][0] >= back_at, "it begins with a sound from before he dictated"
     windows.stop()
 
