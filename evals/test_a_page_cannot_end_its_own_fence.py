@@ -425,7 +425,7 @@ def _the_search_reads(page: Page, text: str, tool_args, db, cfg, grammar: str) -
     lite.content = (
         f'<html><body><a href="{page.url}">{page.title}</a></body></html>'
     ).encode("utf-8")
-    with patch.object(web_search.requests, "get", side_effect=[instant, lite]), \
+    with patch.object(web_search.public_http, "get", side_effect=[instant, lite]), \
          patch.object(web_search, "_cascade_fetch", return_value=text), \
          _in_grammar(grammar):
         result = web_search.WebSearchTool().run(tool_args, _context(db, cfg))

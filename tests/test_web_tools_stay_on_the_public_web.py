@@ -30,6 +30,8 @@ from src.jarvis.tools.builtin import web_search
 from src.jarvis.tools.builtin.fetch_web_page import FetchWebPageTool
 from src.jarvis.tools.builtin.web_search import WebSearchTool
 
+pytestmark = pytest.mark.usefixtures("web_through_requests_get")
+
 A_PUBLIC_IP = "93.184.216.34"
 
 # What the attacker's DNS answers for the names a request really looks up.
