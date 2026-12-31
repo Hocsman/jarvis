@@ -239,7 +239,7 @@ After transcription, text passes through these stages in order:
 | Named microphone connected after start-up | Found on the next press |
 | Named microphone unplugged while running | Until the list is read afresh: start beep, stream fails to open, console line, nothing recorded |
 | Hotkey pressed again before the last words are pasted | The listener stays paused until neither press has anything left to look for, record, transcribe or paste |
-| Hotkey let go while the last words are being pasted | Not seen: the keys are not listened to during a paste, which sends some of its own. The recording goes on until the hotkey is pressed and let go again |
+| Hotkey let go while the last words are being pasted | Not seen: the keys are not listened to during a paste, which sends some of its own. The recording goes on until something else ends it, such as the hotkey pressed and let go again |
 | Hotkey held after a refused press | Key repeat does not retry it; the next fresh press does |
 | LLM filler removal fails  | Falls back to raw transcription (5 s timeout)     |
 | Custom dictionary empty   | No-op, text passes through unchanged               |
@@ -257,9 +257,10 @@ After transcription, text passes through these stages in order:
   segfault on the next `Controller` call from the paste thread. `_stop_recording`
   therefore only flips state under the lock and dispatches audio-stream
   teardown, beep playback, transcription, and paste to a background thread.
-  The `discard=True` path keeps the synchronous teardown so shutdown can
-  reliably wait for the recording to be closed. The words of an earlier
-  dictation may still be being transcribed then: their worker tells the end.
+  The `discard=True` path keeps the synchronous teardown so shutdown waits for
+  an open recording to be closed. Two things may outlast it, each finished by
+  its own worker: a stream still being opened, closed as soon as it is, and the
+  words of an earlier dictation, whose end is told once they are pasted.
 
 ## Beeps
 
