@@ -304,6 +304,23 @@ def test_his_silence_is_waited_for_again_in_the_next_question(cleaning):
     _stop(listener)
 
 
+def test_his_silence_is_waited_for_in_a_question_her_wait_was_held_for(cleaning):
+    """Begun as she stopped waiting for it, his question is waited for. Its
+    own silence is too: the question begins with his first words."""
+    listener = _listener()
+    mouth = _Mouth(listener)
+
+    mouth.says("jarvis", seconds=0.4)
+    mouth.until_she_stops_waiting(then_left=0.2)
+    mouth.says(QUESTION, seconds=1.2)
+    mouth.until_his_silence_runs_out(then_left=0.3)
+    mouth.says(REST, seconds=1.0)
+    mouth.keeps_quiet(COLLECT + 0.1)
+
+    assert _handed(listener) == [f"{QUESTION} {REST}"]
+    _stop(listener)
+
+
 def test_an_utterance_begun_once_his_silence_has_run_out_holds_nothing(cleaning):
     listener = _listener()
     mouth = _Mouth(listener)

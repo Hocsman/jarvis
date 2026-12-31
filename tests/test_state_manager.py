@@ -258,6 +258,23 @@ class TestHotWindowActivation:
 
         sm.stop()
 
+    @pytest.mark.parametrize("window, wait", [(0.1, 30.0), (30.0, 0.1)],
+                             ids=["longer-wait", "longer-window"])
+    def test_hot_window_takes_the_place_of_the_wait_for_a_question(self, window, wait):
+        """With nothing collected yet there is nothing to overwrite: the
+        hot window opens, and lasts as long as the longer of the two."""
+        sm = StateManager(echo_tolerance=0.02, hot_window_seconds=window,
+                          voice_collect_seconds=0.05, question_wait_seconds=wait)
+
+        with patch('builtins.print'):
+            sm.start_collection("")
+            sm.schedule_hot_window_activation()
+
+            assert TestHotWindowExpiry._wait_for_state(sm, True), "hot window never activated"
+            TestHotWindowExpiry._stay_active(sm, 0.3)
+
+        sm.stop()
+
 
 class TestHotWindowExpiry:
     """Tests for hot window expiry timer.

@@ -117,6 +117,22 @@ class TestASureQuestionCutsHerReply:
         assert listener.state_manager.is_collecting()
         listener.state_manager.stop()
 
+    @patch("builtins.print")
+    def test_his_question_stops_a_reply_she_began_since_he_called_her(self, _print, canceller):
+        """He had said her name alone, and she waits for his question. It
+        begins with these words, not with her name."""
+        listener, tts = _create_listener()
+        listener._process_transcript("jarvis ?", utterance_energy=0.02)
+        assert listener.state_manager.is_collecting()
+        _she_speaks_past_the_canceller(listener, canceller)
+        _judge_that_reads_the_mode(listener)
+
+        _he_says_over_her(listener, _HER_NAME_AND_HIS_QUESTION)
+
+        assert "demain" in _accepted_query(listener)
+        assert tts.interrupt.called, "she went on talking over his question"
+        listener.state_manager.stop()
+
     @pytest.mark.parametrize("verdict", [
         _make_judgment(directed=True, query="et pour demain à lyon", confidence="high"),
         _make_judgment(directed=True, query="et pour demain à lyon", confidence="medium"),

@@ -994,6 +994,21 @@ def test_a_question_begun_before_the_loss_is_still_shown_when_her_speech_ends(mo
         assert get_jarvis_state().state == JarvisState.LISTENING
 
 
+def test_her_wait_for_a_question_ends_on_time_while_the_microphone_is_waited_for(monkeypatch, capsys):
+    """He said her name alone, and the microphone was lost."""
+    machine = Machine([_input(OTHER_MIC)])
+    console = _Console(capsys)
+
+    with _listening(monkeypatch, machine, "Orbital Desk", voice_collect_seconds=0.1,
+                    voice_question_wait_seconds=0.5) as voice:
+        assert console.shows("Microphone not connected")
+        voice.state_manager.start_collection("")
+
+        assert console.shows("Nothing after the wake word")
+        assert not voice.state_manager.is_collecting()
+        assert get_jarvis_state().state == JarvisState.IDLE
+
+
 def test_the_list_is_read_afresh_less_often_after_a_minute_unless_dictation_misses(monkeypatch, capsys):
     monkeypatch.setattr(listener_module, "MICROPHONE_RESCAN_FAST_FOR_SECONDS", 0.4)
     monkeypatch.setattr(listener_module, "MICROPHONE_RESCAN_SLOW_SECONDS", 1.0)

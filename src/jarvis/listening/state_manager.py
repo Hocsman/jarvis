@@ -383,10 +383,16 @@ class StateManager:
                 return
 
             with self._state_lock:
-                # Don't overwrite COLLECTING state - user may have already started a new query
                 if self._state == ListeningState.COLLECTING:
-                    debug_log("hot window activation cancelled (already collecting)", "state")
-                    return
+                    # Don't overwrite a question the user has begun
+                    if holds_words(self._pending_query):
+                        debug_log("hot window activation cancelled (already collecting)", "state")
+                        return
+                    # The wait for one gives way to the window: he still
+                    # needs no wake word, and has as long to begin
+                    self.hot_window_seconds = max(self.hot_window_seconds,
+                                                  self._silence_that_ends_it())
+                    debug_log("the hot window takes the place of the wait for his question", "state")
                 self._state = ListeningState.HOT_WINDOW
                 self._hot_window_start_time = time.time()
 
