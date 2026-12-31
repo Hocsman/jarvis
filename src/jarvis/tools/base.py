@@ -131,6 +131,14 @@ class Tool(ABC):
     # rather than looked up, because two of them can be connected at once.
     needs_satellite: bool = False
 
+    # The tools whose results no longer hold once this one has run.
+    #
+    # Within a reply, a call already run is not run again: it is answered
+    # from what it returned (`reply/reply.spec.md`, Duplicate suppression).
+    # That holds as long as nothing has changed in between. Once the head has
+    # turned, the same question asked of the camera is another photo.
+    outdates: frozenset = frozenset()
+
     def offered(self, cfg) -> bool:
         """Whether the router and the model are shown this tool at all.
 
@@ -176,6 +184,17 @@ class Tool(ABC):
         from .policy import RISK_DESTRUCTIVE
 
         return RISK_DESTRUCTIVE
+
+    def about_to(self, args: Optional[Dict[str, Any]]) -> Optional[str]:
+        """What this call is about to do, for the question that asks before
+        it: the French words that follow "je m'apprête à". None says the
+        name of the tool instead (see ``describe_action``).
+
+        The words are written here. The arguments may choose between them and
+        are never put in them: they are the model's, and a sentence of hers
+        says nothing it wrote.
+        """
+        return None
 
     @abstractmethod
     def run(self, args: Optional[Dict[str, Any]], context: ToolContext) -> ToolExecutionResult:

@@ -343,6 +343,7 @@ def _build_user_message(
     query: str,
     dialogue_context: str,
     tools: Sequence[Tuple[str, str]],
+    where: str = "",
 ) -> str:
     parts = []
     if tools:
@@ -361,6 +362,8 @@ def _build_user_message(
         parts.append(f"DIALOGUE CONTEXT (most recent last):\n{dialogue_context.strip()}")
     else:
         parts.append("DIALOGUE CONTEXT: (empty)")
+    if where:
+        parts.append(f"WHERE THE USER IS: {where}")
     parts.append(f"USER QUERY: {query.strip()}")
     parts.append("\nEmit the plan now, one step per line, no numbering.")
     return "\n\n".join(parts)
@@ -404,8 +407,13 @@ def is_search_memory_step(step: str) -> bool:
     return step.strip().lower().startswith(SEARCH_MEMORY_DIRECTIVE.lower())
 
 
+# What stands between the quotes of a step's value. An apostrophe does not end
+# it: one inside a word ("l'image"), or one the model escaped. The backslash a
+# folder's path ends with escapes nothing.
+_IN_QUOTES = r"(?:'(?=\w)|\\'(?![\s,]+\w+\s*=)|[^'])*"
+
 _MEMORY_TOPIC_RE = re.compile(
-    r"topic\s*=\s*(?:'([^']*)'|\"([^\"]*)\"|(\S+))",
+    rf"topic\s*=\s*(?:'({_IN_QUOTES})'|\"([^\"]*)\"|(\S+))",
     re.IGNORECASE,
 )
 
@@ -419,7 +427,11 @@ def memory_topic_of(step: str) -> str:
     m = _MEMORY_TOPIC_RE.search(step)
     if not m:
         return ""
-    return (m.group(1) or m.group(2) or m.group(3) or "").strip()
+    return _unescaped(m.group(1) or m.group(2) or m.group(3) or "").strip()
+
+
+def _unescaped(value: str) -> str:
+    return value.replace("\\'", "'")
 
 
 def plan_requires_memory(plan: Sequence[str]) -> bool:
@@ -537,9 +549,13 @@ def plan_query(
     dialogue_context: str,
     tools: Sequence[Tuple[str, str]],
     *,
+    where: str = "",
     timeout_sec: Optional[float] = None,
 ) -> List[str]:
     """Run a short planning LLM pass over the query + dialogue context.
+
+    ``where`` tells the planner where the user is when they are not at the
+    computer: "what is this?" is planned by what is in front of them.
 
     Returns an ordered list of sub-task descriptions. An empty list
     means "planner failed" — the engine should fall open to its
@@ -564,7 +580,7 @@ def plan_query(
     )
 
     system_prompt = _PROMPT_TEMPLATE.format(max_steps=MAX_STEPS)
-    user_content = _build_user_message(query, dialogue_context, tools)
+    user_content = _build_user_message(query, dialogue_context, tools, where)
 
     try:
         raw = call_llm_direct(
@@ -724,7 +740,7 @@ _PLAN_STEP_KV_RE = re.compile(
     # `key='value'`, `key="value"`, or `key=bareword` — the planner prompt
     # steers toward quoted values but bare tokens occasionally slip through.
     r"(?P<key>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*"
-    r"(?:'(?P<sq>[^']*)'|\"(?P<dq>[^\"]*)\"|(?P<bare>\S+))"
+    rf"(?:'(?P<sq>{_IN_QUOTES})'|\"(?P<dq>[^\"]*)\"|(?P<bare>\S+))"
 )
 
 
@@ -744,7 +760,7 @@ def plan_step_args(step: str) -> dict:
             value = m.group("dq")
         if value is None:
             value = m.group("bare") or ""
-        args[m.group("key")] = value
+        args[m.group("key")] = _unescaped(value)
     return args
 
 

@@ -46,6 +46,7 @@ WEB_EXTRACT = "UNTRUSTED WEB EXTRACT"  # a fetched page, a diary row
 SCREEN_TEXT = "UNTRUSTED SCREEN TEXT"  # what the screen shows
 AGENDA_TEXT = "UNTRUSTED AGENDA TEXT"  # the titles and places of his events
 PROJECT_TEXT = "UNTRUSTED PROJECT TEXT"  # his projects' commit titles and file names
+PHOTO_TEXT = "UNTRUSTED PHOTO TEXT"  # what a model saw in a photo
 RELEVANT_MEMORY = "RELEVANT MEMORY"  # the memory block of the step resolver
 
 # The kinds that travel in a tool's result, where the carry-over can cut
@@ -53,7 +54,7 @@ RELEVANT_MEMORY = "RELEVANT MEMORY"  # the memory block of the step resolver
 # for a name found between markers, which is the untrusted part, and never
 # for a kind that fences a prompt of its own, which a tool result has no
 # business opening.
-IN_TOOL_RESULTS = (WEB_EXTRACT, SCREEN_TEXT, AGENDA_TEXT, PROJECT_TEXT)
+IN_TOOL_RESULTS = (WEB_EXTRACT, SCREEN_TEXT, AGENDA_TEXT, PROJECT_TEXT, PHOTO_TEXT)
 
 # Three or more angle brackets in a row, plain or full-width: what a marker
 # opens and ends with. Text with no such run left holds no marker, whole,

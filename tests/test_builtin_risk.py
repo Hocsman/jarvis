@@ -36,16 +36,23 @@ def test_a_tool_that_only_looks_is_read(name):
 # ── Writing inside Yuba is still free, and says why ───────────────────
 
 
+@pytest.mark.parametrize("name", ["setVolume", "turnHead"])
+def test_what_he_sees_or_hears_the_robot_do_at_once_is_read(name):
+    """It changes a device, and the same words undo it."""
+    assert _risk(name) == RISK_READ
+
+
 @pytest.mark.parametrize("name", ["remember", "forget", "setReminder"])
 def test_writing_only_to_yubas_own_store_is_read(name):
     assert _risk(name) == RISK_READ
 
 
-def test_reading_his_screen_is_asked_about():
+@pytest.mark.parametrize("name", ["screenshot", "useCamera"])
+def test_reading_his_screen_or_his_room_is_asked_about(name):
     """It changes nothing, and it is not `lecture`: what it reads is
-    whatever he has open, and the text goes to the reply model. Free, any
-    turn could send that off the machine unasked."""
-    assert _risk("screenshot") == RISK_ACTION
+    whatever he has open, or whatever is before the robot, and that goes to
+    the reply model. Free, any turn could send it off the machine unasked."""
+    assert _risk(name) == RISK_ACTION
 
 
 # ── One name, several risks ───────────────────────────────────────────

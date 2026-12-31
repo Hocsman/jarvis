@@ -117,9 +117,10 @@ switch it off, not only in `config.json`.
 
 The switch that lets voice devices of the local network talk to her, off by
 default, and the two ports they use (`src/jarvis/satellite/satellite.spec.md`).
-The switch opens ports on this machine, so its description says so. The
-address the doors listen on stays in `config.json`, and the key is a file
-rather than a setting: it is never shown in this window.
+The switch opens ports on this machine, and the photos he lets a device take
+go to the chat model, in the cloud when that is where it runs: its description
+says both. The address the doors listen on stays in `config.json`, and the key
+is a file rather than a setting: it is never shown in this window.
 
 ### Piper TTS
 

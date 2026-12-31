@@ -23,18 +23,19 @@ from typing import Optional, Sequence
 #
 # There is deliberately no word for "the model said it". A fact with no
 # tool behind it does not get a weaker label, it does not get written.
-SOURCE_WEB = "web"          # untrusted text was read in the window: a page, the screen
+SOURCE_WEB = "web"          # untrusted text was read in the window: a page, the screen, a photo
 SOURCE_TOOL = "outil"       # some other tool ran: weather, MCP, builtin
 SOURCE_UNKNOWN = "inconnu"  # written before this existed, or unestablishable
 SOURCES = (SOURCE_WEB, SOURCE_TOOL, SOURCE_UNKNOWN)
 
 # Tools whose output is text nobody vouches for: a page, whatever a screen
-# was showing (a page, a message, a document), his agenda, whose titles
-# are written by whoever sent the invitation, or his projects' history,
-# whose commit titles are written by whoever made the commit. A fact
-# resting on it takes the weaker word.
+# was showing (a page, a message, a document), whatever was held up to a
+# camera, his agenda, whose titles are written by whoever sent the
+# invitation, or his projects' history, whose commit titles are written by
+# whoever made the commit. A fact resting on it takes the weaker word.
 _WEB_TOOLS = frozenset({
-    "webSearch", "fetchWebPage", "screenshot", "readAgenda", "projectActivity",
+    "webSearch", "fetchWebPage", "screenshot", "useCamera", "readAgenda",
+    "projectActivity",
 })
 
 # Tools that consult nothing: they write, they steer, or they read his own
@@ -53,6 +54,7 @@ _WEB_TOOLS = frozenset({
 _NOT_A_LOOKUP = frozenset({
     # control
     "stop", "toolSearchTool", "refreshMCPTools", "stopClaudeCode", "setVolume",
+    "turnHead",
     # writes
     "remember", "forget",
     "setReminder", "setRoutine", "cancelRoutine",

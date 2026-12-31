@@ -9,12 +9,13 @@ with no model, no socket and no sound card.
 
 from __future__ import annotations
 
+import contextlib
 import queue
 import threading
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
 
 import numpy as np
 
@@ -22,7 +23,8 @@ from ..debug import debug_log
 from ..output.streaming import SentenceStreamer, unsaid
 from . import protocol
 from .audio import OpusDecoder, OpusEncoder, Utterance
-from .controls import Controls
+from .controls import Controls, Line
+from .photos import ExpectPhoto
 
 # Packets sent ahead of the clock. The device plays from a short queue: too
 # few and a late packet is heard as a gap, too many and "stop" takes that long.
@@ -48,11 +50,11 @@ class Heard:
 class Turn:
     """One question he asked, and her answer until he has heard it."""
 
-    def __init__(self, device: str, controls: Optional[Controls] = None) -> None:
+    def __init__(self, device: str) -> None:
         # Where he asked, by the name the device gives itself.
         self.device = device
         # What that device does when told to, None when it offers nothing.
-        self.controls = controls
+        self.controls: Optional[Controls] = None
         # Set once nobody is waiting for the answer any more.
         self.off = threading.Event()
         # Whether he heard her answer to its end, every sentence of it.
@@ -197,11 +199,12 @@ class Session:
     """The conversation with one connected device.
 
     ``headers`` are the ones it connected with: they name it, and may say
-    which framing it speaks.
+    which framing it speaks. ``expect_photo`` opens the door to a photo of
+    its, None when it can be given no address to post one to.
     """
 
     def __init__(self, link: Any, brain: Brain, utterance: Utterance, *,
-                 headers: Mapping[str, str],
+                 headers: Mapping[str, str], expect_photo: Optional[ExpectPhoto],
                  clock: Callable[[], float] = time.monotonic) -> None:
         self.id = uuid.uuid4().hex
         self.brain = brain
@@ -211,13 +214,16 @@ class Session:
         self._utterance = utterance
         self._header_version = headers.get("Protocol-Version")
         # A device that gives no name is known for this connection only.
-        self._device = headers.get("Device-Id") or self.id
+        self.device = headers.get("Device-Id") or self.id
         self._clock = clock
         self._decoder = OpusDecoder()
         self._hello: Optional[protocol.Hello] = None
-        self._controls = Controls(self.id, self.send)
+        self._line = Line(self.id, self.send)
+        self._expect_photo = expect_photo
         self._lock = threading.Lock()
         self._turn: Optional[Turn] = None
+        # Set to stop what the device does for her outside a turn, while it does.
+        self._errand_off: Optional[threading.Event] = None
         self._listening = False
         # Samples recorded while a button is held; None in the hands-free
         # modes, where the end of speech is hers to find.
@@ -240,12 +246,12 @@ class Session:
             self._on_listen(message)
         elif kind == "abort":
             debug_log("satellite: asked to stop talking", "satellite")
-            self._stop_turn()
+            self._he_stops_her()
             # A device woken while she thinks goes on wearing the face it was
             # given, and now it is listening.
             self.send(protocol.face(self.id, "neutral"))
         elif kind == "mcp":
-            self._controls.on_answer(message)
+            self._line.on_answer(message)
         # Anything else is not used.
 
     def on_audio(self, data: bytes) -> None:
@@ -273,7 +279,7 @@ class Session:
     def tick(self) -> None:
         """Called between messages: hang up when the conversation is over."""
         with self._lock:
-            busy = self._turn is not None
+            busy = self._turn is not None or self._errand_off is not None
         if busy or self._utterance.speaking or self._held is not None:
             self._quiet_since = self._clock()
         elif self._clock() - self._quiet_since >= IDLE_CLOSE_SEC:
@@ -283,7 +289,7 @@ class Session:
     def close(self) -> None:
         """The device is gone: nothing more is said to it."""
         self._stop_turn()
-        self._controls.close()
+        self._line.close()
 
     # ── Sending ───────────────────────────────────────────────────────
 
@@ -307,7 +313,7 @@ class Session:
             if held:
                 # Pressing the button while she thinks is all a device held to
                 # talk says to ask something else.
-                self._stop_turn()
+                self._he_stops_her()
             # Starting afresh also drops the wake word, which some firmwares
             # send before this and which is not part of the question.
             self._utterance.reset()
@@ -335,8 +341,35 @@ class Session:
             if turn is not None:
                 turn.off.set()
 
+    def _he_stops_her(self) -> None:
+        """He has touched the device, or called her: the turn ends, and so does
+        what he had sent the device to do from the computer."""
+        self._stop_turn()
+        with self._lock:
+            if self._errand_off is not None:
+                self._errand_off.set()
+
+    @contextlib.contextmanager
+    def errand(self) -> Iterator[Optional[Controls]]:
+        """What the device does when told to, for something he approved at the
+        computer. It is not hung up on meanwhile."""
+        off = threading.Event()
+        with self._lock:
+            self._errand_off = off
+        try:
+            yield self._controls(off)
+        finally:
+            with self._lock:
+                self._errand_off = None
+
+    def _controls(self, off: threading.Event) -> Optional[Controls]:
+        if self._hello is None or not self._hello.has_tools:
+            return None
+        return Controls(self._line, off, self._expect_photo)
+
     def _begin_turn(self, said: np.ndarray) -> None:
-        turn = Turn(self._device, self._controls if self._hello.has_tools else None)
+        turn = Turn(self.device)
+        turn.controls = self._controls(turn.off)
         with self._lock:
             if self._turn is not None:
                 return

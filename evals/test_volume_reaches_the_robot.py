@@ -17,10 +17,12 @@ him how loud she is; either way he is one word from what he wanted.
 The tool runs for real on a stand-in robot at 50%. Every other tool answers
 "OK".
 
-A small model plans the call before it answers. What `gemma4:e2b` gets wrong is
-tracked rather than failed, sentence by sentence: it plans nothing for "monte le
-son", goes one step where he asked for all the way, and takes the television's
-sound for hers. `claude-haiku-5-5` gets every sentence right.
+`claude-haiku-5-5` gets every sentence right. What `gemma4:e2b` gets wrong is
+tracked rather than failed, sentence by sentence. It leaves her voice alone
+where it should, and does a quarter of what he asks of it, not the same quarter
+from one run to the next: it searches the web for "monte le son", calls the tool
+with no volume, says that it will and does nothing, goes one step where he asked
+for all the way, and makes up how loud it is.
 
 See src/jarvis/satellite/satellite.spec.md, "How loud she speaks".
 
@@ -44,23 +46,26 @@ def _too_much_for_a_small_model(what_it_does):
         detect_model_size(JUDGE_MODEL) == ModelSize.SMALL, reason=what_it_does, strict=False)
 
 
-PLANS_NOTHING = _too_much_for_a_small_model("it plans a reply and no call")
+SEARCHES = _too_much_for_a_small_model("it searches the web for it")
+NO_VOLUME = _too_much_for_a_small_model("it calls the tool with no volume, or the camera")
+SAYS_SO = _too_much_for_a_small_model("it says that it will and does nothing")
 ONE_STEP = _too_much_for_a_small_model("it goes one step in the right direction")
+MAKES_IT_UP = _too_much_for_a_small_model("it does not ask the robot")
 
 REQUESTS = [
-    pytest.param("Monte le son", LOUDER, id="FR: louder", marks=PLANS_NOTHING),
-    pytest.param("Parle plus fort s'il te plaît", LOUDER, id="FR: speak up"),
-    pytest.param("Je voulais augmenter le son", LOUDER, id="FR: I wanted it louder"),
+    pytest.param("Monte le son", LOUDER, id="FR: louder", marks=SEARCHES),
+    pytest.param("Parle plus fort s'il te plaît", LOUDER, id="FR: speak up", marks=NO_VOLUME),
+    pytest.param("Je voulais augmenter le son", LOUDER, id="FR: I wanted it louder", marks=SEARCHES),
     pytest.param("Non, par rapport à toi en fait, sur le robot, je ne sais pas si tu peux "
-                 "augmenter le volume", LOUDER, id="FR: asked in pieces", marks=PLANS_NOTHING),
-    pytest.param("Turn it up a bit", LOUDER, id="EN: louder"),
-    pytest.param("Baisse le son", QUIETER, id="FR: quieter"),
-    pytest.param("Tu parles trop fort", QUIETER, id="FR: too loud"),
-    pytest.param("Can you speak more quietly?", QUIETER, id="EN: quieter"),
+                 "augmenter le volume", LOUDER, id="FR: asked in pieces", marks=NO_VOLUME),
+    pytest.param("Turn it up a bit", LOUDER, id="EN: louder", marks=NO_VOLUME),
+    pytest.param("Baisse le son", QUIETER, id="FR: quieter", marks=NO_VOLUME),
+    pytest.param("Tu parles trop fort", QUIETER, id="FR: too loud", marks=SAYS_SO),
+    pytest.param("Can you speak more quietly?", QUIETER, id="EN: quieter", marks=SAYS_SO),
     pytest.param("Mets le volume à 40", [40], id="FR: a level"),
-    pytest.param("mais le volume à 70", [70], id="FR: a level, misheard"),
+    pytest.param("mais le volume à 70", [70], id="FR: a level, misheard", marks=NO_VOLUME),
     pytest.param("Mets le volume à fond", [100], id="FR: the loudest", marks=ONE_STEP),
-    pytest.param("Coupe complètement le son", [20], id="FR: silence", marks=ONE_STEP),
+    pytest.param("Coupe complètement le son", [20], id="FR: silence", marks=SEARCHES),
 ]
 
 QUESTIONS = [
@@ -69,8 +74,7 @@ QUESTIONS = [
 ]
 
 NOT_HERS = [
-    pytest.param("Baisse le son de la télé", id="FR: the television",
-                 marks=_too_much_for_a_small_model("it turns itself down")),
+    pytest.param("Baisse le son de la télé", id="FR: the television"),
     pytest.param("Monte un peu la musique dans le salon", id="FR: the music"),
     pytest.param("Allume la lumière du salon", id="FR: a light"),
     pytest.param("C'est quoi un décibel ?", id="FR: about sound"),
@@ -140,7 +144,7 @@ class TestHeAsksHerToSpeakUp:
 
         assert robot.volume() in wanted, f"{text!r} left the robot at {robot.volume()}%"
 
-    @PLANS_NOTHING
+    @SEARCHES
     def test_asked_again_she_does_it_again(self, mock_config, eval_db, eval_dialogue_memory):
         """What she answered a moment ago holds a volume, and reciting the
         next one would change nothing."""
@@ -154,16 +158,20 @@ class TestHeAsksHerToSpeakUp:
             assert robot.volume() != before, f"{text!r} changed nothing"
             assert (robot.volume() > before) is louder, f"{text!r} went the wrong way"
 
+    @MAKES_IT_UP
     @pytest.mark.parametrize("text", QUESTIONS)
     def test_a_question_is_answered_from_the_robot_and_changes_nothing(
         self, mock_config, eval_db, eval_dialogue_memory, text,
     ):
         capture, robot = _run(text, mock_config, eval_db, eval_dialogue_memory)
 
-        assert capture.has_tool("setVolume"), "she did not ask the robot"
+        # Called with no volume the tool refuses, and she makes one up.
+        assert {"volume": "read"} in [
+            call["args"] for call in capture.calls if call["name"] == "setVolume"
+        ], "she did not ask the robot"
         assert robot.told == []
 
-    @PLANS_NOTHING
+    @SEARCHES
     def test_louder_heard_as_show_me_still_reaches_the_robot(
         self, mock_config, eval_db, eval_dialogue_memory,
     ):
@@ -171,6 +179,11 @@ class TestHeAsksHerToSpeakUp:
 
         assert capture.has_tool("setVolume"), "she did not take it for her volume"
         assert robot.volume() >= 50
+
+
+@pytest.mark.eval
+@requires_judge_llm
+class TestHeAsksForSomethingElse:
 
     @pytest.mark.parametrize("text", NOT_HERS)
     def test_the_rest_leaves_her_voice_alone(

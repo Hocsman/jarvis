@@ -330,6 +330,10 @@ def _hazards_in(text: str) -> list:
 # answering in any — named in policy.spec.md rather than hidden.
 SPOKEN_TEMPLATE = "Je m'apprête à lancer {tool}. Tu valides ?"
 
+# The same question for a builtin that says what it does in words of its own
+# (`Tool.about_to`).
+SPOKEN_IN_WORDS = "Je m'apprête à {action}. Tu valides ?"
+
 # The half of the sentence we do not write. A tool name comes from a
 # third-party MCP server verbatim, and dropping it into the spoken
 # question can push a likely answer over the echo threshold on its own:
@@ -410,6 +414,14 @@ class ActionDescription:
     speakable: bool
 
 
+def _in_words(tool: str, args: Optional[Dict[str, Any]]) -> Optional[str]:
+    """What ``tool`` says this call is about to do, None when it does not."""
+    from .registry import BUILTIN_TOOLS
+
+    builtin = BUILTIN_TOOLS.get(tool)
+    return builtin.about_to(args) if builtin is not None else None
+
+
 def describe_action(
     tool: str, args: Optional[Dict[str, Any]], risk: str,
 ) -> ActionDescription:
@@ -447,7 +459,11 @@ def describe_action(
     shown = f"{safe_tool} · {risk}\n{_escape_invisibles(rendered)}"
     speakable = not hazards
 
-    spoken = SPOKEN_TEMPLATE.format(tool=tool) if plain_name else ""
+    in_words = _in_words(tool, args)
+    if in_words:
+        spoken = SPOKEN_IN_WORDS.format(action=in_words)
+    else:
+        spoken = SPOKEN_TEMPLATE.format(tool=tool) if plain_name else ""
     if not spoken or _would_swallow_the_answer(spoken):
         # The name goes, the risk stays: it is what governs how much a
         # wrong yes costs, and it is the one part of this sentence that

@@ -84,6 +84,25 @@ class TestOllamaBackendDirect:
 
         assert backend.direct("gemma4:e2b", "sys", "user") is None
 
+    @patch("jarvis.llm.requests.post")
+    def test_photos_travel_with_the_question_in_order(self, mock_post):
+        import base64
+
+        from jarvis.llm import OllamaBackend
+
+        mock_post.return_value = _make_response(json_data={"message": {"content": "a mug"}})
+        backend = OllamaBackend("http://localhost:11434")
+
+        seen = backend.direct("gemma4:e2b", "sys", "What is this?", images=[b"one", b"two"])
+        backend.direct("gemma4:e2b", "sys", "And now?")
+
+        assert seen == "a mug"
+        with_photos, without = (c.kwargs["json"]["messages"] for c in mock_post.call_args_list)
+        assert with_photos[0] == {"role": "system", "content": "sys"}
+        assert with_photos[1]["content"] == "What is this?"
+        assert [base64.b64decode(i, validate=True) for i in with_photos[1]["images"]] == [b"one", b"two"]
+        assert without[1] == {"role": "user", "content": "And now?"}
+
 
 class TestOllamaBackendStreaming:
     @patch("jarvis.llm.requests.post")

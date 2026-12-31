@@ -64,10 +64,10 @@ class SetVolumeTool(Tool):
         # A small model's planner reads the first line, 120 characters of it
         # at most, and writes its step as the call is written there.
         return (
-            "Your own loudness on the device the user speaks through: "
+            "Your own sound, how loud your voice is, never a TV or music: "
             "volume='louder', 'quieter', 'read' or a number.\n"
-            "ONLY for how loud you are: never for a TV, music, the computer "
-            "or another device."
+            "ONLY for how loud you are on the device the user speaks through: "
+            "never for the computer or another device."
         )
 
     @property

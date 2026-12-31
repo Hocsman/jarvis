@@ -152,12 +152,12 @@ def test_there_is_no_wildcard():
     assert scope.allows("chrome-devtools__take_snapshot") is False
 
 
-# ── Seven names no envelope can hold ──────────────────────────────────
+# ── Nine names no envelope can hold ───────────────────────────────────
 
 
 @pytest.mark.parametrize("name", [
     "toolSearchTool", "refreshMCPTools", "stop", "claudeCode", "screenshot",
-    "readAgenda", "setVolume",
+    "readAgenda", "setVolume", "useCamera", "turnHead",
 ])
 def test_a_few_tools_are_refused_even_when_the_file_names_them(name):
     """`toolSearchTool` appends any name in the registry to the running
@@ -166,8 +166,9 @@ def test_a_few_tools_are_refused_even_when_the_file_names_them(name):
     mid-run. `stop` ends a conversation, and a routine is not one.
     `claudeCode` reports aloud, later, to someone who has to be there.
     `screenshot` reads whatever he left open and hands it to the reply
-    model, with nobody there to have asked. `setVolume` acts on the device
-    he is speaking through, and in a routine he speaks through none.
+    model, with nobody there to have asked. `setVolume`, `useCamera` and
+    `turnHead` act on the device he is speaking through, and in a routine he
+    speaks through none.
 
     Written into a block by hand, they still do not open."""
     assert RoutineScope(nom="x", outils=[name]).allows(name) is False

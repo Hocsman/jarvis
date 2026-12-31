@@ -33,13 +33,14 @@ are removed, and with no key nothing is sent.
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import threading
 import time
 import uuid
 from collections import OrderedDict
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import requests
 
@@ -133,6 +134,13 @@ def _tool_result_block(call_id: str, text: str) -> Dict[str, Any]:
     return block
 
 
+def _image_block(jpeg: bytes) -> Dict[str, Any]:
+    return {"type": "image", "source": {
+        "type": "base64", "media_type": "image/jpeg",
+        "data": base64.standard_b64encode(jpeg).decode("ascii"),
+    }}
+
+
 def _to_turns(
     messages: List[Dict[str, Any]],
     kept_turn: Callable[[Any], Optional[List[Dict[str, Any]]]],
@@ -145,7 +153,8 @@ def _to_turns(
     a user message the engine tagged with a tool's name answers that
     tool's call (the approval path replays a granted call that way, see
     ``is_tool_message`` in ``memory/conversation.py``); any other result
-    is plain text. ``kept_turn(call_id)`` returns an assistant turn to send
+    is plain text. The ``images`` of a user message (:meth:`direct`) go
+    before its text. ``kept_turn(call_id)`` returns an assistant turn to send
     back exactly as the API returned it (thinking blocks and signatures
     included), or ``None``.
     """
@@ -199,7 +208,8 @@ def _to_turns(
             else:
                 pending = {}
                 if text.strip():
-                    push("user", [{"type": "text", "text": text}])
+                    push("user", [*map(_image_block, msg.get("images", ())),
+                                  {"type": "text", "text": text}])
     return _SYSTEM_JOIN.join(system_parts), system_marks, turns, replayed
 
 
@@ -627,12 +637,13 @@ class AnthropicBackend(LLMBackend):
 
     def _text_answer(self, where: str, model: str, system_prompt: str, user_content: str, *,
                      timeout_sec: float, thinking: bool, max_tokens: int,
+                     images: Sequence[bytes] = (),
                      on_token: Optional[Callable[[str], None]] = None) -> Optional[str]:
         client = self._sdk()
         if client is None:
             return None
         messages = [{"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_content}]
+                    {"role": "user", "content": user_content, "images": images}]
         try:
             resp = self._complete(client, model, messages, timeout_sec=timeout_sec,
                                   thinking=thinking, max_tokens=max_tokens, on_token=on_token)
@@ -657,12 +668,14 @@ class AnthropicBackend(LLMBackend):
         num_ctx: int = 4096,
         temperature: Optional[float] = None,
         max_tokens: Optional[int] = None,
+        images: Sequence[bytes] = (),
     ) -> Optional[str]:
         # ``num_ctx`` has no equivalent here, and ``temperature`` is never
         # sent: both are accepted for signature parity only.
         return self._text_answer("direct", chat_model, system_prompt, user_content,
                                  timeout_sec=timeout_sec, thinking=thinking,
-                                 max_tokens=max_tokens or _DEFAULT_MAX_TOKENS)
+                                 max_tokens=max_tokens or _DEFAULT_MAX_TOKENS,
+                                 images=images)
 
     def streaming(
         self,

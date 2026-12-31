@@ -10,7 +10,7 @@ Implemented in [screenshot.py](screenshot.py).
 
 The two travel differently, and the difference is the whole privacy contract.
 
-**The pixels never leave the machine.** They are captured, read by a recogniser that runs locally with no network, and discarded when the call returns. No image is ever sent to a model: a tool result is text (`ToolExecutionResult.reply_text`), and no LLM backend takes a picture.
+**The pixels never leave the machine.** They are captured, read by a recogniser that runs locally with no network, and discarded when the call returns. No picture of the screen is ever sent to a model: the tool asks none, and what it hands back is text (`ToolExecutionResult.reply_text`).
 
 **The recognised text goes where every tool result goes: to the reply model.** With a chat model run at home, it stays at home. With a remote chat model (`chat_is_remote`), **the text of whatever was on the screen is sent to that provider**, in the same request as the rest of the turn. `RedactingBackend` masks what is shaped like a secret (an e-mail address, an API key, a JWT, a `password: …` pair) and nothing more: a message, a name or a bank balance shown on the screen goes as it reads.
 

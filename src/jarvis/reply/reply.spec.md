@@ -83,7 +83,7 @@ Design principles enforced by the engine:
 
 6. Agentic Messages Loop with Dynamic Context
    - For each turn of the loop (max `agentic_max_turns` turns, default 8):
-     - Update first system message with fresh time/location context
+     - Update first system message with fresh time/location context, and with where the user is on a satellite's turn
      - Send messages to LLM — try native tool calling first (Ollama `tools` API parameter)
      - If the model returns HTTP 400 (native tools API not supported), automatically fall back
        to text-based tool calling for the rest of the session:
@@ -150,7 +150,7 @@ Design principles enforced by the engine:
    - Fallback is detected once per session (first HTTP 400 response) and persists for the rest of the conversation
    - Internal reasoning uses the `thinking` field (not shown to user)
    - Allowed tools: all builtin tools plus MCP (if configured)
-   - Duplicate suppression: the engine keeps the name and arguments of every call run in this reply, whatever came back (a result, a refusal, an error). A call identical to one of them is not run again: it is answered with a tool message pointing the model at what the earlier call returned, and announced on stdout as already called with these arguments (not as having run: the earlier call may have been refused by the gate or failed). A failure repeated word for word fails again, so it is not retried either. The record covers this reply only: calls replayed from dialogue carryover belong to earlier queries, and asking the same thing in a later reply runs the tool afresh. The plan's direct-exec path reads the same record and leaves a resolved step identical to a call already run to the chat model.
+   - Duplicate suppression: the engine keeps the name and arguments of every call run in this reply, whatever came back (a result, a refusal, an error). A call identical to one of them is not run again: it is answered with a tool message pointing the model at what the earlier call returned, and announced on stdout as already called with these arguments (not as having run: the earlier call may have been refused by the gate or failed). A failure repeated word for word fails again, so it is not retried either. The record covers this reply only: calls replayed from dialogue carryover belong to earlier queries, and asking the same thing in a later reply runs the tool afresh. A call that changes what another would return takes that other out of the record (`Tool.outdates`): once `turnHead` has run, `useCamera` asked the same question takes another photo, and a head that has turned away can be sent back (`src/jarvis/satellite/satellite.spec.md`, "Where she looks"). The plan's direct-exec path reads the same record and leaves a resolved step identical to a call already run to the chat model.
    - Distinct calls of one tool: there is no count per tool name. The same tool on other arguments is the next item of a list (the three folders an evening routine planned to read, three cities to compare), and a count by name cannot tell that from a loop: whatever its limit, it would refuse the next item of a list the model is working through, and the user would hear that she could not do it. Nor is the plan a ceiling: for a native-tools model it is advisory, and listing one folder can reveal more to read than were planned. The same holds on the text-tools path, where a SMALL model is told after each result without a plan to call another tool if a sub-question is still open: there the engine dispatches a planned list itself (direct-exec), and without a plan the small model stops on its own after one or two calls of a tool, including when every result finds nothing and suggests other keywords (measured by `evals/test_distinct_calls_of_one_tool.py`, see `docs/llm_contexts.md` #1, Repeated tools), so a count by name there would refuse lists without a loop to stop. A model that keeps varying its arguments is bounded by the turn budget: every call, run or answered from an earlier result, spends one of the `agentic_max_turns` turns, so one reply runs at most that many calls, and a reply that spends them all ends on the max-turn digest, whose reply opens by saying the request was not fully completed. The turn budget bounds how many calls run, not how much they return: every result stays in the message history for the rest of the reply, so several calls of a tool with large results (`fetchWebPage`, an MCP file read) add up there. By default a SMALL model reads each long result through the tool-result digest; a LARGE model gets no digest and reads them all raw, up to one per turn.
    - Tool results: native path appends `{role: "tool", tool_call_id: "<id>", content: "<text>"}` messages; text-based fallback appends `{role: "user", content: "[Tool result: name]\n<text>"}` messages
    - No system message injection: The engine does NOT add system messages during the loop as this breaks native tool calling; instead, guidance is provided via tool error responses when needed
@@ -207,7 +207,7 @@ sequenceDiagram
     Engine->>Store: search conversation memory (diary + graph)
     Store-->>Engine: memory_context (optional)
   end
-  Engine->>Engine: inject memoised context (time/location)
+  Engine->>Engine: inject memoised context (time/location, where the user is)
   
   loop Agentic Loop (max agentic_max_turns)
     Engine->>LLM: chat(messages)
@@ -261,6 +261,7 @@ The system injects fresh contextual information before each LLM call in the agen
 - Location is derived from configured IP address or auto-detection (if enabled)
 - Falls back gracefully to "Location: Unknown" if location services unavailable
 - Context gathering failures don't interrupt the conversation flow
+- On a turn from a satellite the line goes on, inside the same brackets, with where the user is: in front of a small robot and not at the computer, what they show seen through its camera, or out of sight when the device does nothing it is told (`where_the_user_is`, `src/jarvis/satellite/satellite.spec.md`). It is one of two constants, placed at the tail with the rest of the line, so the prompt's head is the same from a robot as from the computer
 
 **Benefits:**
 - Time-aware scheduling and deadline suggestions

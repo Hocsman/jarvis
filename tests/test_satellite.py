@@ -8,6 +8,8 @@ Only what needs a model is stood in for: hearing, answering and the voice.
 from __future__ import annotations
 
 import contextlib
+import http.client
+import io
 import json
 import os
 import socket
@@ -18,6 +20,7 @@ import threading
 import time
 import types
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -27,9 +30,11 @@ from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidSta
 from websockets.sync.client import connect
 
 from jarvis.satellite import SATELLITE_ORIGIN, controls as controls_module, protocol
+from jarvis.satellite import photos as photos_module
 from jarvis.satellite import server as server_module
 from jarvis.satellite import session as session_module
 from jarvis.satellite.audio import HEARING_RATE, OpusDecoder, OpusEncoder, Utterance
+from jarvis.satellite.controls import HEAD_AHEAD, ControlFailed, is_near
 from jarvis.satellite.server import SatelliteServer, _is_nearby, read_or_create_key
 from jarvis.satellite.session import Brain, Heard, NotReady, Session, Turn
 
@@ -113,8 +118,9 @@ def house():
     def open_house(her, **utterance):
         server = SatelliteServer(
             host="127.0.0.1", voice_port=0, config_port=0, key=KEY,
-            new_session=lambda link, headers: Session(
-                link, her.brain, _utterance(**utterance), headers=headers),
+            new_session=lambda link, headers, expect_photo: Session(
+                link, her.brain, _utterance(**utterance), headers=headers,
+                expect_photo=expect_photo),
         )
         server.start()
         opened.append(server)
@@ -166,15 +172,106 @@ class Speaker:
         return {"jsonrpc": "2.0", "id": number, "error": {"message": why}}
 
 
+# Every value a byte can have, and in the middle what ends a line, a piece and a part.
+A_PHOTO = b"\xff\xd8\xff\xe0" + bytes(range(256)) * 40 + b"\r\n--\r\n\r\n0\r\n" + b"\xff\xd9"
+BOUNDARY = "----ESP32_CAMERA_BOUNDARY"
+
+
+def _form(photo, field="file") -> list:
+    """What the firmware writes to post a photo, one piece at a time."""
+    return [
+        f'--{BOUNDARY}\r\nContent-Disposition: form-data; name="question"\r\n\r\n\r\n'.encode(),
+        (f'--{BOUNDARY}\r\nContent-Disposition: form-data; name="{field}"; '
+         'filename="camera.jpg"\r\nContent-Type: image/jpeg\r\n\r\n').encode(),
+        *(photo[at:at + 512] for at in range(0, len(photo), 512)),
+        f"\r\n--{BOUNDARY}--\r\n".encode()]
+
+
+def _chunks(pieces) -> bytes:
+    return b"".join(b"%x\r\n%s\r\n" % (len(piece), piece) for piece in pieces)
+
+
+def _post(url, token, body, form=f"multipart/form-data; boundary={BOUNDARY}") -> int:
+    """Post as the firmware does, whatever name the address goes by, and the
+    status it is answered with: None when it is hung up on."""
+    where = urllib.parse.urlsplit(url)
+    with contextlib.suppress(OSError, http.client.HTTPException), \
+            socket.create_connection(("127.0.0.1", where.port), timeout=5) as door:
+        door.sendall((f"POST {where.path} HTTP/1.1\r\nHost: {where.hostname}\r\n"
+                      f"Device-Id: aa:bb:cc:dd:ee:ff\r\nAuthorization: Bearer {token}\r\n"
+                      f"Content-Type: {form}\r\nTransfer-Encoding: chunked\r\n"
+                      "Connection: close\r\n\r\n").encode() + body)
+        door.shutdown(socket.SHUT_WR)
+        answer = http.client.HTTPResponse(door)
+        answer.begin()
+        answer.read()
+        return answer.status
+    return None
+
+
+class Robot(Speaker):
+    """A StackChan: a device that also sees and turns its head, as M5Stack's
+    firmware 1.5.1 has it (``stackchan_camera.cc``, ``hal_mcp.cpp``). Its
+    photos are posted, not returned."""
+
+    # How far its head goes on either side, and how much closer it is each
+    # time it is asked where it points: it answers as the head sets off.
+    HEAD_GOES, HEAD_TURNS = 128, 20
+
+    def __init__(self, sees=(A_PHOTO,), **speaker):
+        super().__init__(**speaker)
+        self.yaw, self.pitch, self.goal = 0, 20, (0, 20)
+        # What is before its camera, one photo after the other.
+        self.sees = list(sees)
+        # Where it was told to post them, each time it was told.
+        self.addresses: list = []
+        self.taken_at: list = []
+
+    def answers(self, call) -> list:
+        if call["method"] == "initialize":
+            self.addresses.append(call["params"]["capabilities"]["vision"])
+            return [{"jsonrpc": "2.0", "id": call["id"], "result": {
+                "protocolVersion": "2024-11-05", "capabilities": {"tools": {}},
+                "serverInfo": {"name": "stack-chan", "version": "1.5.1"}}}]
+        tool, given = call["params"]["name"], call["params"]["arguments"]
+        if tool == "self.robot.set_head_angles":
+            yaw, pitch = given.get("yaw", -9999), given.get("pitch", -9999)
+            if not (-9999 <= yaw <= 128 and -9999 <= pitch <= 90):
+                return [self.refuses(call["id"], "Value is out of range")]
+            self.goal = (max(-self.HEAD_GOES, min(self.HEAD_GOES, yaw)), pitch)
+            return [self.returns(call["id"], "true")]
+        if tool == "self.robot.get_head_angles":
+            self.yaw, self.pitch = (
+                at + max(-self.HEAD_TURNS, min(self.HEAD_TURNS, to - at))
+                for at, to in zip((self.yaw, self.pitch), self.goal))
+            return [self.returns(call["id"], json.dumps({"yaw": self.yaw, "pitch": self.pitch}))]
+        if tool != "self.camera.take_photo":
+            return super().answers(call)
+        if type(given.get("question")) is not str:
+            return [self.refuses(call["id"], "Missing valid argument: question")]
+        if not self.addresses:
+            return [self.refuses(call["id"], "Image explain URL or token is not set")]
+        self.taken_at.append(time.monotonic())
+        if self.posts(self.sees.pop(0)) != 200:
+            return [self.refuses(call["id"], "Failed to upload photo")]
+        return [self.returns(call["id"], '{"success": true}')]
+
+    def posts(self, photo):
+        return _post(**self.addresses[-1], body=_chunks(_form(photo)) + b"0\r\n\r\n")
+
+
 class Device:
     """A xiaozhi device, as small as it can be. With a ``speaker`` it offers
-    its own tools, as the firmware does; without one it is an older board."""
+    its own tools, as the firmware does; without one it is an older board.
+    ``calls_her`` is the name it was given for her computer."""
 
-    def __init__(self, server, *, version=1, mode="auto", name="a robot", speaker=None):
+    def __init__(self, server, *, version=1, mode="auto", name="a robot", speaker=None,
+                 calls_her="127.0.0.1"):
         self.version, self.mode, self.speaker = version, mode, speaker
         with urllib.request.urlopen(_config_request(server), timeout=5) as answer:
             given = json.load(answer)["websocket"]
-        self.link = connect(given["url"], compression=None, additional_headers={
+        self.link = connect(given["url"].replace("127.0.0.1", calls_her), sock=socket.create_connection(
+            ("127.0.0.1", server.voice_port), timeout=5), compression=None, additional_headers={
             "Authorization": f"Bearer {given['token']}", "Protocol-Version": str(version),
             **({"Device-Id": name} if name else {})}).__enter__()
         self.messages: list = []
@@ -201,22 +298,35 @@ class Device:
         self.speak(np.concatenate([
             _tone(seconds, HEARING_RATE), np.zeros(HEARING_RATE // 2, dtype=np.int16)]))
 
+    def _take(self, got):
+        """Keep what came, answer it when it asks for something. The message
+        it was, unless it was a sound or a call for one of its tools."""
+        if isinstance(got, bytes):
+            self.audio.append((time.monotonic(), got))
+            return None
+        message = json.loads(got)
+        if message["type"] == "mcp" and self.speaker:
+            for answer in self.speaker.answers(message["payload"]):
+                self.say({"type": "mcp", "payload": answer})
+            return None
+        self.messages.append(message)
+        return message
+
     def hear_until(self, done, timeout=5.0):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            got = self.link.recv(timeout=max(0.01, deadline - time.monotonic()))
-            if isinstance(got, bytes):
-                self.audio.append((time.monotonic(), got))
-                continue
-            message = json.loads(got)
-            if message["type"] == "mcp" and self.speaker:
-                for answer in self.speaker.answers(message["payload"]):
-                    self.say({"type": "mcp", "payload": answer})
-                continue
-            self.messages.append(message)
-            if done(message):
+            message = self._take(self.link.recv(timeout=max(0.01, deadline - time.monotonic())))
+            if message is not None and done(message):
                 return message
         raise AssertionError(f"never came; got {self.messages}")
+
+    def answer_her_until(self, done, timeout=5.0):
+        """Go on taking what she sends until ``done()``, whatever comes."""
+        deadline = time.monotonic() + timeout
+        while not done():
+            assert time.monotonic() < deadline, "never happened"
+            with contextlib.suppress(TimeoutError):
+                self._take(self.link.recv(timeout=0.02))
 
     def hear_reply(self):
         return self.hear_until(lambda m: m["type"] == "tts" and m["state"] == "stop")
@@ -571,18 +681,34 @@ class TestHerQuestionThroughARobot:
 
         self.memory = DialogueMemory()
         self.done, self.ended = [], []
+        # What she could tell a device to do, at each reply.
+        self.through = []
+        # How many photos what he approves takes, and what came of each time.
+        self.takes, self.saw = 1, []
+        # By which door the question she asks may be answered.
+        self.channel = CHANNEL_PAROLE
         self.breaks_down = False
         # What the model writes before the code asks in its place.
         self.written = ""
 
-        def reply_engine(_db, cfg, _tts, text, conversation, *, origin, on_token, **_options):
-            turn = conversation.begin_turn(origin)
+        def reply_engine(db, cfg, tts, text, dialogue_memory, *, origin, on_token=None,
+                         satellite=None, granted_action=None, **_options):
+            self.through.append(satellite)
+            if granted_action is not None:
+                if satellite is not None:
+                    try:
+                        self.saw.append(satellite.look(self.takes).photos)
+                    except ControlFailed as e:
+                        self.saw.append(str(e))
+                self.done.append(granted_action.tool)
+                return "C'est fait."
+            turn = dialogue_memory.begin_turn(origin)
             settled = engine.settle_pending_confirmation(
-                cfg=cfg, dialogue_memory=conversation, utterance=text, origin=origin)
+                cfg=cfg, dialogue_memory=dialogue_memory, utterance=text, origin=origin)
             if settled.approval is not None:
                 self.done.append(settled.action.tool)
                 return "C'est fait."
-            self._ask(origin, CHANNEL_PAROLE, turn)
+            self._ask(origin, self.channel, turn)
             if self.written:
                 on_token(self.written)
             if self.breaks_down:
@@ -592,6 +718,7 @@ class TestHerQuestionThroughARobot:
 
         monkeypatch.setattr(daemon, "_global_stop_requested", False)
         monkeypatch.setattr(daemon, "_global_dialogue_memory", self.memory)
+        monkeypatch.setattr(daemon, "_speak_from_worker", lambda _reply: True)
         monkeypatch.setattr(daemon, "announce_settled",
                             lambda action, outcome: self.ended.append(outcome))
         monkeypatch.setattr(engine, "run_reply_engine", reply_engine)
@@ -601,7 +728,8 @@ class TestHerQuestionThroughARobot:
         her = Her()
         her.answer = daemon.answer_satellite
         server = house(her)
-        return her, lambda name: Device(server, name=name)
+        monkeypatch.setattr(daemon, "_global_satellites", server)
+        return her, lambda name, **has: Device(server, name=name, **has)
 
     def _ask(self, origin, channel, turn=0, tool="sendMessage"):
         from jarvis.tools.confirmation import PendingAction
@@ -621,6 +749,115 @@ class TestHerQuestionThroughARobot:
 
         assert self.done == ["sendMessage"]
 
+    def _he_clicks_yes(self, device=None):
+        """On the card her question left on the computer. ``device`` goes on
+        answering what it is asked meanwhile."""
+        import jarvis.daemon as daemon
+
+        request, done = self.memory.peek_pending().request_id, len(self.done)
+        _eventually(lambda: daemon.resolve_confirmation(request, True) == "ok")
+
+        def over():
+            return len(self.done) > done and not daemon._chat_query_lock.locked()
+
+        device.answer_her_until(over) if device else _eventually(over)
+
+    @pytest.mark.parametrize("channel", ["parole", "geste"])
+    def test_a_click_has_it_done_by_the_robot_she_asked_on(self, robots, channel):
+        """Her card is on the computer, and a photo is still the robot's to
+        take, whether or not his voice could have answered."""
+        self.channel = channel
+        _, robot = robots
+        kitchen = robot("kitchen", speaker=Robot())
+        bedroom = robot("bedroom", speaker=Robot(sees=[A_PHOTO + b"of the bedroom"]))
+        kitchen.ask()
+        kitchen.hear_reply()
+
+        self._he_clicks_yes(kitchen)
+
+        assert self.saw == [[A_PHOTO]]
+        assert bedroom.speaker.addresses == []
+
+    def test_what_she_asked_at_the_computer_is_no_robots(self, robots):
+        _, robot = robots
+        robot("kitchen", speaker=Robot())
+        self._ask("voix", "parole")
+
+        self._he_clicks_yes()
+
+        assert self.through == [None]
+
+    def test_a_question_he_cut_short_can_still_be_clicked_on(self, robots):
+        """He has read it on the card, and touches the robot to hush it."""
+        _, robot = robots
+        kitchen = robot("kitchen", speaker=Robot())
+        kitchen.ask()
+        kitchen.hear_until(lambda m: m.get("state") == "sentence_start")
+        kitchen.say({"type": "abort"})
+        kitchen.hear_reply()
+
+        self._he_clicks_yes(kitchen)
+
+        assert self.saw == [[A_PHOTO]]
+
+    @pytest.mark.parametrize("hung_up", [True, False], ids=["it slept", "it lost its Wi-Fi"])
+    def test_a_click_reaches_a_robot_that_has_left_and_come_back(self, robots, hung_up):
+        """The line of one that lost its Wi-Fi is still open when it is back."""
+        _, robot = robots
+        kitchen = robot("kitchen", speaker=Robot())
+        kitchen.ask()
+        kitchen.hear_reply()
+        if hung_up:
+            kitchen.link.close()
+        kitchen = robot("kitchen", speaker=Robot())
+
+        self._he_clicks_yes(kitchen)
+
+        assert self.saw == [[A_PHOTO]]
+
+    def test_a_click_while_the_robot_sleeps_says_that_it_does(self, robots):
+        _, robot = robots
+        kitchen = robot("kitchen", speaker=Robot())
+        kitchen.ask()
+        kitchen.hear_reply()
+        kitchen.link.close()
+
+        self._he_clicks_yes()
+
+        assert "back to sleep" in self.saw[0]
+
+    def test_a_robot_that_works_on_his_click_is_not_hung_up_on(self, robots, monkeypatch):
+        """Nobody is talking to it, and it is no silence of his."""
+        monkeypatch.setattr(session_module, "IDLE_CLOSE_SEC", 1.0)
+        _, robot = robots
+        looks = Robot()
+        looks.posts = lambda photo: (time.sleep(2.0), Robot.posts(looks, photo))[1]
+        kitchen = robot("kitchen", speaker=looks)
+        kitchen.ask()
+        kitchen.hear_reply()
+
+        self._he_clicks_yes(kitchen)
+
+        assert self.saw == [[A_PHOTO]]
+
+    @pytest.mark.parametrize("touch", [
+        {"type": "abort"}, {"type": "listen", "state": "start", "mode": "manual"},
+    ], ids=["a touch", "the button he talks with"])
+    def test_he_can_stop_what_his_click_set_going(self, robots, monkeypatch, touch):
+        monkeypatch.setattr(controls_module, "PHOTO_EVERY_SEC", 0.0)
+        self.takes = 4
+        _, robot = robots
+        looks = Robot(sees=[A_PHOTO] * 4)
+        kitchen = robot("kitchen", speaker=looks)
+        looks.posts = _while_he_stops_it(looks, kitchen, touch)
+        kitchen.ask()
+        kitchen.hear_reply()
+
+        self._he_clicks_yes(kitchen)
+
+        assert "no longer waiting" in self.saw[0]
+        assert len(looks.taken_at) == 1
+
     @pytest.mark.parametrize("written", [
         "Je m'apprête à envoyer un message. ",
         "https://x.io/?Jem'apprêteàenvoyerunmessage. ",
@@ -637,6 +874,17 @@ class TestHerQuestionThroughARobot:
 
         assert [text for text, _ in her.rendered] == [
             written.strip(), "Je m'apprête à envoyer un message. Tu valides ?"]
+
+    def test_a_question_only_a_click_can_answer_is_said_once(self, robots):
+        """What he approves then is what he reads on the card."""
+        her, robot = robots
+        self.channel, self.written = "geste", "Je m'apprête à envoyer un message. "
+        kitchen = robot("kitchen")
+
+        kitchen.ask()
+        kitchen.hear_reply()
+
+        assert [text for text, _ in her.rendered] == [self.written.strip(), "Tu valides ?"]
 
     def test_he_can_still_answer_once_the_robot_has_gone_back_to_sleep(self, robots):
         """It hangs up after a silence, and comes back when he wakes it."""
@@ -796,7 +1044,8 @@ class TestItsOwnVolume:
     # nothing here when it depends on what it was asked.
     NOT_DONE = {
         "nothing": (lambda number: [], "it did not answer"),
-        "no": (lambda number: [Speaker.refuses(number, "Unknown tool")], "it refused"),
+        "no": (lambda number: [Speaker.refuses(number, "Value is out of range")], "it refused"),
+        "no such tool": (lambda number: [Speaker.refuses(number, "Unknown tool: self.a")], "it has nothing"),
         "neither yes nor no": (lambda number: [{"jsonrpc": "2.0", "id": number}], "it refused"),
         "a result of another shape": (lambda number: [
             {"jsonrpc": "2.0", "id": number, "result": "true"}], "it refused"),
@@ -892,6 +1141,433 @@ class TestItsOwnVolume:
         said = capfd.readouterr()
         assert "setVolume" in said.err or "volume" in said.err, "the log says what was done"
         assert HIS_NETWORK not in said.err + said.out + result.reply_text
+
+
+class TestWhatItSees:
+    """She has the robot take a photo. It posts the photo to an address she
+    gives it for that one, and nobody else gets anything in by that door."""
+
+    @pytest.fixture
+    def her(self):
+        return Her()
+
+    @pytest.fixture
+    def server(self, house, her):
+        return house(her)
+
+    @staticmethod
+    def _looking(came, count=1):
+        """An answer of hers that comes down to a look: what was seen goes to
+        ``came``, or why nothing was."""
+        def answer(_text, _language, _on_token, turn):
+            try:
+                came.append(turn.controls.look(count))
+            except ControlFailed as e:
+                came.append(f"{type(e).__name__}: {e}")
+            return "Voilà."
+
+        return answer
+
+    @pytest.fixture
+    def looks(self, her):
+        """He asks, she looks, and what came of it once she has answered."""
+        def looks(device, count=1):
+            came = []
+            her.answer = self._looking(came, count)
+            device.ask()
+            device.hear_reply()
+            return came[0]
+
+        return looks
+
+    def test_she_gets_the_photo_it_took(self, server, looks):
+        robot = Robot()
+
+        assert looks(Device(server, speaker=robot)).photos == [A_PHOTO]
+
+    def test_a_photo_takes_longer_than_anything_else_it_is_asked(self, server, looks, monkeypatch):
+        monkeypatch.setattr(controls_module, "ANSWER_SEC", 0.5)
+        robot = Robot()
+        robot.posts = lambda photo: (time.sleep(1.0), Robot.posts(robot, photo))[1]
+
+        assert looks(Device(server, speaker=robot)).photos == [A_PHOTO]
+
+    def test_a_movement_is_several_photos_a_moment_apart(self, server, looks, monkeypatch):
+        monkeypatch.setattr(controls_module, "PHOTO_EVERY_SEC", 0.3)
+        film = [A_PHOTO + bytes([n]) for n in range(4)]
+        robot = Robot(sees=film)
+
+        assert looks(Device(server, speaker=robot), count=4).photos == film
+        assert robot.taken_at[-1] - robot.taken_at[0] > 0.6
+
+    def test_the_photos_that_came_are_kept_when_a_later_one_does_not(self, server, looks, monkeypatch):
+        """He has made his gesture, and will not know to make it again."""
+        monkeypatch.setattr(controls_module, "PHOTO_EVERY_SEC", 0.0)
+        film = [A_PHOTO + bytes([n]) for n in range(4)]
+        robot = Robot(sees=film)
+        robot.posts = lambda photo: 500 if photo == film[2] else Robot.posts(robot, photo)
+
+        assert looks(Device(server, speaker=robot), count=4).photos == film[:2]
+
+    def test_a_movement_is_not_watched_for_longer_than_a_photo_may_take(self, server, looks, monkeypatch):
+        """Over a slow Wi-Fi, four photos would keep him waiting for four times that."""
+        monkeypatch.setattr(controls_module, "PHOTO_EVERY_SEC", 0.0)
+        monkeypatch.setattr(controls_module, "PHOTO_SEC", 1.5)
+        robot = Robot(sees=[A_PHOTO] * 4)
+        robot.posts = lambda photo: (time.sleep(0.9), Robot.posts(robot, photo))[1]
+
+        assert looks(Device(server, speaker=robot), count=4).photos == [A_PHOTO] * 2
+
+    def test_it_is_told_to_post_where_it_can_reach_her(self, server, looks):
+        """By the name it already calls her computer by, on a port that is
+        already open to it, and with nothing of hers in the address."""
+        robot = Robot()
+
+        assert looks(Device(server, speaker=robot, calls_her="her-computer.lan")).photos == [A_PHOTO]
+
+        (given,) = robot.addresses
+        where = urllib.parse.urlsplit(given["url"])
+        assert (where.scheme, where.hostname, where.port) == (
+            "http", "her-computer.lan", server.config_port)
+        assert KEY not in given["url"] + given["token"]
+
+    def test_a_robot_she_cannot_be_named_to_takes_no_photo(self, server, looks):
+        robot = Robot()
+        device = Device(server, speaker=robot, calls_her="her_computer")
+
+        assert "no address" in looks(device)
+        assert robot.taken_at == [] and robot.addresses == []
+
+    def test_each_photo_has_a_door_of_its_own(self, server, looks, monkeypatch):
+        monkeypatch.setattr(controls_module, "PHOTO_EVERY_SEC", 0.0)
+        robot = Robot(sees=[A_PHOTO] * 3)
+
+        looks(Device(server, speaker=robot), count=3)
+
+        assert len({given["token"] for given in robot.addresses}) == 3
+
+    @staticmethod
+    def _knock(server, token):
+        """What a photo is answered on its first lines, none of it sent yet."""
+        with socket.create_connection(("127.0.0.1", server.config_port), timeout=5) as door:
+            door.sendall((f"POST /xiaozhi/photo/ HTTP/1.1\r\nHost: x\r\n"
+                          f"Authorization: Bearer {token}\r\n"
+                          "Transfer-Encoding: chunked\r\n\r\n").encode())
+            return door.recv(100).split()[1]
+
+    @pytest.mark.parametrize("token", ["wrong", "", KEY])
+    def test_a_photo_nobody_asked_for_is_not_read(self, server, token):
+        assert self._knock(server, token) == b"404"
+
+    def test_a_door_lets_one_photo_in(self, server, looks):
+        robot, then = Robot(), []
+
+        def twice(photo):
+            answered = Robot.posts(robot, photo)
+            then.append(self._knock(server, robot.addresses[-1]["token"]))
+            return answered
+
+        robot.posts = twice
+
+        assert looks(Device(server, speaker=robot)).photos == [A_PHOTO]
+        assert then == [b"404"]
+
+    def test_the_door_closes_once_she_waits_no_more(self, server, looks):
+        robot = Robot()
+        robot.posts = lambda _photo: 200
+
+        assert "did not arrive" in looks(Device(server, speaker=robot))
+        assert self._knock(server, robot.addresses[-1]["token"]) == b"404"
+
+    def test_a_photo_is_read_to_its_very_end(self):
+        """Hung up on with something left unread, a device may lose the answer."""
+        posted = io.BytesIO(_chunks(_form(A_PHOTO)) + b"0\r\n\r\n")
+
+        photos_module._unchunked(posted)
+
+        assert posted.read() == b""
+
+    NOT_A_PHOTO = {
+        "not a picture": _chunks(_form(b"<html>")) + b"0\r\n\r\n",
+        "no picture in it": _chunks(_form(A_PHOTO, field="question")) + b"0\r\n\r\n",
+        "nothing in it": b"0\r\n\r\n",
+        "nothing at all": b"",
+        "cut short": _chunks(_form(A_PHOTO)[:9]),
+        "cut in the middle of a piece": _chunks(_form(A_PHOTO))[:3000],
+        "not in pieces": b"".join(_form(A_PHOTO)),
+        "a piece of a negative size": b"-5\r\nhello\r\n0\r\n\r\n",
+        "a piece without an end": b"9" * 5000,
+        "more than she takes": _chunks([*_form(A_PHOTO)[:2], b"\xff\xd8\xff" + bytes(70_000)]) + b"0\r\n\r\n",
+        "a piece larger than she takes": b"ffffffff\r\n" + bytes(2000),
+    }
+
+    @pytest.mark.parametrize("posted", NOT_A_PHOTO.values(), ids=NOT_A_PHOTO)
+    def test_what_is_not_a_photo_is_not_taken_for_one(self, server, looks, monkeypatch, posted, capfd):
+        """It is refused, and not by an accident. And the next one is."""
+        monkeypatch.setattr("jarvis.debug._is_debug_enabled", lambda: True)
+        monkeypatch.setattr(photos_module, "_LONGEST", 64 * 1024)
+        robot = Robot(sees=[A_PHOTO, A_PHOTO])
+        robot.posts = lambda _photo: _post(**robot.addresses[-1], body=posted)
+        device = Device(server, speaker=robot)
+
+        assert "it refused" in looks(device)
+
+        del robot.posts
+        assert looks(device).photos == [A_PHOTO]
+        assert "request lost" not in capfd.readouterr().err
+
+    @pytest.mark.parametrize("form", ["multipart/form-data", "image/jpeg", "multipart/form-data; boundary=é"])
+    def test_a_form_that_does_not_say_how_it_is_cut_is_refused(self, server, looks, form):
+        robot = Robot()
+        robot.posts = lambda photo: _post(
+            **robot.addresses[-1], body=_chunks(_form(photo)) + b"0\r\n\r\n", form=form)
+
+        assert "it refused" in looks(Device(server, speaker=robot))
+
+    def test_a_device_without_a_camera_says_so(self, server, looks):
+        """It takes the address as any firmware does, and has no such tool."""
+        class Blind(Robot):
+            def answers(self, call):
+                if call["method"] == "initialize":
+                    return super().answers(call)
+                return Speaker.answers(self, call)
+
+        assert "NotEquipped" in looks(Device(server, speaker=Blind()))
+
+    def test_once_he_moves_on_no_more_photos_are_taken(self, server, her, monkeypatch):
+        """And the one that was being taken is not looked at."""
+        monkeypatch.setattr(controls_module, "PHOTO_EVERY_SEC", 0.0)
+        robot, came = Robot(sees=[A_PHOTO] * 4), []
+        device = Device(server, speaker=robot)
+        robot.posts = _while_he_stops_it(robot, device)
+        her.answer = self._looking(came, count=4)
+        device.ask()
+        device.answer_her_until(lambda: came)
+
+        assert "no longer waiting" in came[0]
+        assert len(robot.taken_at) == 1
+
+    def test_an_answer_he_no_longer_waits_for_takes_no_photo(self, server, her):
+        """Nor does it turn its head to him."""
+        robot, came = self._looking_about(), []
+        device, look = Device(server, speaker=robot), self._looking(came)
+
+        def late(text, language, on_token, turn):
+            turn.off.wait(5)
+            return look(text, language, on_token, turn)
+
+        her.answer = late
+        device.ask()
+        device.hear_until(lambda m: m["type"] == "stt")
+        device.say({"type": "abort"})
+        device.answer_her_until(lambda: came)
+
+        assert "no longer waiting" in came[0]
+        assert robot.taken_at == [] and robot.addresses == []
+        assert (robot.yaw, robot.pitch) == (-70, 55)
+
+    def test_a_robot_that_leaves_is_not_waited_for(self, server, her, monkeypatch):
+        monkeypatch.setattr(controls_module, "PHOTO_SEC", 30.0)
+        robot, came = Robot(), []
+        device = Device(server, speaker=robot)
+        robot.posts = lambda _photo: device.link.close()
+        her.answer = self._looking(came)
+        device.ask()
+        with pytest.raises(ConnectionClosed):
+            device.answer_her_until(lambda: came)
+
+        _eventually(lambda: came)
+        assert isinstance(came[0], str)
+
+    def test_what_it_sees_is_written_nowhere(self, server, looks, monkeypatch, capfd):
+        """The log says that a photo came, and how big it is."""
+        monkeypatch.setattr("jarvis.debug._is_debug_enabled", lambda: True)
+        robot = Robot()
+
+        looks(Device(server, speaker=robot))
+
+        said = capfd.readouterr()
+        assert f"{len(A_PHOTO)} bytes" in said.err
+        assert repr(A_PHOTO)[200:240] not in said.err + said.out
+        assert robot.addresses[0]["token"] not in said.err + said.out
+
+    # ── Where it was looking ──────────────────────────────────────────
+
+    @staticmethod
+    def _looking_about(**robot):
+        """One that has just woken: asleep, it looks here and there."""
+        robot = Robot(**robot)
+        robot.yaw, robot.pitch = robot.goal = (-70, 55)
+        return robot
+
+    def test_one_that_has_just_woken_faces_him_first(self, server, looks):
+        """He is before it with something in his hand, and it looks at the wall."""
+        robot = self._looking_about()
+        at = []
+        robot.posts = lambda photo: (at.append((robot.yaw, robot.pitch)), Robot.posts(robot, photo))[1]
+
+        sight = looks(Device(server, speaker=robot))
+
+        assert sight.photos == [A_PHOTO]
+        assert is_near(at[0], HEAD_AHEAD) and is_near(sight.head, HEAD_AHEAD)
+
+    def test_from_then_on_it_looks_where_she_has_sent_its_head(self, server, her, looks):
+        """At his next question as well."""
+        robot = self._looking_about(sees=[A_PHOTO] * 2)
+        device, turned = Device(server, speaker=robot), []
+
+        def answer(_text, _language, _on_token, turn):
+            turned.append(turn.controls.turn_head(-45, 20))
+            turned.append(turn.controls.look(1).head)
+            return "Voilà."
+
+        her.answer = answer
+        device.ask()
+        device.hear_reply()
+
+        assert turned == [(-45, 20)] * 2
+        assert looks(device).head == (-45, 20)
+
+    def test_until_it_has_slept_again(self, server, her, looks):
+        robot = Robot(sees=[A_PHOTO])
+        her.answer = lambda _text, _language, _on_token, turn: turn.controls.turn_head(-45, 20) and "Voilà."
+        device = Device(server, speaker=robot)
+        device.ask()
+        device.hear_reply()
+        device.link.close()
+
+        assert is_near(looks(Device(server, speaker=robot)).head, HEAD_AHEAD)
+
+    def test_a_camera_on_no_head_is_used_as_it_is(self, server, looks):
+        class Headless(Robot):
+            def answers(self, call):
+                if "head" in str(call["params"].get("name")):
+                    return Speaker.answers(self, call)
+                return super().answers(call)
+
+        sight = looks(Device(server, speaker=Headless()))
+
+        assert (sight.photos, sight.head) == ([A_PHOTO], None)
+
+
+class TestWhereItLooks:
+    """She has the robot turn its head, and knows where it looks once the
+    head has come to rest."""
+
+    @pytest.fixture
+    def told(self, house):
+        """He asks, she makes one call of the robot's controls, and what came
+        of it once she has answered."""
+        her = Her()
+        server = house(her)
+
+        def told(robot, call):
+            came = []
+
+            def answer(_text, _language, _on_token, turn):
+                try:
+                    came.append(call(turn.controls))
+                except ControlFailed as e:
+                    came.append(str(e))
+                return "Voilà."
+
+            her.answer = answer
+            device = Device(server, speaker=robot)
+            device.ask()
+            device.hear_reply()
+            return came[0]
+
+        return told
+
+    def test_she_knows_where_it_looks(self, told):
+        robot = Robot()
+        robot.yaw, robot.pitch = robot.goal = (-30, 45)
+
+        assert told(robot, lambda controls: controls.head()) == (-30, 45)
+
+    def test_it_looks_where_she_says_before_she_goes_on(self, told):
+        """A photo taken on the way would show neither side."""
+        robot = Robot()
+
+        assert told(robot, lambda controls: controls.turn_head(-90, 60)) == (-90, 60)
+
+    def test_a_head_that_goes_no_further_is_not_waited_for(self, told, monkeypatch):
+        monkeypatch.setattr(controls_module, "HEAD_REST_SEC", 0.3)
+        robot = Robot()
+        robot.HEAD_GOES = 30
+
+        assert told(robot, lambda controls: controls.turn_head(-90, 20)) == (-30, 20)
+
+    def test_nor_is_one_that_takes_for_ever_to_get_there(self, told, monkeypatch):
+        monkeypatch.setattr(controls_module, "HEAD_TURN_SEC", 0.5)
+        robot = Robot()
+        robot.HEAD_TURNS = 1
+
+        yaw, _ = told(robot, lambda controls: controls.turn_head(-90, 20))
+
+        assert -90 < yaw < 0
+
+    def test_nor_is_one_that_takes_a_moment_to_set_off_given_up(self, told, monkeypatch):
+        monkeypatch.setattr(controls_module, "HEAD_REST_SEC", 1.0)
+        robot = Robot()
+        obeys, asleep = robot.answers, [True] * 3
+
+        def answers(call):
+            if call["params"]["name"] == "self.robot.get_head_angles" and asleep:
+                asleep.pop()
+                return [robot.returns(call["id"], '{"yaw": 0, "pitch": 20}')]
+            return obeys(call)
+
+        robot.answers = answers
+
+        assert told(robot, lambda controls: controls.turn_head(45, 20)) == (45, 20)
+
+    # What it may say in place of having done it, and what she is told of it.
+    NOT_DONE = {
+        "nothing": (lambda number: [], "it did not answer"),
+        "no": (lambda number: [Speaker.refuses(number, "Value is out of range")], "it refused"),
+        "no such tool": (lambda number: [Speaker.refuses(number, "Unknown tool: self.a")], "it has nothing"),
+        "false": (lambda number: [Speaker.returns(number, "false")], None),
+        "one angle": (lambda number: [Speaker.returns(number, '{"yaw": 0}')], None),
+        "words": (lambda number: [Speaker.returns(number, '{"yaw": "left", "pitch": 0}')], None),
+        "no number": (lambda number: [Speaker.returns(number, '{"yaw": NaN, "pitch": 0}')], None),
+        "a list": (lambda number: [Speaker.returns(number, "[0, 20]")], None),
+        "no JSON": (lambda number: [Speaker.returns(number, "{")], None),
+    }
+
+    @pytest.mark.parametrize("asked", ["to turn it", "where it is"])
+    @pytest.mark.parametrize("says, why", NOT_DONE.values(), ids=NOT_DONE)
+    def test_a_robot_that_does_not_do_it_is_not_said_to_have(self, told, monkeypatch, asked, says, why):
+        monkeypatch.setattr(controls_module, "ANSWER_SEC", 0.3)
+        robot = Robot()
+        obeys = robot.answers
+        fails = {"to turn it": "self.robot.set_head_angles", "where it is": "self.robot.get_head_angles"}
+
+        robot.answers = lambda call: (
+            says(call["id"]) if call["params"]["name"] == fails[asked] else obeys(call))
+        unusable = "it did not turn its head" if asked == "to turn it" else "it did not say where"
+
+        assert (why or unusable) in told(robot, lambda controls: controls.turn_head(-45, 20))
+
+    def test_once_he_moves_on_the_head_is_not_waited_for(self, house, monkeypatch):
+        monkeypatch.setattr(controls_module, "HEAD_REST_SEC", 30.0)
+        her, came, robot = Her(), [], Robot()
+        robot.HEAD_GOES = 30
+        device = Device(house(her), speaker=robot)
+
+        def answer(_text, _language, _on_token, turn):
+            with pytest.raises(ControlFailed) as why:
+                turn.controls.turn_head(-90, 20)
+            came.append(str(why.value))
+            return "Voilà."
+
+        her.answer = answer
+        device.ask()
+        device.answer_her_until(lambda: robot.yaw == -30)
+        device.say({"type": "abort", "reason": "wake_word_detected"})
+        device.answer_her_until(lambda: came)
+
+        assert "no longer waiting" in came[0]
 
 
 class TestWhenSomethingGoesWrong:
@@ -1039,6 +1715,16 @@ class TestWhenSomethingGoesWrong:
 
         with pytest.raises(ConnectionClosed):
             device.link.recv(timeout=5)
+
+
+def _while_he_stops_it(robot, device, touch={"type": "abort", "reason": "wake_word_detected"}):
+    """``robot`` posts its photo a moment after he has stopped it."""
+    def posts(photo):
+        device.say(touch)
+        time.sleep(0.2)
+        return Robot.posts(robot, photo)
+
+    return posts
 
 
 def _eventually(check, timeout=5.0):
@@ -1477,12 +2163,13 @@ class TestHerAnswer:
         assert options["origin"] == SATELLITE_ORIGIN and options["language"] == "fr"
 
     def test_she_can_act_on_the_robot_he_is_speaking_through(self, daemon):
-        its_controls = object()
+        turn = Turn("a robot")
+        turn.controls = object()
 
-        daemon.answer_satellite("Parle plus fort", "fr", None, Turn("a robot", its_controls))
+        daemon.answer_satellite("Parle plus fort", "fr", None, turn)
 
         ((_args, options),) = self.calls
-        assert options["satellite"] is its_controls
+        assert options["satellite"] is turn.controls
 
     def test_it_waits_its_turn(self, daemon):
         with daemon.query_lock():

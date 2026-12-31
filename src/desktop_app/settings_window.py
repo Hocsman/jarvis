@@ -662,8 +662,9 @@ def _build_field_metadata() -> List[FieldMeta]:
     # --- Satellites ---
     f("satellite_enabled", "Appareils vocaux",
       "Laisse un petit appareil de ton réseau local (un robot StackChan, une "
-      "carte sous firmware xiaozhi) lui parler et la faire parler. Coupé, "
-      "aucun port n'est ouvert",
+      "carte sous firmware xiaozhi) lui parler et la faire parler. S'il a une "
+      "caméra, les photos que tu acceptes vont au modèle du chat, dans le "
+      "cloud si le tien y est. Coupé, aucun port n'est ouvert",
       "satellites", "bool")
     f("satellite_voice_port", "Port de la voix",
       "Celui par lequel passe la conversation",

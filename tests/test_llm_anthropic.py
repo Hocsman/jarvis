@@ -9,6 +9,7 @@ call count. No socket is opened.
 
 from __future__ import annotations
 
+import base64
 import json
 from typing import Any, Callable, Dict, List, Optional
 
@@ -262,6 +263,24 @@ class TestDirect:
 
         assert server.body(0)["thinking"] == {"type": "disabled"}
         assert server.body(1)["thinking"] == {"type": "adaptive"}
+
+    def test_photos_are_shown_in_order_before_the_question(self):
+        """The order the API reads best, and the bytes as they were taken."""
+        server = _Server(_text("a mug, then a hand"))
+
+        answer = _backend(server).direct(
+            MODEL, "sys", "What is this?", images=[b"\xff\xd8the first", b"\xff\xd8the second"])
+
+        assert answer == "a mug, then a hand"
+        (turn,) = server.body()["messages"]
+        assert turn["role"] == "user"
+        *shown, asked = turn["content"]
+        assert asked == {"type": "text", "text": "What is this?"}
+        assert [block["type"] for block in shown] == ["image", "image"]
+        assert {(b["source"]["type"], b["source"]["media_type"]) for b in shown} == {
+            ("base64", "image/jpeg")}
+        assert [base64.b64decode(b["source"]["data"], validate=True) for b in shown] == [
+            b"\xff\xd8the first", b"\xff\xd8the second"]
 
     def test_max_tokens_is_the_callers_cap_when_given(self):
         server = _Server(_text("ok"), _text("ok"))

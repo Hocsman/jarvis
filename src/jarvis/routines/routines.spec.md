@@ -115,7 +115,7 @@ its own — and since the last block of a name wins, a routine the user had
 tightened comes back widened, with `mémoire: oui`, sending their whole
 profile to a remote model every morning.
 
-Seven names no envelope can hold, whatever the file says
+Nine names no envelope can hold, whatever the file says
 (`JAMAIS_EN_ROUTINE`):
 
 - `toolSearchTool` appends any name in the registry to the running turn's
@@ -135,8 +135,9 @@ Seven names no envelope can hold, whatever the file says
   asked and said yes; in a routine their day would go to that model every
   morning with no one in the room to have wanted it
   (`src/jarvis/tools/builtin/agenda/read_agenda.spec.md`).
-- `setVolume` acts on the device he is speaking through, and a routine is
-  spoken by the computer (`src/jarvis/satellite/satellite.spec.md`).
+- `setVolume`, `useCamera` and `turnHead` act on the device he is speaking
+  through, and a routine is spoken by the computer
+  (`src/jarvis/satellite/satellite.spec.md`).
 
 `projectActivity` is not one of them, though it too hands something of
 his to the reply model. It reads the projects folder he named for her to

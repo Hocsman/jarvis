@@ -135,12 +135,22 @@ def alert(session_id: str, status: str, message: str, emotion: str = "sad") -> s
 # ── The device's own tools (``docs/mcp-protocol.md``) ────────────────────
 
 
-def tool_call(session_id: str, number: int, tool: str, arguments: Dict[str, Any]) -> str:
-    """Have the device run one of its tools. Its answer carries ``number``."""
+def _request(session_id: str, number: int, method: str, params: Dict[str, Any]) -> str:
+    """Its answer carries ``number``."""
     return _message(session_id, "mcp", payload={
-        "jsonrpc": "2.0", "id": number, "method": "tools/call",
-        "params": {"name": tool, "arguments": arguments},
-    })
+        "jsonrpc": "2.0", "id": number, "method": method, "params": params})
+
+
+def tool_call(session_id: str, number: int, tool: str, arguments: Dict[str, Any]) -> str:
+    """Have the device run one of its tools."""
+    return _request(session_id, number, "tools/call", {"name": tool, "arguments": arguments})
+
+
+def photo_address(session_id: str, number: int, url: str, token: str) -> str:
+    """Where the device is to post the photos it takes from now on. MCP's
+    handshake carries it, and a device takes one at any time."""
+    return _request(session_id, number, "initialize", {
+        "capabilities": {"vision": {"url": url, "token": token}}})
 
 
 @dataclass(frozen=True)

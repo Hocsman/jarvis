@@ -901,15 +901,16 @@ def _resume_after_confirmation(action) -> None:
     from .tools.confirmation import Approval
 
     try:
-        reply = run_reply_engine(
-            db=_global_db, cfg=_global_cfg, tts=None,
-            text=action.query_redacted, dialogue_memory=_global_dialogue_memory,
-            origin=action.origin,
-            granted=Approval(
-                request_id=action.request_id, fingerprint=action.fingerprint,
-            ),
-            granted_action=action,
-        )
+        with _satellite_she_asked_on(action) as satellite:
+            reply = run_reply_engine(
+                db=_global_db, cfg=_global_cfg, tts=None,
+                text=action.query_redacted, dialogue_memory=_global_dialogue_memory,
+                origin=action.origin,
+                granted=Approval(
+                    request_id=action.request_id, fingerprint=action.fingerprint,
+                ),
+                granted_action=action, satellite=satellite,
+            )
         # Subprocess mode hears this on the bus; bundled mode has no bus, so
         # the desktop wires ``on_confirm_reply`` and the window learns what
         # became of the action it approved.
@@ -954,26 +955,49 @@ def answer_satellite(text: str, language: Optional[str], on_token, turn) -> Opti
         return reply
 
 
+@contextlib.contextmanager
+def _satellite_she_asked_on(action):
+    """What the device she asked ``action`` on does when told to, None when
+    she asked at the computer.
+
+    A click there approves either, and a photo is still the device's to take.
+    The turn that asked is over by then, and he may have stopped it, or the
+    device may have slept and come back: it is told on the connection it has
+    now.
+    """
+    asked, asked_by = _satellite_question or (None, None)
+    if asked != action.request_id:
+        yield None
+        return
+    its = _global_satellites.conversation_with(asked_by.device) if _global_satellites else None
+    if its is None:
+        # What it had then answers that it is no longer there.
+        yield asked_by.controls
+        return
+    with its.errand() as controls:
+        yield controls
+
+
 def _waiting_satellite_question():
-    """The question his next words through a satellite could answer, or None."""
+    """The question she waits for an answer to through a satellite, or None."""
     from .satellite import SATELLITE_ORIGIN
-    from .tools.confirmation import CHANNEL_PAROLE
 
     peek = getattr(_global_dialogue_memory, "peek_pending", None)
     waiting = peek() if callable(peek) else None
-    if waiting is None or waiting.origin != SATELLITE_ORIGIN or waiting.channel != CHANNEL_PAROLE:
-        return None
-    return waiting
+    return waiting if waiting is not None and waiting.origin == SATELLITE_ORIGIN else None
 
 
 def _withdraw_unheard_question(turn) -> None:
     """Close a question asked through a satellite that ``turn`` cannot answer.
 
     An answer is given by someone who heard the question, to its last word
-    and from the device that is now speaking.
+    and from the device that is now speaking. One that only a click can
+    answer is left alone.
     """
+    from .tools.confirmation import CHANNEL_PAROLE
+
     waiting = _waiting_satellite_question()
-    if waiting is None:
+    if waiting is None or waiting.channel != CHANNEL_PAROLE:
         return
     asked, asked_by = _satellite_question or (None, None)
     if asked == waiting.request_id and asked_by.heard and asked_by.device == turn.device:
@@ -987,16 +1011,17 @@ def _withdraw_unheard_question(turn) -> None:
 
 def _note_satellite_question(turn) -> None:
     """Remember which turn asked the question it leaves waiting, if any, and
-    tell that turn its reply asks, so the question is said whole."""
+    tell that turn when his next words may answer it, so that it is said whole."""
     global _satellite_question
 
     from .satellite import SATELLITE_ORIGIN
+    from .tools.confirmation import CHANNEL_PAROLE
 
     waiting = _waiting_satellite_question()
     if (waiting is not None
             and waiting.raised_at_turn == _global_dialogue_memory.current_turn(SATELLITE_ORIGIN)):
         _satellite_question = (waiting.request_id, turn)
-        turn.asks = True
+        turn.asks = waiting.channel == CHANNEL_PAROLE
 
 
 def _try_satellite_voice(voice) -> None:
@@ -1033,13 +1058,13 @@ def start_satellites(cfg, listener, tts):
             dataclasses.replace(cfg, tts_engine="piper", tts_enabled=True))
         brain = build_brain(cfg, listener, voice, answer_satellite)
 
-        def new_session(link, headers):
+        def new_session(link, headers, expect_photo):
             return Session(link, brain, Utterance(
                 voice_detector(cfg.vad_aggressiveness),
                 silence_ms=cfg.endpoint_silence_ms,
                 pre_roll_ms=cfg.vad_pre_roll_ms,
                 longest_ms=cfg.max_utterance_ms,
-            ), headers=headers)
+            ), headers=headers, expect_photo=expect_photo)
 
         server = SatelliteServer(
             host=cfg.satellite_host, voice_port=cfg.satellite_voice_port,
