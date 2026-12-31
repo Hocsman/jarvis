@@ -28,6 +28,7 @@ from test_hot_window_input import (
     _install_intent_judge,
     _make_judgment,
     _the_wait_ended,
+    _the_wait_runs_out,
 )
 
 WAIT = 5.0
@@ -416,7 +417,7 @@ def test_her_name_alone_while_she_thinks_leaves_her_thinking(mock_print):
         assert listener.state_manager.is_collecting()
         mock_print.reset_mock()
 
-        _his_silence_runs_out(listener)
+        _the_wait_runs_out(listener)
 
         _the_wait_ended(listener, mock_print, JarvisState.THINKING)
         assert tune.playing, "the tune of the reply on its way was stopped"
@@ -446,7 +447,7 @@ def test_her_name_alone_after_a_stop_ends_idle(mock_print):
         assert tune.playing and listener.state_manager.is_collecting()
         mock_print.reset_mock()
 
-        _his_silence_runs_out(listener)
+        _the_wait_runs_out(listener)
 
         _the_wait_ended(listener, mock_print, JarvisState.IDLE)
         assert not tune.playing, "the tune plays on for a reply that was stopped"
@@ -543,7 +544,7 @@ def test_her_name_alone_after_a_stop_is_still_waited_on_when_the_stopped_reply_e
         assert tune.playing, "the stopped reply took the tune of the wait with it"
         assert get_jarvis_state().state == JarvisState.LISTENING
         mock_print.reset_mock()
-        _his_silence_runs_out(listener)
+        _the_wait_runs_out(listener)
         _the_wait_ended(listener, mock_print, JarvisState.IDLE)
         assert not tune.playing
     finally:
@@ -608,7 +609,7 @@ def test_her_name_alone_while_a_question_asked_after_a_stop_is_prepared_leaves_h
         assert listener.state_manager.is_collecting()
         mock_print.reset_mock()
 
-        _his_silence_runs_out(listener)
+        _the_wait_runs_out(listener)
 
         _the_wait_ended(listener, mock_print, JarvisState.THINKING)
         assert tune.playing, "the tune of the question on its way was stopped"

@@ -25,7 +25,7 @@ from .echo_detection import (
     EchoDetector, carries_a_word_she_did_not_say, her_word, picks_her_words_out,
 )
 from .room_floor import FALLBACK_FLOOR, ROOM_FLOOR_MIN_SECONDS, RoomFloor
-from .state_manager import StateManager
+from .state_manager import StateManager, holds_words
 from ..utils.audio_lock import open_stream_count, portaudio_lock, unguarded_open
 from .wake_detection import (is_wake_word_detected, extract_query_after_wake,
                              is_stop_command, names_her)
@@ -944,7 +944,8 @@ class VoiceListener(threading.Thread):
             hot_window_seconds=float(getattr(self.cfg, "hot_window_seconds", 3.0)),
             echo_tolerance=float(getattr(self.cfg, "echo_tolerance", 0.3)),
             voice_collect_seconds=float(getattr(self.cfg, "voice_collect_seconds", 2.0)),
-            max_collect_seconds=float(getattr(self.cfg, "voice_max_collect_seconds", 60.0))
+            max_collect_seconds=float(getattr(self.cfg, "voice_max_collect_seconds", 60.0)),
+            question_wait_seconds=float(getattr(self.cfg, "voice_question_wait_seconds", 6.0))
         )
 
         # The room's quiet level, the floor of the echo detector's voice proof
@@ -2391,7 +2392,7 @@ class VoiceListener(threading.Thread):
         wake_word = getattr(self.cfg, "wake_word", "jarvis")
         aliases = set(getattr(self.cfg, "wake_aliases", [])) | {wake_word}
         fragment = extract_query_after_wake(text_lower, wake_word, list(aliases))
-        return fragment if any(ch.isalnum() for ch in fragment) else ""
+        return fragment if holds_words(fragment) else ""
 
     def _carries_his_wake_word(self, text_lower: str, spoken: str) -> bool:
         """Whether *text_lower* carries a wake word that can only be his
@@ -3439,10 +3440,7 @@ class VoiceListener(threading.Thread):
                           f"dropped: {self._why_the_open_utterance_is_not_waited_for(now, voice_going_on)}",
                           "voice")
             query = self.state_manager.clear_collection()
-            # No letter or digit, in any script, is nothing to answer: her
-            # name alone, and at most the punctuation Whisper made out of the
-            # quiet after it.
-            if any(ch.isalnum() for ch in query):
+            if holds_words(query):
                 self._hand_over(query)
             else:
                 self._nothing_after_the_wake_word()

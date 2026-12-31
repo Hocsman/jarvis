@@ -59,6 +59,7 @@ def _create_listener(**kwargs):
     mock_cfg.hot_window_seconds = kwargs.get("hot_window_seconds", 3.0)
     mock_cfg.hot_window_enabled = True
     mock_cfg.voice_collect_seconds = 2.0
+    mock_cfg.voice_question_wait_seconds = 5.0
     mock_cfg.voice_max_collect_seconds = 60.0
     mock_cfg.voice_device = None
     mock_cfg.voice_debug = False
@@ -5148,6 +5149,17 @@ def _his_silence_runs_out(listener) -> None:
     listener._check_query_timeout(time.time() + listener.state_manager.voice_collect_seconds)
 
 
+def _the_wait_runs_out(listener) -> None:
+    """The audio loop reads on in silence after her name alone, until she has
+    waited for his question as long as she does. The silence that ends a
+    question he has asked is over well before."""
+    quiet_since = time.time()
+    listener._check_query_timeout(quiet_since + listener.cfg.voice_collect_seconds)
+    assert listener.state_manager.is_collecting(), \
+        "she waited no longer for his question than after one he has asked"
+    listener._check_query_timeout(quiet_since + listener.cfg.voice_question_wait_seconds)
+
+
 def _she_waits_for_his_question(listener, mock_print) -> None:
     """Her name alone opened a question with nothing in it yet, and the
     console says she waits for it rather than announcing a question with
@@ -5176,13 +5188,13 @@ def _the_wait_ended(listener, mock_print, state) -> None:
 @pytest.mark.unit
 class TestHerNameAloneThenSilence:
     """He says only her name, "Jarvis ?", and nothing after it: a question
-    with nothing in it yet. She waits for it as for any question, however
-    sure the judge is that he spoke to her, and when nothing comes the wait
-    ends where he can see it: a console line says so, and she goes back to
-    what she is doing, idle with the tune stopped unless she speaks, a reply
-    of hers is on its way or he dictates. A quiet "Jarvis ?" heard in her
-    time, which the judge gives no verdict on, comes to the same wait
-    through the hot window.
+    with nothing in it yet. She waits for it, longer than for the end of one
+    he has asked and however sure the judge is that he spoke to her, and when
+    nothing comes the wait ends where he can see it: a console line says so,
+    and she goes back to what she is doing, idle with the tune stopped unless
+    she speaks, a reply of hers is on its way or he dictates. A quiet
+    "Jarvis ?" heard in her time, which the judge gives no verdict on, comes
+    to the same wait through the hot window.
     """
 
     @pytest.fixture(autouse=True)
@@ -5223,7 +5235,7 @@ class TestHerNameAloneThenSilence:
 
         _she_waits_for_his_question(listener, mock_print)
         mock_print.reset_mock()
-        _his_silence_runs_out(listener)
+        _the_wait_runs_out(listener)
         _the_wait_ended(listener, mock_print, JarvisState.IDLE)
         listener.state_manager.stop()
 
@@ -5242,7 +5254,7 @@ class TestHerNameAloneThenSilence:
 
         _she_waits_for_his_question(listener, mock_print)
         mock_print.reset_mock()
-        _his_silence_runs_out(listener)
+        _the_wait_runs_out(listener)
         _the_wait_ended(listener, mock_print, JarvisState.IDLE)
         listener.state_manager.stop()
 
@@ -5272,7 +5284,7 @@ class TestHerNameAloneThenSilence:
         assert any(t.playing for t in tunes) == tune
         mock_print.reset_mock()
 
-        _his_silence_runs_out(listener)
+        _the_wait_runs_out(listener)
 
         _the_wait_ended(listener, mock_print, JarvisState.IDLE)
         assert not any(t.playing for t in tunes), "the thinking tune plays on"
@@ -5297,7 +5309,7 @@ class TestHerNameAloneThenSilence:
         _she_waits_for_his_question(listener, mock_print)
         mock_print.reset_mock()
 
-        _his_silence_runs_out(listener)
+        _the_wait_runs_out(listener)
 
         _the_wait_ended(listener, mock_print, JarvisState.IDLE)
         assert not any(t.playing for t in tunes), "the thinking tune plays on"
@@ -5315,7 +5327,7 @@ class TestHerNameAloneThenSilence:
         tts.is_speaking.return_value = True
         mock_print.reset_mock()
 
-        _his_silence_runs_out(listener)
+        _the_wait_runs_out(listener)
 
         _the_wait_ended(listener, mock_print, JarvisState.SPEAKING)
         assert not any(t.playing for t in tunes), "the thinking tune plays over her voice"
@@ -5335,7 +5347,7 @@ class TestHerNameAloneThenSilence:
         _she_waits_for_his_question(listener, mock_print)
         assert not any(t.playing for t in tunes), "the thinking tune plays over her voice"
         mock_print.reset_mock()
-        _his_silence_runs_out(listener)
+        _the_wait_runs_out(listener)
         _the_wait_ended(listener, mock_print, JarvisState.SPEAKING)
         listener.state_manager.stop()
 
@@ -5353,7 +5365,7 @@ class TestHerNameAloneThenSilence:
         get_jarvis_state().set_state(JarvisState.DICTATING)
         mock_print.reset_mock()
 
-        _his_silence_runs_out(listener)
+        _the_wait_runs_out(listener)
 
         _the_wait_ended(listener, mock_print, JarvisState.DICTATING)
         assert not any(t.playing for t in tunes), "the thinking tune plays on through the dictation"
@@ -5374,24 +5386,77 @@ class TestHerNameAloneThenSilence:
             "the punctuation did not join the wait"
         mock_print.reset_mock()
 
-        _his_silence_runs_out(listener)
+        _the_wait_runs_out(listener)
 
         _the_wait_ended(listener, mock_print, JarvisState.IDLE)
         listener.state_manager.stop()
 
     @patch("builtins.print")
-    def test_what_he_says_before_his_silence_runs_out_is_answered(self, _print, tunes):
+    def test_what_he_says_before_the_wait_is_over_is_answered(self, _print, tunes):
+        """He takes longer to begin his question than the silence that would
+        end it. She still waits, and once he has asked it goes after his
+        usual silence: the longer wait delays no answer."""
         listener, _ = _create_listener()
         listener.cfg.tune_enabled = True
-        listener._process_transcript("Jarvis ?", utterance_energy=0.01)
-        collect = listener.state_manager.voice_collect_seconds
+        collect, wait = listener.cfg.voice_collect_seconds, listener.cfg.voice_question_wait_seconds
+        called = time.time() - 60.0
+        listener._process_transcript("Jarvis ?", 0.01, called - 0.5, called)
 
-        listener._check_query_timeout(time.time() + collect / 2)
-        assert listener.state_manager.is_collecting(), "she gave up before his silence ran out"
+        began = called + (collect + wait) / 2
+        listener._check_query_timeout(began)
+        assert listener.state_manager.is_collecting(), "she gave up before the wait was over"
         assert any(t.playing for t in tunes)
 
-        ended = time.time()
-        listener._transcript_buffer.add(_HIS_QUESTION, ended - 1.0, ended, 0.01)
+        ended = began + 1.0
+        listener._transcript_buffer.add(_HIS_QUESTION, began, ended, 0.01)
+        listener._process_transcript(_HIS_QUESTION, 0.01, began, ended)
+        listener._check_query_timeout(ended + collect - 0.1)
+        assert listener._turns.empty(), "his question went before he had stopped"
+        listener._check_query_timeout(ended + collect)
+
+        assert listener._turns.get_nowait().query == _HIS_QUESTION
+        listener.state_manager.stop()
+
+    @patch("builtins.print")
+    def test_called_again_she_waits_as_long_again(self, mock_print):
+        """Seeing nothing come, he says her name once more: that is no
+        question either, and she waits for his from there."""
+        from jarvis.state import JarvisState
+
+        listener, _ = _create_listener()
+        wait = listener.cfg.voice_question_wait_seconds
+        called = time.time() - 60.0
+        listener._process_transcript("Jarvis ?", 0.01, called - 0.5, called)
+        again = called + wait - 1.0
+        listener._process_transcript("Jarvis ?", 0.01, again - 0.5, again)
+
+        listener._check_query_timeout(again + wait - 0.1)
+        _she_waits_for_his_question(listener, mock_print)
+        mock_print.reset_mock()
+        listener._check_query_timeout(again + wait)
+
+        _the_wait_ended(listener, mock_print, JarvisState.IDLE)
+        listener.state_manager.stop()
+
+    @patch("builtins.print")
+    def test_a_phrase_nobody_said_does_not_take_the_place_of_his_question(self, _print):
+        """The longer the quiet, the more Whisper can make out of it. What
+        the judge calls noise is left out, and she goes on waiting for what
+        he says."""
+        listener, _ = _create_listener()
+        collect, wait = listener.cfg.voice_collect_seconds, listener.cfg.voice_question_wait_seconds
+        called = time.time() - 60.0
+        listener._process_transcript("Jarvis ?", 0.01, called - 0.5, called)
+
+        _install_intent_judge(listener, _make_judgment(
+            directed=False, confidence="high", noise=True,
+            reasoning="subtitle credit produced from silence"))
+        listener._process_transcript("sous-titrage st' 501", 0.01, called + 0.2, called + 1.0)
+        listener._check_query_timeout(called + 1.0 + collect)
+        assert listener.state_manager.is_collecting(), "she took it for his question"
+
+        _install_intent_judge(listener, _make_judgment(directed=True, query=_HIS_QUESTION))
+        ended = called + wait - 0.1
         listener._process_transcript(_HIS_QUESTION, 0.01, ended - 1.0, ended)
         listener._check_query_timeout(ended + collect)
 

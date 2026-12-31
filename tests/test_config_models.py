@@ -115,6 +115,28 @@ class TestLowPowerModeConfig:
         assert settings.low_power_mode is True
 
 
+class TestTheWaitForHisQuestion:
+    """How long she waits for his question once he has said only her name."""
+
+    def test_it_outlasts_the_silence_that_ends_a_question(self):
+        """He has yet to begin, and the wait counts the time it takes to
+        read her name."""
+        config = get_default_config()
+        assert config["voice_question_wait_seconds"] > config["voice_collect_seconds"]
+        assert config["voice_question_wait_seconds"] < config["voice_max_collect_seconds"]
+
+    def test_the_file_sets_it(self, tmp_path, monkeypatch):
+        import json as _json
+        from jarvis.config import load_settings
+
+        chosen = get_default_config()["voice_question_wait_seconds"] + 2.5
+        cfg_path = tmp_path / "config.json"
+        cfg_path.write_text(_json.dumps({"voice_question_wait_seconds": chosen}), encoding="utf-8")
+        monkeypatch.setenv("JARVIS_CONFIG_PATH", str(cfg_path))
+
+        assert load_settings().voice_question_wait_seconds == pytest.approx(chosen)
+
+
 class TestWhisperHallucinationFilterDefaults:
     """Pin defaults for the Whisper hallucination-filter thresholds.
 

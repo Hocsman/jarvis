@@ -454,6 +454,10 @@ def _build_field_metadata() -> List[FieldMeta]:
     f("voice_collect_seconds", "Collect Window",
       "Time to collect speech after wake word",
       "timing", "float", min_val=1.0, max_val=30.0, step=0.5, suffix="s")
+    f("voice_question_wait_seconds", "Wait for a Question",
+      "Time to begin a question after the wake word said alone "
+      "(never less than the Collect Window)",
+      "timing", "float", min_val=1.0, max_val=30.0, step=0.5, suffix="s")
     f("voice_max_collect_seconds", "Max Collect Window",
       "Maximum time to collect continuous speech",
       "timing", "float", min_val=10.0, max_val=600.0, step=10, suffix="s")

@@ -573,7 +573,8 @@ KEPT_FROM_THE_USER = frozenset({
     "face_enabled", "face_framing",
     # Hearing: the device, the timings, her name, the recogniser.
     "voice_device", "sample_rate", "voice_min_energy",
-    "voice_block_seconds", "voice_collect_seconds", "voice_max_collect_seconds",
+    "voice_block_seconds", "voice_collect_seconds", "voice_question_wait_seconds",
+    "voice_max_collect_seconds",
     "wake_word", "wake_aliases", "wake_fuzzy_ratio",
     "whisper_model", "whisper_backend", "whisper_device", "whisper_compute_type",
     "whisper_vad", "whisper_min_confidence", "whisper_no_speech_threshold",

@@ -148,6 +148,60 @@ class TestQueryCollection:
         assert sm.check_collection_timeout(201.5, voice_going_on=True) is False
 
 
+class TestTheWaitForHisQuestion:
+    """Her name said alone opens a question with nothing in it yet. He is
+    given longer to begin it than the silence that ends one he has asked."""
+
+    @staticmethod
+    def _called(**timings):
+        """She waits for his question, his call having ended at 100.0."""
+        sm = StateManager(**{"voice_collect_seconds": 1.0, "question_wait_seconds": 5.0,
+                             **timings})
+        sm.start_collection("", heard_at=100.0)
+        return sm
+
+    def test_it_outlasts_his_usual_silence(self):
+        sm = self._called()
+
+        assert sm.check_collection_timeout(104.9) is False
+        assert sm.check_collection_timeout(105.0) is True
+
+    def test_once_he_has_asked_his_usual_silence_ends_his_question(self):
+        sm = self._called()
+        sm.add_to_collection("quelle heure est-il", heard_at=103.0)
+
+        assert sm.check_collection_timeout(103.9) is False
+        assert sm.check_collection_timeout(104.0) is True
+
+    def test_punctuation_is_still_nothing(self):
+        """Whisper writes it out of the quiet: he has yet to begin."""
+        sm = self._called()
+        sm.add_to_collection("...", heard_at=101.0)
+
+        assert sm.check_collection_timeout(105.9) is False
+        assert sm.check_collection_timeout(106.0) is True
+
+    def test_a_question_begun_just_before_it_ends_is_heard_out(self):
+        sm = self._called()
+
+        assert sm.check_collection_timeout(105.0, voice_going_on=True) is False
+        sm.add_to_collection("quelle heure est-il", heard_at=107.0)
+        assert sm.check_collection_timeout(107.9) is False
+        assert sm.check_collection_timeout(108.0) is True
+
+    def test_it_is_never_shorter_than_his_usual_silence(self):
+        sm = self._called(voice_collect_seconds=8.0)
+
+        assert sm.check_collection_timeout(107.9) is False
+        assert sm.check_collection_timeout(108.0) is True
+
+    def test_the_longest_collection_ends_it(self):
+        sm = self._called(max_collect_seconds=3.0)
+
+        assert sm.check_collection_timeout(102.9) is False
+        assert sm.check_collection_timeout(103.0) is True
+
+
 class TestHotWindowActivation:
     """Tests for hot window activation timer."""
 
