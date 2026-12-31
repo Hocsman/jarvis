@@ -20,13 +20,16 @@ from __future__ import annotations
 import threading
 import time
 from contextlib import contextmanager
+from itertools import count
 from unittest.mock import MagicMock, patch
 
+import numpy as np
 import pytest
 
 from jarvis import daemon
 from jarvis.latency import get_latency_journal
 from jarvis.state import JarvisState, get_jarvis_state
+from jarvis.utils.echo_cancellation import ECHO_CANCELLER
 
 from test_a_stop_word_stops_the_whole_reply import ENGINES, _rig_of
 from test_a_turn_without_a_reply import (  # noqa: F401  (fixtures)
@@ -992,6 +995,29 @@ def test_what_he_was_saying_as_he_held_the_key_ends_there(
     assert held_at - 0.1 < read[0][1] <= held_at, "she lost the last of it"
     assert read[1][0] >= back_at, "it begins with a sound from before he dictated"
     windows.stop()
+
+
+@pytest.mark.parametrize("readings_before", [0, 1])
+def test_nothing_she_hears_is_dated_after_the_key_he_holds(
+        listener, monkeypatch, readings_before):  # noqa: F811
+    """He presses it as the microphone delivers a sound, at one reading of
+    the clock or the next. Dated after it, that sound would pass for the
+    beginning of what he says next."""
+    heard, seconds = [], count()
+    presses = iter([lambda: None] * readings_before + [listener.dictation_started])
+
+    def clock():
+        next(presses, lambda: None)()
+        return float(next(seconds))
+
+    monkeypatch.setattr(ECHO_CANCELLER, "hear", lambda at, *_: heard.append(at))
+    monkeypatch.setattr(time, "time", clock)
+
+    listener._on_audio(np.zeros((320, 1), dtype=np.float32), 320, None, None)
+    for press in presses:  # it was over before he did
+        press()
+
+    assert [at for at in heard if at > listener._dictated_at] == []
 
 
 def test_no_window_opens_on_a_reply_that_ends_while_he_dictates(

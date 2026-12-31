@@ -3668,6 +3668,9 @@ class VoiceListener(threading.Thread):
 
     def _on_audio(self, indata, frames, time_info, status):
         """Audio callback from sounddevice."""
+        # Read before the look at the dictation below: a block kept is dated
+        # from before the key he holds, never after it.
+        captured_at = time.time()
         try:
             self._last_audio_callback = time.monotonic()
             self._callback_count += 1
@@ -3676,9 +3679,9 @@ class VoiceListener(threading.Thread):
             if self._should_stop or self._dictation_active:
                 return
             chunk = (indata.copy() if hasattr(indata, "copy") else indata)
-            # Stamped here, as captured. The echo canceller's thread takes
-            # her sound out and queues it, in the order heard.
-            ECHO_CANCELLER.hear(time.time(), chunk, self._queue_captured)
+            # Stamped as captured. The echo canceller's thread takes her
+            # sound out and queues it, in the order heard.
+            ECHO_CANCELLER.hear(captured_at, chunk, self._queue_captured)
         except Exception as exc:
             self._audio_callback_error = str(exc)
 
@@ -4826,10 +4829,12 @@ class VoiceListener(threading.Thread):
         it, however late the loop gets to the frame."""
         if self._frame_captured_at <= self._dictated_at <= captured_at:
             # He has dictated since the last frame. What he was saying then is
-            # over, and read; what he says now is not the rest of it.
+            # over, and read; what he says now is not the rest of it, nor of a
+            # question his silence ran out on while he dictated.
             if self.is_speech_active:
                 self._finalize_utterance()
             self._pre_roll.clear()
+            self._check_query_timeout(captured_at)
         self._frame_captured_at = captured_at
         is_voice = self._is_speech_frame(frame)
         self._speech_frames_seen += int(is_voice)

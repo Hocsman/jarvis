@@ -435,6 +435,25 @@ def test_when_she_starts_speaking_the_held_utterance_is_closed_at_her_shorter_li
     _stop(listener)
 
 
+def test_what_he_says_right_after_dictating_is_not_added_to_his_question(cleaning, monkeypatch):
+    """He held the dictation key as he ended it, so it is read once the
+    microphone is hers again. His silence ran out while he dictated."""
+    listener = _listener()
+    mouth = _Mouth(listener)
+    monkeypatch.setattr(time, "time", lambda: mouth.now)
+
+    mouth.starts_saying("jarvis " + QUESTION, seconds=1.0)
+    listener.dictation_started()
+    mouth.now += 10 * COLLECT
+    listener.dictation_ended()
+    mouth.goes_on(mouth.step)
+    mouth.says(MORE)
+    mouth.keeps_quiet(COLLECT + 0.1)
+
+    assert _handed(listener) == [QUESTION]
+    _stop(listener)
+
+
 def test_with_no_audio_arriving_an_open_utterance_holds_nothing(cleaning):
     """While no audio comes (dictation has the microphone, the capture
     stalls), the utterance left open is not his voice going on."""
